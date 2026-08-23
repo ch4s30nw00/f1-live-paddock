@@ -21,6 +21,8 @@ from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, JSONResponse
 
 from db import get_conn
+from schemas import (PostBody, PredictionBody, PostOut, MeOut,
+                     PredictionTally, MyPrediction)
 
 router = APIRouter()
 
@@ -85,6 +87,15 @@ def _new_state():
     return st
 
 
+def _cookie_secure():
+    """HTTPS 로 서비스 중일 때만 Secure 를 붙인다.
+
+    무조건 True 로 두면 로컬 http://localhost 개발에서 브라우저가 쿠키를 버려
+    로그인이 안 된다. base_url 이 https 인지로 판단한다(배포는 Caddy 뒤 https).
+    """
+    return OAUTH["base_url"].startswith("https://")
+
+
 def _finish_login(user):
     """세션을 DB에 만들고 쿠키를 심어 커뮤니티 탭으로 돌려보낸다."""
     sid = secrets.token_urlsafe(24)
@@ -98,7 +109,8 @@ def _finish_login(user):
         """, (sid, user["id"], user["provider"], now.isoformat(),
               (now + timedelta(seconds=SESSION_TTL)).isoformat()))
     resp = RedirectResponse("/?tab=community")
-    resp.set_cookie("session_id", sid, httponly=True, samesite="lax", max_age=SESSION_TTL)
+    resp.set_cookie("session_id", sid, httponly=True, samesite="lax",
+                    secure=_cookie_secure(), max_age=SESSION_TTL)
     return resp
 
 
@@ -111,9 +123,9 @@ async def auth_status():
 # 아래 핸들러들이 async 가 아닌 이유: sqlite 호출은 동기(블로킹)라서 async 로 두면
 # 이벤트 루프를 잡아먹고, 같은 루프에서 도는 라이브 타이밍 웹소켓 방송이 함께 끊긴다.
 # 평범한 def 로 선언하면 FastAPI 가 스레드풀에서 실행해 준다.
-# 요청 본문(await request.json())이 필요한 핸들러만 async 로 두고, DB 작업은
+# 요청 본문(Pydantic 모델)을 받는 핸들러만 async 로 두고, DB 작업은
 # asyncio.to_thread 로 넘긴다 — news.py/results.py 가 외부 API에 쓰는 방식과 같다.
-@router.get("/api/me")
+@router.get("/api/me", response_model=MeOut)
 def api_me(request: Request):
     u = _current_user(request)
     return {"logged_in": bool(u), **(u or {})}
@@ -203,7 +215,7 @@ def _owner_error_response(err):
     return JSONResponse({"error": err}, status_code=404 if err == "not_found" else 403)
 
 
-@router.get("/api/posts")
+@router.get("/api/posts", response_model=list[PostOut])
 def get_posts(request: Request):
     u = _current_user(request)
     uid = u.get("id") if u else None
@@ -216,16 +228,11 @@ def get_posts(request: Request):
              "edited": bool(r["updated_at"])} for r in rows]
 
 
-def _clean_content(raw):
-    return (raw or "").strip()[:1000]
-
-
-def _create_post(sid, raw_content):
+def _create_post(sid, content):
     # 검사 순서는 기존과 동일하게 로그인 → 내용 (비로그인에게 검증 결과를 알려주지 않는다)
     u = _user_by_sid(sid)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
-    content = _clean_content(raw_content)
     if not content:
         return JSONResponse({"error": "empty"}, status_code=400)
     with get_conn() as conn:
@@ -237,17 +244,15 @@ def _create_post(sid, raw_content):
 
 
 @router.post("/api/posts")
-async def create_post(request: Request):
-    body = await request.json()
+async def create_post(body: PostBody, request: Request):
     return await asyncio.to_thread(
-        _create_post, request.cookies.get("session_id"), body.get("content"))
+        _create_post, request.cookies.get("session_id"), body.content)
 
 
-def _update_post(sid, post_id, raw_content):
+def _update_post(sid, post_id, content):
     u = _user_by_sid(sid)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
-    content = _clean_content(raw_content)
     if not content:
         return JSONResponse({"error": "empty"}, status_code=400)
     with get_conn() as conn:
@@ -260,10 +265,9 @@ def _update_post(sid, post_id, raw_content):
 
 
 @router.put("/api/posts/{post_id}")
-async def update_post(post_id: int, request: Request):
-    body = await request.json()
+async def update_post(post_id: int, body: PostBody, request: Request):
     return await asyncio.to_thread(
-        _update_post, request.cookies.get("session_id"), post_id, body.get("content"))
+        _update_post, request.cookies.get("session_id"), post_id, body.content)
 
 
 @router.delete("/api/posts/{post_id}")
@@ -280,7 +284,7 @@ def delete_post(post_id: int, request: Request):
 
 
 # ---- 예측 게임 ----
-@router.get("/api/predictions/{year}/{round}")
+@router.get("/api/predictions/{year}/{round}", response_model=list[PredictionTally])
 def get_predictions(year: int, round: int):
     """해당 레이스의 예측 현황 조회"""
     with get_conn() as conn:
@@ -294,15 +298,18 @@ def get_predictions(year: int, round: int):
     return [{"driver": r["predicted_winner"], "votes": r["count"]} for r in rows]
 
 
-def _save_prediction(sid, year, round, raw_driver_name):
+def _save_prediction(sid, year, round, driver_name):
     u = _user_by_sid(sid)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
-    driver_name = (raw_driver_name or "").strip()
     if not driver_name:
         return JSONResponse({"error": "empty"}, status_code=400)
     now = _now().isoformat()
     with get_conn() as conn:
+        # 예전에는 아무 문자열이나 저장돼서, 프런트가 렌더링할 때 조용히 버리는
+        # 유령 표가 DB에 쌓였다. 실제 그리드에 있는 드라이버만 받는다.
+        if not conn.execute("SELECT 1 FROM drivers WHERE driver_name = ?", (driver_name,)).fetchone():
+            return JSONResponse({"error": "unknown_driver"}, status_code=400)
         conn.execute("""
             INSERT INTO predictions (user_id, year, round, predicted_winner, created_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?)
@@ -314,14 +321,13 @@ def _save_prediction(sid, year, round, raw_driver_name):
 
 
 @router.post("/api/predictions/{year}/{round}")
-async def save_prediction(year: int, round: int, request: Request):
+async def save_prediction(year: int, round: int, body: PredictionBody, request: Request):
     """현재 사용자의 예측 저장"""
-    body = await request.json()
     return await asyncio.to_thread(
-        _save_prediction, request.cookies.get("session_id"), year, round, body.get("driver_name"))
+        _save_prediction, request.cookies.get("session_id"), year, round, body.driver_name)
 
 
-@router.get("/api/my-predictions")
+@router.get("/api/my-predictions", response_model=list[MyPrediction])
 def get_my_predictions(request: Request):
     """현재 사용자의 모든 예측 조회"""
     u = _current_user(request)

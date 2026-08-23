@@ -1,0 +1,101 @@
+"""API 요청·응답 스키마 (Pydantic).
+
+FastAPI 프로젝트인데 그동안 모델을 하나도 안 쓰고 이렇게 처리했다.
+
+    body = await request.json()
+    content = (body.get("content") or "").strip()[:1000]
+
+이 방식의 실제 문제:
+  - 본문이 깨진 JSON이면 json() 이 예외를 던져 500 이 나갔다. 클라이언트 잘못인데
+    서버 오류로 보고된다. 모델을 선언하면 FastAPI 가 422 로 정리해 준다.
+  - 본문이 dict 가 아니면(예: `[1,2]`) .get() 에서 AttributeError → 역시 500.
+  - /docs 의 자동 문서에 "본문에 뭘 넣어야 하는지"가 전혀 안 나왔다.
+
+응답 모델(response_model)은 "지금 핸들러가 실제로 돌려주는 모양"을 그대로 옮긴 것이다.
+선언하지 않은 필드는 응답에서 조용히 빠지므로, 프런트가 쓰는 필드와 어긋나지 않게
+index.html 의 사용처를 확인하고 맞췄다.
+"""
+from typing import Optional, Union
+
+from pydantic import BaseModel, field_validator
+
+MAX_POST_LEN = 1000
+
+
+# ---------- 요청 본문 ----------
+class PostBody(BaseModel):
+    """게시글 작성·수정 본문."""
+    content: str = ""
+
+    @field_validator("content")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        # 빈 값 판정은 핸들러에서 한다 — 로그인 검사를 먼저 통과시키기 위해서.
+        # (여기서 min_length 로 막으면 비로그인 사용자가 401 대신 422 를 받는다)
+        return v.strip()[:MAX_POST_LEN]
+
+
+class PredictionBody(BaseModel):
+    """우승자 예측 본문."""
+    driver_name: str = ""
+
+    @field_validator("driver_name")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return v.strip()
+
+
+# ---------- 응답 ----------
+class DriverStanding(BaseModel):
+    rank: int
+    number: int
+    name: str
+    team: str
+    points: int
+    image_url: str
+    car_model: str
+    career_bio: str
+
+
+class ConstructorStanding(BaseModel):
+    rank: int
+    team: str
+    points: int
+
+
+class PostOut(BaseModel):
+    id: int
+    author: str
+    provider: str
+    content: str
+    created_at: str
+    mine: bool
+    edited: bool
+
+
+class MeOut(BaseModel):
+    logged_in: bool
+    id: Optional[int] = None
+    provider: Optional[str] = None
+    name: Optional[str] = None
+    picture: Optional[str] = None
+
+
+class PredictionTally(BaseModel):
+    driver: str
+    votes: int
+
+
+class MyPrediction(BaseModel):
+    year: int
+    round: int
+    driver: str
+    updated_at: str
+
+
+class RecordingMeta(BaseModel):
+    # key 는 녹화 파일에서 온 값이라 타입을 강제하지 않는다(정수/문자 모두 실재).
+    key: Optional[Union[int, str]] = None
+    session: str = ""
+    frames: int = 0
+    duration: float = 0.0

@@ -8,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 
 from db import get_conn
 from migrations import run_migrations
+from schemas import DriverStanding, ConstructorStanding, RecordingMeta
 
 # Windows 콘솔(cp949)이 못 찍는 문자가 로그에 섞여도 태스크가 죽지 않게 한다
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -154,7 +155,7 @@ async def get_homepage():
 
 
 # 드라이버 순위 조회 (프로필은 driver_number 기준 LEFT JOIN)
-@app.get("/api/standings/drivers")
+@app.get("/api/standings/drivers", response_model=list[DriverStanding])
 def get_driver_standings():
     # async 가 아닌 이유: DB 호출은 동기(블로킹)라서 async 로 두면 이벤트 루프를
     # 잡아먹고, 같은 루프에서 도는 라이브 타이밍 웹소켓 방송이 함께 끊긴다.
@@ -186,7 +187,7 @@ def get_driver_standings():
 
 
 # 컨스트럭터(팀) 순위 조회
-@app.get("/api/standings/constructors")
+@app.get("/api/standings/constructors", response_model=list[ConstructorStanding])
 def get_constructor_standings():
     with get_conn() as conn:
         rows = conn.execute(
@@ -732,7 +733,7 @@ def _warm_recording_meta():
 
 # async 가 아닌 이유: 파일 I/O 는 동기(블로킹)라서 async 로 두면 이벤트 루프를 잡아먹고
 # 라이브 타이밍 방송이 함께 끊긴다. def 로 두면 FastAPI 가 스레드풀에서 실행한다.
-@app.get("/api/recordings")
+@app.get("/api/recordings", response_model=list[RecordingMeta])
 def list_recordings():
     """저장된 녹화 목록(최신순, 최대 KEEP_RECORDINGS개). 드롭다운 채우기용."""
     out = []
