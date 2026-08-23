@@ -87,3 +87,15 @@ def make_user(server, name="테스터"):
         )
     return uid, sid
 
+
+def seed_drivers(*names):
+    """임시 DB에 드라이버(+소속팀)를 넣는다.
+
+    예측 API가 '실제 그리드에 있는 드라이버인지' 검사하므로, 예측 테스트는
+    이걸로 명단을 먼저 채워야 한다. 테스트에서는 순위 동기화(네트워크)가
+    막혀 있어 drivers 표가 비어 있기 때문.
+    """
+    with db.get_conn() as conn:
+        conn.execute("INSERT OR IGNORE INTO constructors (team_id, team_name, points) VALUES ('T','팀',0)")
+        for i, name in enumerate(names, start=1):
+            conn.execute("INSERT OR REPLACE INTO drivers VALUES (?, ?, 'T', 0)", (i, name))

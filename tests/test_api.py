@@ -3,7 +3,7 @@
 게시판 CRUD의 '소유자 검증'과 예측 게임의 '업서트(재투표)' 처럼, 이 프로젝트의
 핵심 서버 로직이 실제 HTTP 요청으로 올바르게 동작하는지 확인한다.
 """
-from conftest import make_user
+from conftest import make_user, seed_drivers
 
 
 # --- 순위 API 스모크 테스트 --------------------------------------------------
@@ -137,6 +137,7 @@ def test_남의글은_삭제_불가_403(app_client):
 def test_예측_저장하고_집계된다(app_client):
     client, server = app_client
     _, sid = make_user(server)
+    seed_drivers("Lando Norris")
     client.cookies.set("session_id", sid)
 
     r = client.post("/api/predictions/2026/1", json={"driver_name": "Lando Norris"})
@@ -150,6 +151,7 @@ def test_재투표는_새_행이_아니라_갱신(app_client):
     """같은 레이스에 다시 투표하면 표가 늘지 않고 예측만 바뀌어야 한다 (UNIQUE 업서트)."""
     client, server = app_client
     _, sid = make_user(server)
+    seed_drivers("Max Verstappen", "Lando Norris")
     client.cookies.set("session_id", sid)
 
     client.post("/api/predictions/2026/1", json={"driver_name": "Max Verstappen"})
@@ -227,3 +229,83 @@ def test_알수없는_세션쿠키는_비로그인(app_client):
     client.cookies.set("session_id", "no-such-session")   # 쿠키 값은 latin-1 만 가능
     assert client.get("/api/me").json()["logged_in"] is False
 
+
+# --- 요청 본문 검증 (Pydantic) -----------------------------------------------
+# 예전에는 await request.json() 으로 직접 파싱해서, 아래 두 경우가 전부 500 이었다.
+# (클라이언트 잘못인데 서버 오류로 보고됨) 모델을 선언하면 FastAPI 가 422 로 정리한다.
+def test_깨진_JSON은_422(app_client):
+    client, server = app_client
+    _, sid = make_user(server)
+    client.cookies.set("session_id", sid)
+
+    r = client.post("/api/posts", content="{{{ 깨진 JSON".encode(),
+                    headers={"content-type": "application/json"})
+    assert r.status_code == 422
+
+
+def test_dict가_아닌_본문은_422(app_client):
+    client, server = app_client
+    _, sid = make_user(server)
+    client.cookies.set("session_id", sid)
+    assert client.post("/api/posts", json=[1, 2, 3]).status_code == 422
+
+
+def test_content_타입이_틀리면_422(app_client):
+    client, server = app_client
+    _, sid = make_user(server)
+    client.cookies.set("session_id", sid)
+    assert client.post("/api/posts", json={"content": 12345}).status_code == 422
+
+
+def test_본문_길이는_1000자로_잘린다(app_client):
+    client, server = app_client
+    _, sid = make_user(server)
+    client.cookies.set("session_id", sid)
+
+    client.post("/api/posts", json={"content": "가" * 1500})
+    assert len(client.get("/api/posts").json()[0]["content"]) == 1000
+
+
+# --- 예측: 실재하는 드라이버만 -----------------------------------------------
+def test_그리드에_없는_드라이버는_거부(app_client):
+    """예전에는 아무 문자열이나 저장돼서, 프런트가 조용히 버리는 유령 표가 쌓였다."""
+    client, server = app_client
+    _, sid = make_user(server)
+    seed_drivers("Lando Norris")
+    client.cookies.set("session_id", sid)
+
+    r = client.post("/api/predictions/2026/1", json={"driver_name": "홍길동"})
+    assert r.status_code == 400
+    assert r.json()["error"] == "unknown_driver"
+    assert client.get("/api/predictions/2026/1").json() == []   # 저장되지 않았다
+
+
+def test_로그인_검사가_드라이버_검사보다_먼저(app_client):
+    """비로그인 사용자에게는 드라이버 목록의 유효성을 알려주지 않는다."""
+    client, _ = app_client
+    r = client.post("/api/predictions/2026/1", json={"driver_name": "홍길동"})
+    assert r.status_code == 401
+
+
+# --- 세션 쿠키 Secure 플래그 -------------------------------------------------
+def test_https면_Secure쿠키(app_client, monkeypatch):
+    import community
+
+    client, server = app_client
+    uid, _ = make_user(server, "쿠키유저")
+    monkeypatch.setitem(community.OAUTH, "base_url", "https://f1.example.com")
+    resp = community._finish_login({"id": uid, "provider": "google"})
+    assert "secure" in resp.headers["set-cookie"].lower()
+
+
+def test_로컬_http면_Secure_없음(app_client, monkeypatch):
+    """로컬 개발(http)에서 Secure 를 붙이면 브라우저가 쿠키를 버려 로그인이 안 된다."""
+    import community
+
+    client, server = app_client
+    uid, _ = make_user(server, "쿠키유저2")
+    monkeypatch.setitem(community.OAUTH, "base_url", "http://localhost:8000")
+    resp = community._finish_login({"id": uid, "provider": "google"})
+    cookie = resp.headers["set-cookie"].lower()
+    assert "secure" not in cookie
+    assert "httponly" in cookie          # HttpOnly 는 http 에서도 유지된다
