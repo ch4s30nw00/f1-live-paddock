@@ -138,6 +138,9 @@ async def _standings_refresher():
 @app.on_event("startup")
 async def _start_standings_refresher():
     asyncio.create_task(_standings_refresher())
+    # 사이드카가 없는 기존 녹화의 요약을 백그라운드에서 미리 만든다.
+    # (스레드로 넘겨서 서버 기동과 라이브 방송을 막지 않는다)
+    asyncio.create_task(asyncio.to_thread(_warm_recording_meta))
 
 
 # 서버 시작 시 DB 초기화 + 첫 순위 동기화
@@ -246,8 +249,11 @@ STATE = {
 }
 
 # 최후의 폴백: 바레인 2024 리플레이
+# 엔진(live_engine)은 파싱된 dict 가 필요해서 메모리에 올려두고,
+# /api/replay 는 파싱 없이 원본 파일을 그대로 흘려보내려고 경로도 같이 들고 있는다.
+FALLBACK_FILE = "live_replay.json"
 try:
-    with open("live_replay.json", "r", encoding="utf-8") as f:
+    with open(FALLBACK_FILE, "r", encoding="utf-8") as f:
         FALLBACK = json.load(f)
 except FileNotFoundError:
     FALLBACK = None
@@ -398,6 +404,7 @@ async def _backfill_after_session(session_key, name):
             path = None
         if path:
             print(f"백필 완료: {path}")
+            _build_meta(path)                 # 새 녹화의 요약을 바로 만들어 둔다
             _prune_recordings()
             _replay_refresh["flag"] = True
             return
@@ -405,11 +412,16 @@ async def _backfill_after_session(session_key, name):
     print(f"백필 포기 (key {session_key}): OpenF1에 데이터가 올라오지 않음")
 
 def _prune_recordings():
-    files = [os.path.join(REC_DIR, f) for f in os.listdir(REC_DIR) if f.endswith(".json")]
+    files = [os.path.join(REC_DIR, f) for f in os.listdir(REC_DIR)
+             if f.endswith(".json") and not f.endswith(META_SUFFIX)]
     files.sort(key=os.path.getmtime, reverse=True)
     for old in files[KEEP_RECORDINGS:]:
         try:
             os.remove(old); print(f"오래된 녹화 삭제: {old}")
+        except OSError:
+            pass
+        try:
+            os.remove(_meta_path(old))        # 사이드카도 같이 정리
         except OSError:
             pass
 
@@ -655,46 +667,98 @@ except Exception as e:
         print(f"일정 로드 실패 (캐시도 없음): {e}")
 
 
+# 녹화 파일은 한 개가 20MB쯤 된다. 목록을 보여주려고 매번 통째로 파싱하면
+# 파일당 1.5~2.5초가 걸리고, 그동안 이벤트 루프가 멈춰 라이브 보드 방송까지 끊긴다.
+# 그래서 요약 정보(key/session/frames/duration)만 담은 수백 바이트짜리 사이드카를
+# 녹화 옆에 두고, 목록은 그것만 읽는다.
+META_SUFFIX = ".meta.json"
+
+
+def _meta_path(rec_path):
+    return rec_path[:-len(".json")] + META_SUFFIX
+
+
 def _recording_files():
-    files = [os.path.join(REC_DIR, f) for f in os.listdir(REC_DIR) if f.endswith(".json")]
+    files = [os.path.join(REC_DIR, f) for f in os.listdir(REC_DIR)
+             if f.endswith(".json") and not f.endswith(META_SUFFIX)]   # 사이드카는 녹화가 아니다
     files.sort(key=os.path.getmtime, reverse=True)   # 최신순
     return files
 
 
+def _build_meta(rec_path):
+    """녹화를 한 번 파싱해 요약을 뽑고 사이드카로 저장한다. 실패하면 None."""
+    try:
+        with open(rec_path, "r", encoding="utf-8") as f:
+            d = json.load(f)
+    except Exception as e:
+        print(f"녹화 메타 생성 실패 ({rec_path}): {e}")
+        return None
+    frames = d.get("frames", [])
+    meta = {
+        "key": d.get("session_key"),
+        "session": d.get("session", ""),
+        "frames": len(frames),
+        "duration": max(0, len(frames) - 1) * d.get("step", LIVE_POLL_SEC),
+    }
+    try:
+        with open(_meta_path(rec_path), "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False)
+    except OSError as e:
+        print(f"녹화 메타 저장 실패 ({rec_path}): {e}")    # 저장만 실패해도 값은 쓴다
+    return meta
+
+
+def _read_meta(rec_path):
+    """녹화 요약. 사이드카가 있으면 그것만 읽고(수백 바이트),
+    없으면 이번 한 번만 원본을 파싱해 사이드카를 만들어 둔다."""
+    try:
+        with open(_meta_path(rec_path), "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (FileNotFoundError, json.JSONDecodeError):
+        return _build_meta(rec_path)
+
+
+def _warm_recording_meta():
+    """사이드카가 없는 기존 녹화들을 미리 만들어 둔다(첫 방문자가 비용을 물지 않게)."""
+    try:
+        targets = [p for p in _recording_files() if not os.path.exists(_meta_path(p))]
+    except OSError:
+        return
+    for p in targets:
+        _build_meta(p)
+    if targets:
+        print(f"녹화 메타 사이드카 {len(targets)}건 생성")
+
+
+# async 가 아닌 이유: 파일 I/O 는 동기(블로킹)라서 async 로 두면 이벤트 루프를 잡아먹고
+# 라이브 타이밍 방송이 함께 끊긴다. def 로 두면 FastAPI 가 스레드풀에서 실행한다.
 @app.get("/api/recordings")
-async def list_recordings():
+def list_recordings():
     """저장된 녹화 목록(최신순, 최대 KEEP_RECORDINGS개). 드롭다운 채우기용."""
     out = []
     for p in _recording_files()[:KEEP_RECORDINGS]:
-        try:
-            with open(p, "r", encoding="utf-8") as f:
-                d = json.load(f)
-            frames = d.get("frames", [])
-            step = d.get("step", LIVE_POLL_SEC)
-            out.append({
-                "key": d.get("session_key"),
-                "session": d.get("session", ""),
-                "frames": len(frames),
-                "duration": max(0, len(frames) - 1) * step,
-            })
-        except Exception:
-            pass
+        meta = _read_meta(p)
+        if meta:
+            out.append(meta)
     return out
 
 
 @app.get("/api/replay")
-async def get_replay(key: str = None):
+def get_replay(key: str = None):
     """다시보기 소스 전체를 반환. key 없거나 'test' → 바레인 폴백,
-    key=세션키 → 해당 녹화. 프런트가 통째로 받아 로컬에서 재생/스크럽."""
+    key=세션키 → 해당 녹화. 프런트가 통째로 받아 로컬에서 재생/스크럽.
+
+    파일을 파싱하지 않고 FileResponse 로 그대로 흘려보낸다. 예전에는 20MB JSON을
+    파싱해서 다시 JSON으로 직렬화해 돌려줬는데, 어차피 내용을 건드리지 않으므로
+    낭비였다(요청당 수 초 + 수십 MB 메모리).
+    """
     if key and key != "test":
         for p in _recording_files():
-            try:
-                with open(p, "r", encoding="utf-8") as f:
-                    d = json.load(f)
-                if str(d.get("session_key")) == str(key):
-                    return d
-            except Exception:
-                pass
+            meta = _read_meta(p)
+            if meta and str(meta.get("key")) == str(key):
+                return FileResponse(p, media_type="application/json")
+    if os.path.exists(FALLBACK_FILE):
+        return FileResponse(FALLBACK_FILE, media_type="application/json")
     return FALLBACK or {"session": "", "step": 0.5, "drivers": {}, "frames": []}
 
 
