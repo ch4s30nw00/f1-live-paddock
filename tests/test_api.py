@@ -167,3 +167,63 @@ def test_예측_로그인필요(app_client):
     client, _ = app_client
     r = client.post("/api/predictions/2026/1", json={"driver_name": "Lando Norris"})
     assert r.status_code == 401
+
+
+# --- 로그인 세션: DB 영속화 --------------------------------------------------
+def test_세션은_서버_재시작후에도_유지된다(app_client):
+    """세션이 프로세스 메모리가 아니라 DB에 있는지 확인.
+
+    예전 구조(파이썬 dict)에서는 앱 인스턴스를 새로 만들면 세션이 통째로 날아갔다.
+    새 TestClient = 재시작한 서버로 보고, 같은 쿠키가 계속 통해야 한다.
+    """
+    from fastapi.testclient import TestClient
+
+    client, server = app_client
+    _, sid = make_user(server, "재시작유저")
+    client.cookies.set("session_id", sid)
+    assert client.get("/api/me").json()["logged_in"] is True
+
+    restarted = TestClient(server.app)          # 서버를 다시 띄운 셈
+    restarted.cookies.set("session_id", sid)
+    me = restarted.get("/api/me").json()
+    assert me["logged_in"] is True
+    assert me["name"] == "재시작유저"
+
+    # 글쓰기 같은 인증 필요 동작도 그대로 된다
+    assert restarted.post("/api/posts", json={"content": "재시작 후에도 로그인 유지"}).status_code == 200
+
+
+def test_만료된_세션은_거부된다(app_client):
+    from datetime import datetime, timezone, timedelta
+    import db
+
+    client, server = app_client
+    uid, sid = make_user(server)
+    with db.get_conn() as conn:                 # 만료 시각을 과거로 되돌린다
+        past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
+        conn.execute("UPDATE sessions SET expires_at = ? WHERE session_id = ?", (past, sid))
+
+    client.cookies.set("session_id", sid)
+    assert client.get("/api/me").json()["logged_in"] is False
+    assert client.post("/api/posts", json={"content": "만료된 세션"}).status_code == 401
+
+
+def test_로그아웃하면_세션행이_지워진다(app_client):
+    import db
+
+    client, server = app_client
+    _, sid = make_user(server)
+    client.cookies.set("session_id", sid)
+
+    assert client.post("/auth/logout").status_code == 200
+    with db.get_conn() as conn:
+        left = conn.execute("SELECT COUNT(*) c FROM sessions WHERE session_id = ?", (sid,)).fetchone()["c"]
+    assert left == 0
+    assert client.get("/api/me").json()["logged_in"] is False
+
+
+def test_알수없는_세션쿠키는_비로그인(app_client):
+    client, _ = app_client
+    client.cookies.set("session_id", "no-such-session")   # 쿠키 값은 latin-1 만 가능
+    assert client.get("/api/me").json()["logged_in"] is False
+
