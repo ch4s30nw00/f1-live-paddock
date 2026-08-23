@@ -1,13 +1,13 @@
 import sys
 import json
 import asyncio
-import sqlite3
 import requests
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from db import get_conn
+from migrations import run_migrations
 
 # Windows 콘솔(cp949)이 못 찍는 문자가 로그에 섞여도 태스크가 죽지 않게 한다
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -20,134 +20,67 @@ app = FastAPI()
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
-# 데이터베이스 초기화: 테이블 생성 + 프로필 시드 데이터 적재
+# 데이터베이스 초기화: 스키마 마이그레이션 + 참조 데이터 적재 + 첫 순위 동기화
 def init_db():
     with get_conn() as conn:
-        cursor = conn.cursor()
-
-        # constructors: 컨스트럭터 순위 (외부 API가 주기적으로 동기화)
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS constructors (
-            team_id TEXT PRIMARY KEY, team_name TEXT NOT NULL, points INTEGER DEFAULT 0
-        )""")
-
-        # drivers: 드라이버 순위·점수 (외부 API가 주기적으로 동기화)
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS drivers (
-            driver_number INTEGER PRIMARY KEY, driver_name TEXT NOT NULL, team_id TEXT, points INTEGER DEFAULT 0,
-            FOREIGN KEY (team_id) REFERENCES constructors(team_id)
-        )""")
-
-        # 과거 스키마(이름 기반 PK)로 만들어진 테이블이 남아있을 수 있어 매번 재생성한다
-        cursor.execute("DROP TABLE IF EXISTS driver_profiles")
-
-        # driver_profiles: 드라이버 프로필 (사진·머신·소개, driver_number가 기본키)
-        #
-        # drivers 를 참조하는 FK는 일부러 걸지 않는다. drivers 는 15분마다 통째로
-        # DELETE 후 재삽입되는 '캐시'이고 이 표는 코드에 박힌 '시드'라서, FK를 걸면
-        # (1) 순위에 아직 없는 드라이버의 프로필을 넣을 수 없고
-        # (2) sync_standings 의 DELETE FROM drivers 가 FK 위반으로 실패한다.
-        # 프로필이 없는 드라이버는 조회 쿼리의 LEFT JOIN + COALESCE 가 이미 처리한다.
-        cursor.execute("""
-        CREATE TABLE driver_profiles (
-            driver_number INTEGER PRIMARY KEY,
-            image_url TEXT NOT NULL,
-            car_model TEXT NOT NULL,
-            career_bio TEXT NOT NULL
-        )""")
-
-        # posts: 커뮤니티 게시판 (사용자 데이터이므로 드롭하지 않는다)
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS posts (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            author TEXT NOT NULL,
-            provider TEXT NOT NULL,
-            content TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            user_id INTEGER,
-            updated_at TEXT
-        )""")
-        # 과거 스키마로 만들어진 posts에 새 컬럼 추가 (user_id: 소유자 판별, updated_at: 수정 표시)
-        # 옛 글은 user_id가 NULL로 남아 수정·삭제 불가로 취급된다
-        for col in ("user_id INTEGER", "updated_at TEXT"):
-            try:
-                cursor.execute(f"ALTER TABLE posts ADD COLUMN {col}")
-            except sqlite3.OperationalError:
-                pass  # 이미 있는 컬럼
-
-        # users: OAuth 로그인 사용자
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            google_id TEXT UNIQUE,
-            name TEXT NOT NULL,
-            picture TEXT,
-            created_at TEXT NOT NULL
-        )""")
-
-        # sessions: 로그인 세션. 예전에는 파이썬 dict 에만 있어서 서버를 재시작하면
-        # 전원 로그아웃됐고, uvicorn 워커를 2개 이상 띄우면 워커마다 세션이 달라
-        # 요청이 어디로 가느냐에 따라 로그인이 풀렸다. DB로 옮겨 둘 다 해결한다.
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS sessions (
-            session_id TEXT PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            provider TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            expires_at TEXT NOT NULL,
-            FOREIGN KEY (user_id) REFERENCES users(id)
-        )""")
-        # 만료 세션 정리용
-        cursor.execute("CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)")
-
-        # predictions: 예측 게임 (레이스별 우승자 예측, 사용자당 1개)
-        cursor.execute("""
-        CREATE TABLE IF NOT EXISTS predictions (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL,
-            year INTEGER NOT NULL,
-            round INTEGER NOT NULL,
-            predicted_winner TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL,
-            FOREIGN KEY (user_id) REFERENCES users(id),
-            UNIQUE(user_id, year, round)
-        )""")
-
-        # 프로필 시드 데이터 — driver_number는 외부 API의 공식 카 넘버와 일치해야 한다
-        cursor.execute("SELECT COUNT(*) FROM driver_profiles")
-        if cursor.fetchone()[0] == 0:
-            custom_profiles = [
-                # 챔피언십 컨텐더
-                (1, "/static/images/norris.webp", "McLaren MCL38", "👑 현재 2026 챔피언십 1위 질주 중! 맥라렌의 새로운 시대"),
-                (3, "/static/images/verstappen.webp", "Red Bull Racing RB22", "World Champion 3회 / 현재 역전 추격 중"),
-                (6, "/static/images/hadjar.webp", "Red Bull Racing RB22", "레드불 시트를 꿰찬 막강한 잠재력의 신성 레이서"),
-                (16, "/static/images/leclerc.webp", "Ferrari SF-26", "모나코의 왕자이자 해밀턴과 함께하는 페라리 에이스"),
-                (44, "/static/images/hamilton.webp", "Ferrari SF-26", "스쿠데리아 페라리로 이적한 7회 챔피언 레전드"),
-                (81, "/static/images/piastri.webp", "McLaren MCL38", "무서운 성장세로 챔피언십을 위협하는 맥라렌의 특급 영건"),
-
-                # 나머지 그리드 드라이버
-                (63, "/static/images/russell.webp", "Mercedes-AMG F1 W17", "메르세데스의 새로운 퍼스트 드라이버, 실버 애로우의 스피드 마스터"),
-                (12, "/static/images/antonelli.webp", "Mercedes-AMG F1 W17", "이탈리아의 초신성 루키, 실버 애로우의 미래를 짊어진 주역"),
-                (23, "/static/images/albon.webp", "Williams FW48", "윌리엄스의 중심을 잡아주는 든든한 에이스 드라이버"),
-                (55, "/static/images/sainz.webp", "Williams FW48", "윌리엄스로 둥지를 튼 부드러운 운영의 마술사, 스페인 스피드스터"),
-                (14, "/static/images/alonso.webp", "Aston Martin AMR26", "패독의 살아있는 전설이자 아스톤 마틴의 노련한 심장"),
-                (18, "/static/images/stroll.webp", "Aston Martin AMR26", "아스톤 마틴과 오랜 시간 함께해 온 그리드의 베테랑"),
-                (31, "/static/images/ocon.webp", "Haas VF-26", "하스 F1 팀으로 이적하여 새로운 도약을 노리는 프랑스 드라이버"),
-                (87, "/static/images/bearman.webp", "Haas VF-26", "페라리 주니어 출신, 하스에서 본격적인 풀 시즌을 시작하는 영건"),
-                (10, "/static/images/gasly.webp", "Alpine A226", "알핀의 에이스이자 승부사, 프랑스의 스피드 자존심"),
-                (43, "/static/images/colapinto.webp", "Alpine A226", "알핀 시트를 확보하며 그리드에 안착한 아르헨티나의 신성"),
-                (30, "/static/images/lawson.webp", "RB VCARB 02", "RB의 정식 시트를 께찬 뉴질랜드 출신의 무서운 실력파 레이서"),
-                (41, "/static/images/lindblad.webp", "RB VCARB 02", "RB 레이싱 가문에 합류한 주목받는 특급 루키 드라이버"),
-                (27, "/static/images/hulkenberg.webp", "Audi F1-26", "새롭게 합류한 아우디 F1 프로젝트의 든든한 선봉장"),
-                (5, "/static/images/bortoleto.webp", "Audi F1-26", "아우디의 미래를 책임질 브라질 출신의 2026 기대주 초신성"),
-                (77, "/static/images/bottas.webp", "Cadillac F1 Team", "새로운 캐딜락 팀의 중심을 잡아줄 노련한 베테랑 레이서"),
-                (11, "/static/images/perez.webp", "Cadillac F1 Team", "캐딜락 F1 팀으로 이적하여 새로운 도전을 시작하는 멕시칸 미니스터")
-            ]
-            cursor.executemany("INSERT INTO driver_profiles VALUES (?, ?, ?, ?)", custom_profiles)
-            print("driver_profiles 시드 데이터 적재 완료")
+        run_migrations(conn)          # 사용자 데이터가 든 표는 버전 순서대로 이관한다
+        _load_driver_profiles(conn.cursor())
 
     sync_standings()
+
+
+def _load_driver_profiles(cursor):
+    """드라이버 프로필 적재.
+
+    이 표만 마이그레이션이 아니라 부팅할 때마다 통째로 다시 만든다. 사용자가 쓴 게
+    아니라 '코드가 원본인 참조 데이터'라서 버려도 잃을 게 없고, 아래 목록을 고치면
+    다음 재시작에 바로 반영되기 때문이다. (옛 이름 기반 PK 스키마도 여기서 정리된다.)
+
+    drivers 를 참조하는 FK는 일부러 걸지 않는다. drivers 는 15분마다 통째로
+    DELETE 후 재삽입되는 '캐시'라서, FK를 걸면
+      (1) 순위에 아직 없는 드라이버의 프로필을 넣을 수 없고
+      (2) sync_standings 의 DELETE FROM drivers 가 FK 위반으로 실패한다.
+    프로필이 없는 드라이버는 조회 쿼리의 LEFT JOIN + COALESCE 가 이미 처리한다.
+    """
+    cursor.execute("DROP TABLE IF EXISTS driver_profiles")
+    cursor.execute("""
+    CREATE TABLE driver_profiles (
+        driver_number INTEGER PRIMARY KEY,
+        image_url TEXT NOT NULL,
+        car_model TEXT NOT NULL,
+        career_bio TEXT NOT NULL
+    )""")
+
+    # driver_number는 외부 API의 공식 카 넘버와 일치해야 한다
+    profiles = [
+        # 챔피언십 컨텐더
+        (1, "/static/images/norris.webp", "McLaren MCL38", "👑 현재 2026 챔피언십 1위 질주 중! 맥라렌의 새로운 시대"),
+        (3, "/static/images/verstappen.webp", "Red Bull Racing RB22", "World Champion 3회 / 현재 역전 추격 중"),
+        (6, "/static/images/hadjar.webp", "Red Bull Racing RB22", "레드불 시트를 꿰찬 막강한 잠재력의 신성 레이서"),
+        (16, "/static/images/leclerc.webp", "Ferrari SF-26", "모나코의 왕자이자 해밀턴과 함께하는 페라리 에이스"),
+        (44, "/static/images/hamilton.webp", "Ferrari SF-26", "스쿠데리아 페라리로 이적한 7회 챔피언 레전드"),
+        (81, "/static/images/piastri.webp", "McLaren MCL38", "무서운 성장세로 챔피언십을 위협하는 맥라렌의 특급 영건"),
+
+        # 나머지 그리드 드라이버
+        (63, "/static/images/russell.webp", "Mercedes-AMG F1 W17", "메르세데스의 새로운 퍼스트 드라이버, 실버 애로우의 스피드 마스터"),
+        (12, "/static/images/antonelli.webp", "Mercedes-AMG F1 W17", "이탈리아의 초신성 루키, 실버 애로우의 미래를 짊어진 주역"),
+        (23, "/static/images/albon.webp", "Williams FW48", "윌리엄스의 중심을 잡아주는 든든한 에이스 드라이버"),
+        (55, "/static/images/sainz.webp", "Williams FW48", "윌리엄스로 둥지를 튼 부드러운 운영의 마술사, 스페인 스피드스터"),
+        (14, "/static/images/alonso.webp", "Aston Martin AMR26", "패독의 살아있는 전설이자 아스톤 마틴의 노련한 심장"),
+        (18, "/static/images/stroll.webp", "Aston Martin AMR26", "아스톤 마틴과 오랜 시간 함께해 온 그리드의 베테랑"),
+        (31, "/static/images/ocon.webp", "Haas VF-26", "하스 F1 팀으로 이적하여 새로운 도약을 노리는 프랑스 드라이버"),
+        (87, "/static/images/bearman.webp", "Haas VF-26", "페라리 주니어 출신, 하스에서 본격적인 풀 시즌을 시작하는 영건"),
+        (10, "/static/images/gasly.webp", "Alpine A226", "알핀의 에이스이자 승부사, 프랑스의 스피드 자존심"),
+        (43, "/static/images/colapinto.webp", "Alpine A226", "알핀 시트를 확보하며 그리드에 안착한 아르헨티나의 신성"),
+        (30, "/static/images/lawson.webp", "RB VCARB 02", "RB의 정식 시트를 께찬 뉴질랜드 출신의 무서운 실력파 레이서"),
+        (41, "/static/images/lindblad.webp", "RB VCARB 02", "RB 레이싱 가문에 합류한 주목받는 특급 루키 드라이버"),
+        (27, "/static/images/hulkenberg.webp", "Audi F1-26", "새롭게 합류한 아우디 F1 프로젝트의 든든한 선봉장"),
+        (5, "/static/images/bortoleto.webp", "Audi F1-26", "아우디의 미래를 책임질 브라질 출신의 2026 기대주 초신성"),
+        (77, "/static/images/bottas.webp", "Cadillac F1 Team", "새로운 캐딜락 팀의 중심을 잡아줄 노련한 베테랑 레이서"),
+        (11, "/static/images/perez.webp", "Cadillac F1 Team", "캐딜락 F1 팀으로 이적하여 새로운 도전을 시작하는 멕시칸 미니스터")
+    ]
+    cursor.executemany("INSERT INTO driver_profiles VALUES (?, ?, ?, ?)", profiles)
+    print(f"driver_profiles 참조 데이터 {len(profiles)}건 적재")
 
 
 # 드라이버/컨스트럭터 순위를 Jolpica에서 받아 DB에 반영 (시작 시 + 주기적)
