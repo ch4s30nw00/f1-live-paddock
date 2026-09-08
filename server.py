@@ -167,7 +167,7 @@ def get_driver_standings():
                 d.driver_name,
                 c.team_name AS team_name,
                 d.points,
-                COALESCE(p.image_url, '/static/images/default.webp') AS image_url,
+                COALESCE(p.image_url, '/static/images/default.svg') AS image_url,
                 COALESCE(p.car_model, '2026 규정 머신') AS car_model,
                 COALESCE(p.career_bio, '2026 시즌 활약 중인 그리드 레이서') AS career_bio
             FROM drivers d

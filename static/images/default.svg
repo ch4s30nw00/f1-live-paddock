@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 550 550" width="550" height="550" role="img" aria-label="드라이버 사진 없음">
+  <rect width="550" height="550" fill="#1c1c22"/>
+  <!-- 헬멧 실루엣 — 사진이 없는 드라이버 자리를 조용히 채운다 -->
+  <g fill="#33333c">
+    <path d="M275 150c-62 0-112 46-112 108 0 14 3 27 8 39h60a48 48 0 0 1 45-32h108c4-42-13-115-109-115z"/>
+    <path d="M171 320c17 33 55 56 104 56h109c9 0 16-7 16-16v-24c0-9-7-16-16-16H276a20 20 0 0 0-19 14l-2 6h-84z"/>
+  </g>
+  <circle cx="275" cy="275" r="170" fill="none" stroke="#2a2a33" stroke-width="6"/>
+</svg>

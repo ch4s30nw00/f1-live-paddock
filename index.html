@@ -5,267 +5,431 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>F1 라이브 패독</title>
     <style>
+        /* ============================================================
+           디자인 토큰 — 색·간격·타이포를 여기서만 정의하고 아래는 참조만 한다.
+           간격은 4px 그리드, 타이포는 고정 스케일. 예전엔 20px/15px/13px 같은
+           값이 컴포넌트마다 제각각이라 리듬이 없었다.
+           ============================================================ */
         :root {
             --f1-red: #ff1801;
-            --bg-dark: #121214;
-            --card-bg: #1a1a1e;
-            --border-color: #2d2d35;
-        }
-        body {
-            background-color: var(--bg-dark);
-            color: #ffffff;
-            font-family: 'Segoe UI', Roboto, sans-serif;
-            margin: 0; padding: 20px;
-        }
-        .container { max-width: 1200px; margin: 0 auto; }
-        
-        /* 헤더 & 상단 내비게이션 탭 */
-        header { border-bottom: 2px solid var(--f1-red); padding-bottom: 10px; margin-bottom: 20px; }
-        h1 { margin: 0; color: var(--f1-red); font-size: 26px; font-weight: 800; letter-spacing: -1px; }
-        
-        .nav-tabs { display: flex; gap: 10px; margin-top: 15px; overflow-x: auto; padding-bottom: 5px; }
-        .tab-btn {
-            background-color: #24242b; color: #aaa; border: none; padding: 10px 20px;
-            border-radius: 6px; cursor: pointer; font-weight: bold; white-space: nowrap; transition: 0.2s;
-        }
-        .tab-btn:hover { background-color: #333; color: #fff; }
-        .tab-btn.active { background-color: var(--f1-red); color: white; }
+            --f1-red-dim: #b81200;
 
-        /* 탭 콘텐츠 영역 컨트롤 */
+            --bg: #0b0b0d;
+            --surface: #141418;          /* 카드 */
+            --surface-2: #1b1b21;        /* 카드 안 오목한 영역 */
+            --surface-3: #23232b;        /* hover */
+            --border: #26262e;
+            --border-2: #34343e;
+
+            --text: #f4f4f6;
+            --text-2: #9b9ba5;
+            --text-3: #6a6a75;
+
+            --gold: #ffc93c;             /* 포인트·시각 */
+            --blue: #7fb0ff;             /* 인터벌 */
+
+            --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px;
+            --s5: 20px; --s6: 24px; --s7: 32px; --s8: 48px;
+            --r1: 6px;  --r2: 10px; --r3: 14px; --rf: 999px;
+
+            --fs-2xs: 10px; --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px;
+            --fs-base: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 28px;
+
+            --ff: system-ui, -apple-system, "Segoe UI", Roboto, "Malgun Gothic", sans-serif;
+            --ease: cubic-bezier(.2, .6, .3, 1);
+            --num: tabular-nums;
+
+            /* 팀 컬러 기본값 — JS가 카드/행마다 --team 을 덮어쓴다 */
+            --team: #5a5a66;
+        }
+
+        * { box-sizing: border-box; }
+        body {
+            background-color: var(--bg);
+            color: var(--text);
+            font-family: var(--ff);
+            font-size: var(--fs-base);
+            line-height: 1.5;
+            margin: 0; padding: var(--s5) var(--s4) var(--s8);
+            -webkit-font-smoothing: antialiased;
+        }
+        .container { max-width: 1240px; margin: 0 auto; }
+        :focus-visible { outline: 2px solid var(--f1-red); outline-offset: 2px; border-radius: var(--r1); }
+
+        /* ---------- 헤더 & 내비게이션 ---------- */
+        header { margin-bottom: var(--s6); }
+        .brand { display: flex; align-items: center; gap: var(--s3); }
+        .brand-mark { width: 30px; height: 30px; flex: 0 0 auto; color: var(--f1-red); }
+        h1 {
+            margin: 0; color: var(--text); font-size: var(--fs-xl); font-weight: 800;
+            letter-spacing: -.4px; display: flex; align-items: baseline; gap: var(--s2);
+        }
+        h1 .accent { color: var(--f1-red); }
+        .tagline { color: var(--text-3); font-size: var(--fs-sm); margin: var(--s1) 0 0 42px; }
+
+        /* 탭 — 낱개 버튼 8개가 흩어져 있던 걸 하나의 세그먼트 컨트롤로 묶었다 */
+        .nav-tabs {
+            display: flex; gap: var(--s1); margin-top: var(--s5); overflow-x: auto;
+            background: var(--surface); border: 1px solid var(--border);
+            border-radius: var(--r2); padding: var(--s1);
+            scrollbar-width: none;
+        }
+        .nav-tabs::-webkit-scrollbar { display: none; }
+        .tab-btn {
+            display: inline-flex; align-items: center; gap: var(--s2);
+            background: transparent; color: var(--text-2); border: none;
+            padding: var(--s2) var(--s4); border-radius: var(--r1);
+            cursor: pointer; font-family: inherit; font-size: var(--fs-md); font-weight: 600;
+            white-space: nowrap; transition: background .15s var(--ease), color .15s var(--ease);
+        }
+        .tab-btn svg { width: 15px; height: 15px; flex: 0 0 auto; opacity: .85; }
+        .tab-btn:hover { background: var(--surface-3); color: var(--text); }
+        .tab-btn.active { background: var(--f1-red); color: #fff; }
+        .tab-btn.active svg { opacity: 1; }
+
         .tab-content { display: none; }
         .tab-content.active { display: block; }
 
-        .card { background-color: var(--card-bg); border-radius: 12px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.5); margin-bottom: 20px; }
-        h2 { margin-top: 0; font-size: 20px; border-left: 4px solid var(--f1-red); padding-left: 10px; }
+        /* ---------- 카드 & 섹션 제목 ---------- */
+        .card {
+            background-color: var(--surface); border: 1px solid var(--border);
+            border-radius: var(--r3); padding: var(--s6); margin-bottom: var(--s5);
+        }
+        h2 {
+            margin: 0 0 var(--s5); font-size: var(--fs-lg); font-weight: 700;
+            letter-spacing: -.2px; color: var(--text);
+            display: flex; align-items: center; gap: var(--s3);
+        }
+        h2::before {
+            content: ""; width: 3px; height: 15px; border-radius: 2px;
+            background: var(--f1-red); flex: 0 0 auto;
+        }
+        h2 svg { width: 17px; height: 17px; color: var(--text-2); flex: 0 0 auto; }
+        .muted { color: var(--text-3); font-size: var(--fs-md); line-height: 1.6; }
+        .muted b { color: var(--text-2); font-weight: 600; }
 
-        /* 테이블 공통 스타일 */
-        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-        th, td { padding: 12px 10px; text-align: left; border-bottom: 1px solid var(--border-color); }
-        th { background-color: #24242b; color: #aaaaaa; }
-        tr:hover { background-color: #24242b; cursor: pointer; }
-        .rank-badge { background-color: #333; padding: 3px 8px; border-radius: 4px; font-weight: bold; }
-        tr:nth-child(1) .rank-badge { background-color: var(--f1-red); }
-        .points { font-weight: bold; color: #ffcc00; text-align: right; }
+        /* ---------- 테이블 공통 ---------- */
+        table { width: 100%; border-collapse: collapse; }
+        th, td { padding: var(--s3) var(--s2); text-align: left; }
+        th {
+            background: transparent; color: var(--text-3);
+            font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase;
+            letter-spacing: .7px; border-bottom: 1px solid var(--border-2);
+            padding-bottom: var(--s2);
+        }
+        td { border-bottom: 1px solid var(--border); }
+        tbody tr:last-child td { border-bottom: none; }
+        tbody tr { transition: background .12s var(--ease); }
+        tbody tr:hover { background: var(--surface-2); cursor: pointer; }
         th:last-child, td:last-child { text-align: right; }
 
-        /* [4. 선수 라인업 Grid] */
-        .grid-layout { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 20px; }
-        .driver-card { background: #24242b; border-radius: 10px; overflow: hidden; border: 1px solid var(--border-color); text-align: center; padding: 15px; transition: 0.2s; }
-        .driver-card:hover { transform: translateY(-5px); border-color: var(--f1-red); cursor: pointer; }
-        .driver-card img { width: 100%; height: 200px; object-fit: cover; border-radius: 6px; background-color: #121214; }
+        /* 순위 배지 — 1·2·3위만 구분해 준다 */
+        .rank-badge {
+            display: inline-flex; align-items: center; justify-content: center;
+            min-width: 24px; height: 22px; padding: 0 var(--s1);
+            background: var(--surface-3); color: var(--text-2);
+            border-radius: var(--r1); font-weight: 700; font-size: var(--fs-sm);
+            font-variant-numeric: var(--num);
+        }
+        tbody tr:nth-child(1) .rank-badge { background: var(--f1-red); color: #fff; }
+        tbody tr:nth-child(2) .rank-badge,
+        tbody tr:nth-child(3) .rank-badge { background: var(--border-2); color: var(--text); }
+        .points { font-weight: 700; color: var(--gold); text-align: right; font-variant-numeric: var(--num); }
+        .points small { color: var(--text-3); font-weight: 500; font-size: var(--fs-xs); margin-left: 2px; }
+        .drv-num { color: var(--text-3); font-variant-numeric: var(--num); font-size: var(--fs-md); }
+        /* 팀 이름 앞의 팀 컬러 바 — 타이밍 보드와 같은 언어를 순위표에도 준다 */
+        .team-cell { display: flex; align-items: center; gap: var(--s2); }
+        .team-cell::before {
+            content: ""; width: 3px; height: 14px; border-radius: 2px;
+            background: var(--team); flex: 0 0 auto;
+        }
 
-        /* 프로필 모달(Modal) 창 디자인 */
-        .modal { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.85); align-items: center; justify-content: center; z-index: 999; }
-        .modal-content { background: var(--card-bg); padding: 25px; border-radius: 16px; width: 360px; position: relative; border: 1px solid var(--border-color); text-align: center; }
-        .modal-content img { width: 100%; height: 280px; object-fit: cover; border-radius: 10px; margin-bottom: 15px; box-shadow: 0 4px 10px rgba(0,0,0,0.5); }
-        .close-btn { position: absolute; top: 15px; right: 20px; font-size: 28px; cursor: pointer; color: #aaa; transition: 0.2s; }
-        .close-btn:hover { color: #fff; }
-        .profile-info { text-align: left; background: #121214; padding: 15px; border-radius: 8px; margin-top: 10px; font-size: 14px; }
-        .profile-info p { margin: 6px 0; border-bottom: 1px solid #24242b; padding-bottom: 6px; color: #ddd; }
-        .profile-info p:last-child { border: none; }
+        /* ---------- 선수 라인업 ---------- */
+        .grid-layout { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--s4); }
+        .driver-card {
+            position: relative; background: var(--surface-2); border-radius: var(--r2);
+            overflow: hidden; border: 1px solid var(--border); text-align: left;
+            padding: var(--s4); padding-top: calc(var(--s4) + 3px);
+            transition: transform .18s var(--ease), border-color .18s var(--ease);
+        }
+        /* 카드 상단 팀 컬러 띠 */
+        .driver-card::before {
+            content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--team);
+        }
+        .driver-card:hover { transform: translateY(-3px); border-color: var(--border-2); cursor: pointer; }
+        /* 사진은 550x550 정사각형이다. 고정 height 를 주면 박스가 가로로 길어져
+           object-fit:cover 가 위아래를 잘라냈다(머리 윗부분·상체 잘림).
+           aspect-ratio 로 소스와 같은 1:1 을 유지해 잘림을 없앤다. */
+        .driver-card img {
+            width: 100%; aspect-ratio: 1 / 1; object-fit: cover; object-position: center top;
+            border-radius: var(--r1); background-color: var(--bg); display: block;
+        }
+        .dc-name { font-size: var(--fs-base); font-weight: 700; color: var(--text); margin-top: var(--s3); line-height: 1.3; }
+        .dc-meta { font-size: var(--fs-sm); color: var(--text-3); margin-top: 2px; }
+        .dc-foot {
+            display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2);
+            margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border);
+        }
+        .dc-pts { font-size: var(--fs-lg); font-weight: 800; color: var(--gold); font-variant-numeric: var(--num); }
+        .dc-pts span { font-size: var(--fs-xs); color: var(--text-3); font-weight: 600; margin-left: 2px; }
+        .dc-car { font-size: var(--fs-2xs); color: var(--text-3); text-align: right; line-height: 1.3; }
 
-        /* [1. 라이브 탭] 실시간 타이밍 보드 */
-        .live-layout { display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch; }
-        .board-wrap { flex: 1.4 1 480px; min-width: 0; max-height: 470px; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 8px; background: #0f0f11; }
-        /* 서킷 맵 (드라이버 위치 점) — 위치 데이터 없는 소스에선 JS가 숨긴다 */
-        .trackmap-wrap { flex: 1 1 340px; min-width: 300px; min-height: 320px; max-height: 470px; border: 1px solid var(--border-color); border-radius: 8px; background: #0f0f11; position: relative; overflow: hidden; }
+        /* ---------- 프로필 모달 ---------- */
+        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.82); backdrop-filter: blur(3px); align-items: center; justify-content: center; z-index: 999; padding: var(--s4); }
+        .modal-content {
+            background: var(--surface); padding: var(--s5); border-radius: var(--r3); width: 360px;
+            max-height: 92vh; overflow-y: auto; position: relative; border: 1px solid var(--border-2); text-align: left;
+        }
+        .modal-content img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; object-position: center top; border-radius: var(--r2); margin-bottom: var(--s4); display: block; }
+        .close-btn { position: absolute; top: var(--s3); right: var(--s4); font-size: 24px; line-height: 1; cursor: pointer; color: var(--text-3); transition: color .15s; }
+        .close-btn:hover { color: var(--text); }
+        .profile-info { background: var(--surface-2); padding: var(--s4); border-radius: var(--r2); margin-top: var(--s4); font-size: var(--fs-md); }
+        .profile-info p { margin: 0; padding: var(--s2) 0; border-bottom: 1px solid var(--border); color: var(--text-2); display: flex; gap: var(--s3); }
+        .profile-info p b { color: var(--text-3); font-weight: 600; flex: 0 0 96px; }
+        .profile-info p:last-child { border: none; padding-bottom: 0; }
+        .profile-info p:first-child { padding-top: 0; }
+
+        /* ---------- 타이밍 보드 ---------- */
+        .live-layout { display: flex; gap: var(--s4); flex-wrap: wrap; align-items: stretch; }
+        .board-wrap { flex: 1.4 1 480px; min-width: 0; max-height: 470px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--r2); background: var(--bg); }
+        .trackmap-wrap { flex: 1 1 340px; min-width: 300px; min-height: 320px; max-height: 470px; border: 1px solid var(--border); border-radius: var(--r2); background: var(--bg); position: relative; overflow: hidden; }
         .trackmap-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-        .trackmap-label { position: absolute; top: 8px; left: 12px; color: #55565f; font-size: 11px; letter-spacing: .5px; text-transform: uppercase; pointer-events: none; }
-        .timing-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-        .timing-table th { position: sticky; top: 0; background: #1c1c22; color: #8a8a92; font-size: 11px; text-transform: uppercase; letter-spacing: .5px; padding: 9px 6px; text-align: left; z-index: 1; }
-        .timing-table td { padding: 8px 6px; border-bottom: 1px solid #202028; white-space: nowrap; }
-        .timing-table tbody tr:hover { background: #1a1a20; }
-        /* 텔레메트리 없는 소스(no-auth 라이브)에선 속도(5)·RPM(6)·기어(7) 열 숨김 */
+        .trackmap-label { position: absolute; top: var(--s3); left: var(--s4); color: var(--text-3); font-size: var(--fs-2xs); letter-spacing: 1px; text-transform: uppercase; pointer-events: none; font-weight: 600; }
+        .timing-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
+        .timing-table th { position: sticky; top: 0; background: var(--surface-2); color: var(--text-3); font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .8px; padding: var(--s2); text-align: left; z-index: 1; border-bottom: 1px solid var(--border-2); }
+        .timing-table td { padding: var(--s2); border-bottom: 1px solid var(--border); white-space: nowrap; }
+        .timing-table tbody tr:hover { background: var(--surface-2); }
         .timing-table.no-telem th:nth-child(n+5):nth-child(-n+7),
         .timing-table.no-telem td:nth-child(n+5):nth-child(-n+7) { display: none; }
-        .pos-num { font-weight: 800; color: #fff; text-align: center; width: 26px; }
-        .drv { display: flex; align-items: center; gap: 8px; font-weight: 700; color: #fff; }
-        .team-bar { width: 4px; height: 16px; border-radius: 2px; flex: 0 0 auto; }
-        .gap-col, .int-col, .spd, .rpm-col { font-variant-numeric: tabular-nums; }
-        .gap-col { color: #ddd; }
-        .int-col { color: #7fb0ff; }
-        .spd { font-weight: 700; color: #fff; }
-        .spd small { color: #666; font-weight: 400; font-size: 11px; }
-        .rpm-col { color: #999; }
-        .gear-col { text-align: center; color: #fff; font-weight: 700; }
+        .pos-num { font-weight: 800; color: var(--text); text-align: center; width: 26px; font-variant-numeric: var(--num); }
+        .drv { display: flex; align-items: center; gap: var(--s2); font-weight: 700; color: var(--text); }
+        .team-bar { width: 3px; height: 16px; border-radius: 2px; flex: 0 0 auto; }
+        .gap-col, .int-col, .spd, .rpm-col { font-variant-numeric: var(--num); }
+        .gap-col { color: var(--text-2); }
+        .int-col { color: var(--blue); }
+        .spd { font-weight: 700; color: var(--text); }
+        .spd small { color: var(--text-3); font-weight: 400; font-size: var(--fs-xs); }
+        .rpm-col { color: var(--text-3); }
+        .gear-col { text-align: center; color: var(--text); font-weight: 700; font-variant-numeric: var(--num); }
         .sectors { display: flex; gap: 3px; }
-        .seg { width: 16px; height: 8px; border-radius: 2px; background: #33333c; }
+        .seg { width: 15px; height: 7px; border-radius: 2px; background: var(--border-2); }
         .seg.yellow { background: #f5c518; }
         .seg.green { background: #2ecc40; }
         .seg.purple { background: #b10dc9; }
 
-        /* 보기 소스 선택 드롭다운 */
-        .source-row { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
-        .source-row label { color: #888; font-size: 13px; flex: 0 0 auto; }
-        .source-select { flex: 1; background: #24242b; color: #fff; border: 1px solid var(--border-color); border-radius: 6px; padding: 8px 10px; font-size: 13px; font-weight: bold; cursor: pointer; outline: none; }
-        .source-select:hover { border-color: var(--f1-red); }
-        .source-select option { background: #1a1a1e; font-weight: normal; }
-        .source-select option:disabled { color: #555; }
+        /* 상태 점 (레드/옐로/그린 플래그 등) — 이모지 대신 CSS 원 */
+        .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+        .dot-red { background: var(--f1-red); }
+        .dot-yellow { background: #f5c518; }
+        .dot-green { background: #2ecc40; }
+        .dot-blue { background: var(--blue); }
+        .dot-live { background: var(--f1-red); box-shadow: 0 0 0 0 rgba(255,24,1,.7); animation: pulse 1.8s infinite; }
+        @keyframes pulse { 70% { box-shadow: 0 0 0 7px rgba(255,24,1,0); } 100% { box-shadow: 0 0 0 0 rgba(255,24,1,0); } }
+        @media (prefers-reduced-motion: reduce) { .dot-live { animation: none; } }
 
-        /* 라이브/다시보기 재생바 (유튜브식 스크럽) */
-        .player-bar { display: flex; align-items: center; gap: 12px; margin-top: 12px; padding: 8px 4px; }
-        .play-btn { background: #24242b; border: 1px solid var(--border-color); color: #fff; font-size: 16px; width: 38px; height: 34px; border-radius: 6px; cursor: pointer; flex: 0 0 auto; }
-        .play-btn:hover { background: #333; }
-        .rc-banner { display: flex; align-items: center; gap: 10px; padding: 9px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; margin-bottom: 10px; line-height: 1.4; }
+        .rc-ico { width: 15px; height: 15px; flex: 0 0 auto; vertical-align: -3px; margin-right: var(--s2); }
+        .status-line { display: flex; align-items: center; gap: var(--s2); font-size: var(--fs-md); font-weight: 600; margin-bottom: var(--s3); color: var(--text-2); }
+
+        /* 소스 선택 */
+        .source-row { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s3); }
+        .source-row label { color: var(--text-3); font-size: var(--fs-sm); flex: 0 0 auto; text-transform: uppercase; letter-spacing: .6px; font-weight: 600; }
+        .source-select { flex: 1; background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--r1); padding: var(--s2) var(--s3); font-size: var(--fs-md); font-family: inherit; font-weight: 600; cursor: pointer; outline: none; transition: border-color .15s; }
+        .source-select:hover { border-color: var(--border-2); }
+        .source-select option { background: var(--surface); font-weight: 400; }
+        .source-select option:disabled { color: var(--text-3); }
+
+        /* 재생바 */
+        .player-bar { display: flex; align-items: center; gap: var(--s3); margin-top: var(--s3); padding: var(--s2) 0; }
+        .play-btn { display: inline-flex; align-items: center; justify-content: center; background: var(--surface-2); border: 1px solid var(--border); color: var(--text); width: 36px; height: 32px; border-radius: var(--r1); cursor: pointer; flex: 0 0 auto; transition: .15s; }
+        .play-btn svg { width: 14px; height: 14px; }
+        .play-btn:hover { background: var(--surface-3); border-color: var(--border-2); }
+        .rc-banner { display: flex; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-radius: var(--r2); font-size: var(--fs-md); font-weight: 600; margin-bottom: var(--s3); line-height: 1.4; }
         .rc-banner b { white-space: nowrap; }
         .scrub-wrap { position: relative; flex: 1; display: flex; align-items: center; }
-        .scrub { width: 100%; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px; background: #33333c; outline: none; cursor: pointer; }
+        .scrub { width: 100%; -webkit-appearance: none; appearance: none; height: 5px; border-radius: 3px; background: var(--border-2); outline: none; cursor: pointer; }
         .radio-marks { position: absolute; left: 0; right: 0; top: -6px; height: 7px; pointer-events: none; }
-        .radio-mark { position: absolute; width: 7px; height: 7px; border-radius: 50%; border: 1px solid #0f0f11; transform: translateX(-50%); pointer-events: auto; cursor: pointer; transition: transform .1s; }
+        .radio-mark { position: absolute; width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--bg); transform: translateX(-50%); pointer-events: auto; cursor: pointer; transition: transform .1s; }
         .radio-mark:hover { transform: translateX(-50%) scale(1.6); }
-        .radio-status { font-size: 12px; color: #ffcc00; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-        .radio-stop { background: none; border: 1px solid var(--border-color); color: #ccc; border-radius: 4px; cursor: pointer; font-size: 11px; padding: 1px 7px; }
-        /* [타이밍 보드] 텔레메트리 비교 차트 */
-        .tel-card { margin-top: 16px; border-top: 1px solid var(--border-color); padding-top: 14px; }
-        .tel-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
-        .tel-head h3 { margin: 0; font-size: 15px; color: #fff; }
-        .tel-controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-        .tel-select { background: #24242b; color: #eee; border: 1px solid var(--border-color); border-radius: 6px; padding: 6px 8px; font-size: 13px; max-width: 190px; }
-        .tel-vs { color: #777; font-size: 12px; font-weight: 700; }
-        .tel-chip { background: #24242b; color: #aaa; border: 1px solid var(--border-color); border-radius: 14px; padding: 5px 14px; font-size: 12px; font-weight: 700; cursor: pointer; }
+        .radio-status { font-size: var(--fs-sm); color: var(--gold); white-space: nowrap; display: flex; align-items: center; gap: var(--s2); }
+        .radio-stop { background: none; border: 1px solid var(--border); color: var(--text-2); border-radius: var(--r1); cursor: pointer; font-size: var(--fs-xs); padding: 2px 8px; font-family: inherit; }
+        .scrub::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--f1-red); cursor: pointer; box-shadow: 0 0 0 3px rgba(255,24,1,.18); }
+        .scrub::-moz-range-thumb { width: 14px; height: 14px; border: none; border-radius: 50%; background: var(--f1-red); cursor: pointer; }
+        .time-label { color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); white-space: nowrap; flex: 0 0 auto; min-width: 108px; text-align: right; }
+
+        /* 텔레메트리 비교 */
+        .tel-card { margin-top: var(--s5); border-top: 1px solid var(--border); padding-top: var(--s4); }
+        .tel-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s3); }
+        .tel-head h3 { margin: 0; font-size: var(--fs-base); font-weight: 700; color: var(--text); display: flex; align-items: center; gap: var(--s2); }
+        .tel-head h3 svg { width: 15px; height: 15px; color: var(--text-2); }
+        .tel-controls { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; }
+        .tel-select { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: var(--r1); padding: var(--s1) var(--s2); font-size: var(--fs-md); font-family: inherit; max-width: 190px; }
+        .tel-vs { color: var(--text-3); font-size: var(--fs-xs); font-weight: 700; }
+        .tel-chip { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); border-radius: var(--rf); padding: var(--s1) var(--s3); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; font-family: inherit; transition: .15s; }
+        .tel-chip:hover { color: var(--text); border-color: var(--border-2); }
         .tel-chip.active { background: var(--f1-red); border-color: var(--f1-red); color: #fff; }
-        .tel-legend { display: flex; gap: 14px; margin: 10px 2px 4px; font-size: 12px; color: #ccc; }
-        .tel-legend .chip { width: 10px; height: 10px; border-radius: 2px; display: inline-block; margin-right: 5px; vertical-align: -1px; }
+        .tel-legend { display: flex; gap: var(--s4); margin: var(--s3) 2px var(--s1); font-size: var(--fs-sm); color: var(--text-2); }
+        .tel-legend .chip { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-right: var(--s1); vertical-align: -1px; }
         .tel-wrap { position: relative; }
         #tel-canvas { width: 100%; height: 220px; display: block; cursor: crosshair; }
-        .tel-tip { position: absolute; pointer-events: none; background: rgba(15,15,17,.94); border: 1px solid #3a3a42; border-radius: 6px; padding: 7px 10px; font-size: 12px; color: #ddd; white-space: nowrap; z-index: 5; }
-        .tel-tip .chip { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-right: 5px; }
-        .tel-hint { color: #666; font-size: 11px; margin: 6px 2px 0; }
-        .scrub::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--f1-red); cursor: pointer; box-shadow: 0 0 4px rgba(255,24,1,.6); }
-        .scrub::-moz-range-thumb { width: 16px; height: 16px; border: none; border-radius: 50%; background: var(--f1-red); cursor: pointer; }
-        .time-label { color: #ddd; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; flex: 0 0 auto; min-width: 110px; text-align: right; }
+        .tel-tip { position: absolute; pointer-events: none; background: rgba(11,11,13,.95); border: 1px solid var(--border-2); border-radius: var(--r1); padding: var(--s2) var(--s3); font-size: var(--fs-sm); color: var(--text-2); white-space: nowrap; z-index: 5; }
+        .tel-tip .chip { width: 9px; height: 9px; border-radius: 2px; display: inline-block; margin-right: var(--s1); }
+        .tel-hint { color: var(--text-3); font-size: var(--fs-xs); margin: var(--s2) 2px 0; }
 
-        /* [뉴스 & 영상 탭] */
-        .news-item { display: flex; align-items: center; gap: 14px; padding: 10px; border-bottom: 1px solid var(--border-color); text-decoration: none; color: #ddd; transition: .15s; }
+        /* ---------- 뉴스 & 영상 ---------- */
+        .news-item { display: flex; align-items: center; gap: var(--s4); padding: var(--s3) var(--s2); border-bottom: 1px solid var(--border); text-decoration: none; color: var(--text-2); transition: .15s var(--ease); border-radius: var(--r1); }
         .news-item:last-child { border-bottom: none; }
-        .news-item:hover { background: #24242b; }
-        .news-thumb { width: 120px; height: 68px; object-fit: cover; border-radius: 6px; flex: 0 0 auto; background: #000; }
-        .news-text { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-        .news-title { font-weight: 600; line-height: 1.4; }
+        .news-item:hover { background: var(--surface-2); }
+        .news-thumb { width: 116px; height: 66px; object-fit: cover; border-radius: var(--r1); flex: 0 0 auto; background: #000; }
+        .news-text { flex: 1; display: flex; flex-direction: column; gap: var(--s1); min-width: 0; }
+        .news-title { font-weight: 600; line-height: 1.45; color: var(--text); }
         .news-item:hover .news-title { color: var(--f1-red); }
-        .news-date { color: #888; font-size: 12px; }
-        .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
-        .video-card { display: block; background: #24242b; border-radius: 10px; overflow: hidden; border: 1px solid var(--border-color); text-decoration: none; color: inherit; transition: .15s; }
-        .video-card:hover { border-color: var(--f1-red); transform: translateY(-3px); }
+        .news-date { color: var(--text-3); font-size: var(--fs-sm); font-variant-numeric: var(--num); }
+        .video-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--s4); }
+        .video-card { display: block; background: var(--surface-2); border-radius: var(--r2); overflow: hidden; border: 1px solid var(--border); text-decoration: none; color: inherit; transition: .18s var(--ease); }
+        .video-card:hover { border-color: var(--border-2); transform: translateY(-3px); }
         .video-thumb { position: relative; aspect-ratio: 16 / 9; background: #000; }
         .video-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-        .video-thumb::after { content: '▶'; position: absolute; top: 50%; left: 50%; transform: translate(-45%, -50%); width: 46px; height: 46px; border-radius: 50%; background: rgba(255,24,1,.88); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 16px; }
-        .video-title { padding: 10px 12px; font-size: 13px; font-weight: 600; color: #eee; line-height: 1.4; }
+        .video-thumb::after { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 42px; height: 42px; border-radius: 50%; background: rgba(255,24,1,.92); }
+        .video-thumb::before { content: ""; position: absolute; top: 50%; left: 50%; transform: translate(-40%, -50%); z-index: 2; border-style: solid; border-width: 7px 0 7px 12px; border-color: transparent transparent transparent #fff; }
+        .video-title { padding: var(--s3); font-size: var(--fs-md); font-weight: 600; color: var(--text); line-height: 1.45; }
 
-        /* [커뮤니티 탭] 로그인 & 게시판 */
-        .login-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
-        .btn-login { display: inline-flex; align-items: center; gap: 8px; padding: 10px 16px; border-radius: 8px; font-weight: 700; font-size: 14px; cursor: pointer; border: none; text-decoration: none; }
-        .btn-google { background: #fff; color: #333; }
+        /* ---------- 커뮤니티 ---------- */
+        .login-row { display: flex; gap: var(--s3); flex-wrap: wrap; margin-top: var(--s3); }
+        .btn-login { display: inline-flex; align-items: center; gap: var(--s2); padding: var(--s3) var(--s4); border-radius: var(--r1); font-weight: 700; font-size: var(--fs-base); font-family: inherit; cursor: pointer; border: none; text-decoration: none; }
+        .btn-google { background: #fff; color: #1f1f1f; }
         .btn-login.disabled { opacity: .45; cursor: not-allowed; }
-        .user-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; }
-        .user-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: #333; flex: 0 0 auto; }
-        .user-name { font-weight: 700; color: #fff; }
-        .btn-logout { margin-left: auto; background: #33333c; color: #ccc; border: 1px solid var(--border-color); padding: 6px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; }
-        .write-area { display: flex; flex-direction: column; gap: 8px; }
-        .write-area textarea { background: #0f0f11; border: 1px solid var(--border-color); border-radius: 8px; color: #fff; padding: 12px; font-family: inherit; font-size: 14px; resize: vertical; min-height: 70px; outline: none; transition: border-color .15s; }
+        .user-row { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); }
+        .user-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: var(--surface-3); flex: 0 0 auto; }
+        .user-name { font-weight: 700; color: var(--text); }
+        .btn-logout { margin-left: auto; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); padding: var(--s1) var(--s3); border-radius: var(--r1); cursor: pointer; font-size: var(--fs-sm); font-family: inherit; transition: .15s; }
+        .btn-logout:hover { color: var(--text); border-color: var(--border-2); }
+        .write-area { display: flex; flex-direction: column; gap: var(--s2); }
+        .write-area textarea { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); color: var(--text); padding: var(--s3); font-family: inherit; font-size: var(--fs-base); line-height: 1.55; resize: vertical; min-height: 76px; outline: none; transition: border-color .15s; }
+        .write-area textarea::placeholder { color: var(--text-3); }
         .write-area textarea:focus { border-color: var(--f1-red); }
-        .write-foot { display: flex; align-items: center; justify-content: flex-end; gap: 12px; }
-        .char-count { color: #666; font-size: 12px; }
-        .btn-post { background: var(--f1-red); color: #fff; border: none; padding: 9px 22px; border-radius: 8px; font-weight: 700; cursor: pointer; }
-        .btn-post:hover { filter: brightness(1.15); }
-        .post-count { color: #888; font-size: 13px; font-weight: 400; margin-left: 8px; }
-        .post { display: flex; gap: 12px; padding: 16px 12px; border-bottom: 1px solid var(--border-color); transition: background .15s; }
-        .post:hover { background: #1e1e24; }
+        .write-foot { display: flex; align-items: center; justify-content: flex-end; gap: var(--s3); }
+        .char-count { color: var(--text-3); font-size: var(--fs-sm); font-variant-numeric: var(--num); }
+        .btn-post { background: var(--f1-red); color: #fff; border: none; padding: var(--s2) var(--s5); border-radius: var(--r1); font-weight: 700; font-family: inherit; font-size: var(--fs-md); cursor: pointer; transition: .15s; }
+        .btn-post:hover { background: #ff3a26; }
+        .post-count { color: var(--text-3); font-size: var(--fs-md); font-weight: 400; margin-left: var(--s2); }
+        .post { display: flex; gap: var(--s3); padding: var(--s4) var(--s2); border-bottom: 1px solid var(--border); transition: background .15s; }
+        .post:hover { background: var(--surface-2); }
         .post:last-child { border-bottom: none; }
-        .post-avatar { width: 38px; height: 38px; border-radius: 50%; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 16px; color: #fff; }
+        .post-avatar { width: 36px; height: 36px; border-radius: 50%; flex: 0 0 auto; display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: var(--fs-lg); color: #fff; }
         .post-main { flex: 1; min-width: 0; }
-        .post-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; flex-wrap: wrap; }
-        .post-author { font-weight: 700; color: #fff; font-size: 14px; }
-        .post-badge { font-size: 11px; padding: 2px 6px; border-radius: 4px; font-weight: 700; }
-        .badge-google { background: #4285f4; color: #fff; }
-        .post-edited { color: #666; font-size: 11px; }
-        .post-date { color: #777; font-size: 12px; margin-left: auto; }
-        .post-actions { display: flex; gap: 6px; }
-        .btn-ghost { background: none; border: 1px solid var(--border-color); color: #999; font-size: 11px; padding: 3px 10px; border-radius: 5px; cursor: pointer; transition: .15s; }
-        .btn-ghost:hover { color: #fff; border-color: #666; }
+        .post-head { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s2); flex-wrap: wrap; }
+        .post-author { font-weight: 700; color: var(--text); font-size: var(--fs-base); }
+        .post-badge { font-size: var(--fs-2xs); padding: 2px var(--s2); border-radius: var(--r1); font-weight: 700; text-transform: uppercase; letter-spacing: .4px; }
+        .badge-google { background: #2a4a8f; color: #cfe0ff; }
+        .post-edited { color: var(--text-3); font-size: var(--fs-xs); }
+        .post-date { color: var(--text-3); font-size: var(--fs-sm); margin-left: auto; font-variant-numeric: var(--num); }
+        .post-actions { display: flex; gap: var(--s1); }
+        .btn-ghost { background: none; border: 1px solid var(--border); color: var(--text-3); font-size: var(--fs-xs); padding: 3px var(--s3); border-radius: var(--r1); cursor: pointer; font-family: inherit; transition: .15s; }
+        .btn-ghost:hover { color: var(--text); border-color: var(--border-2); }
         .btn-ghost.danger:hover { color: #fff; border-color: var(--f1-red); background: var(--f1-red); }
-        .post-body { color: #ddd; font-size: 14px; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+        .post-body { color: var(--text-2); font-size: var(--fs-base); line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
 
-        /* [경기 결과 탭] 연도 선택 → GP 목록 → 세션별 결과 */
-        .year-row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
-        .year-chip { background: #24242b; color: #aaa; border: 1px solid var(--border-color); padding: 8px 20px; border-radius: 20px; font-weight: bold; cursor: pointer; transition: .15s; }
-        .year-chip:hover { color: #fff; border-color: #555; }
+        /* ---------- 경기 결과 ---------- */
+        .year-row { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s4); }
+        .year-chip { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); padding: var(--s2) var(--s5); border-radius: var(--rf); font-weight: 600; font-family: inherit; font-size: var(--fs-md); cursor: pointer; transition: .15s; font-variant-numeric: var(--num); }
+        .year-chip:hover { color: var(--text); border-color: var(--border-2); }
         .year-chip.active { background: var(--f1-red); border-color: var(--f1-red); color: #fff; }
-        .gp-row { display: flex; align-items: center; gap: 12px; padding: 13px 12px; border-bottom: 1px solid var(--border-color); cursor: pointer; transition: .15s; }
-        .gp-row:hover { background: #24242b; }
+        .gp-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); border-bottom: 1px solid var(--border); cursor: pointer; transition: .15s; border-radius: var(--r1); }
+        .gp-row:hover { background: var(--surface-2); }
         .gp-row:last-child { border-bottom: none; }
-        .gp-round { background: #333; padding: 3px 9px; border-radius: 4px; font-weight: 800; font-size: 12px; color: #ddd; flex: 0 0 auto; min-width: 32px; text-align: center; }
+        .gp-round { background: var(--surface-3); padding: 3px var(--s2); border-radius: var(--r1); font-weight: 700; font-size: var(--fs-sm); color: var(--text-2); flex: 0 0 auto; min-width: 30px; text-align: center; font-variant-numeric: var(--num); }
         .gp-name { flex: 1; min-width: 0; }
-        .gp-name b { color: #fff; }
-        .gp-name span { color: #888; font-size: 13px; }
-        .gp-date { color: #ffcc00; font-size: 13px; white-space: nowrap; }
+        .gp-name b { color: var(--text); font-weight: 700; }
+        .gp-name span { color: var(--text-3); font-size: var(--fs-md); }
+        .gp-date { color: var(--text-2); font-size: var(--fs-md); white-space: nowrap; font-variant-numeric: var(--num); }
         .gp-future { opacity: .4; cursor: default; }
         .gp-future:hover { background: transparent; }
-        .sprint-badge { background: #3a2f00; color: #ffcc00; font-size: 11px; padding: 2px 7px; border-radius: 4px; font-weight: 700; margin-left: 6px; }
-        .back-btn { background: #24242b; color: #ccc; border: 1px solid var(--border-color); padding: 7px 14px; border-radius: 6px; cursor: pointer; font-weight: bold; margin-bottom: 12px; }
-        .back-btn:hover { color: #fff; border-color: var(--f1-red); }
-        .gp-title { margin: 4px 0 10px; color: #fff; }
-        .gp-title span { color: #888; font-size: 14px; font-weight: normal; margin-left: 8px; }
-        .session-chips { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
-        .sess-chip { background: #24242b; color: #aaa; border: 1px solid var(--border-color); padding: 7px 14px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 13px; }
-        .sess-chip:hover { color: #fff; }
+        .sprint-badge { background: rgba(255,201,60,.14); color: var(--gold); font-size: var(--fs-2xs); padding: 2px var(--s2); border-radius: var(--r1); font-weight: 700; margin-left: var(--s2); text-transform: uppercase; letter-spacing: .4px; }
+        .back-btn { display: inline-flex; align-items: center; gap: var(--s2); background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); padding: var(--s2) var(--s3); border-radius: var(--r1); cursor: pointer; font-weight: 600; font-family: inherit; font-size: var(--fs-md); margin-bottom: var(--s4); transition: .15s; }
+        .back-btn:hover { color: var(--text); border-color: var(--border-2); }
+        .gp-title { margin: var(--s1) 0 var(--s3); color: var(--text); font-size: var(--fs-lg); }
+        .gp-title span { color: var(--text-3); font-size: var(--fs-md); font-weight: 400; margin-left: var(--s2); }
+        .session-chips { display: flex; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
+        .sess-chip { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); padding: var(--s2) var(--s3); border-radius: var(--r1); cursor: pointer; font-weight: 600; font-family: inherit; font-size: var(--fs-md); transition: .15s; }
+        .sess-chip:hover { color: var(--text); border-color: var(--border-2); }
         .sess-chip.active { background: var(--f1-red); color: #fff; border-color: var(--f1-red); }
 
-        /* [5. 일정 탭] 카운트다운 & 세션 목록 */
-        .countdown-box { padding: 30px 20px; background: #0f0f11; border-radius: 10px; text-align: center; border: 1px solid var(--border-color); }
-        .cd-session { color: #ffcc00; font-size: 18px; font-weight: 700; margin-bottom: 12px; }
-        .cd-timer { font-size: 52px; font-weight: 800; letter-spacing: 1px; color: #fff; font-variant-numeric: tabular-nums; }
-        .cd-when { color: #888; font-size: 14px; margin-top: 12px; }
-        .cd-when a { color: var(--f1-red); font-weight: bold; text-decoration: none; }
-        .sched-row { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; border-bottom: 1px solid var(--border-color); }
-        .sched-row:hover { background: #24242b; }
-        .sched-row.is-next { border-left: 3px solid var(--f1-red); background: #1e1417; }
-        .sched-name b { color: #fff; }
-        .sched-name span { color: #aaa; font-size: 13px; }
+        /* ---------- 일정 ---------- */
+        .countdown-box { padding: var(--s7) var(--s5); background: var(--surface-2); border-radius: var(--r2); text-align: center; border: 1px solid var(--border); }
+        .cd-session { color: var(--text-2); font-size: var(--fs-base); font-weight: 600; margin-bottom: var(--s4); letter-spacing: .3px; }
+        .cd-session b { color: var(--text); }
+        .cd-timer { font-size: 46px; font-weight: 800; letter-spacing: -1px; color: var(--text); font-variant-numeric: var(--num); line-height: 1.1; }
+        .cd-when { color: var(--text-3); font-size: var(--fs-md); margin-top: var(--s4); font-variant-numeric: var(--num); }
+        .cd-when a { color: var(--f1-red); font-weight: 600; text-decoration: none; }
+        .sched-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); transition: background .12s; }
+        .sched-row:hover { background: var(--surface-2); }
+        .sched-row:last-child { border-bottom: none; }
+        .sched-row.is-next { border-left: 3px solid var(--f1-red); background: rgba(255,24,1,.06); }
+        .sched-name b { color: var(--text); font-weight: 700; }
+        .sched-name span { color: var(--text-3); font-size: var(--fs-md); }
+        .sched-when { color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); white-space: nowrap; }
 
-        /* [예측 게임] 우승자 예측 */
-        .prediction-title { color: #fff; font-weight: bold; margin-bottom: 12px; }
-        .prediction-subtitle { color: #888; font-size: 13px; margin-bottom: 14px; }
-        .prediction-table { display: flex; flex-direction: column; gap: 8px; }
-        .prediction-row { display: flex; align-items: center; gap: 10px; padding: 12px; background: #1a1a1f; border: 1px solid var(--border-color); border-radius: 6px; transition: .15s; }
-        .prediction-row:hover { border-color: #555; background: #24242b; }
-        .prediction-row.my-vote { background: #1a2a1a; border-color: var(--f1-red); }
-        .prediction-driver { flex: 1; color: #fff; font-weight: bold; }
-        .prediction-votes { color: #ffcc00; font-weight: bold; min-width: 40px; text-align: right; }
-        .btn-vote { padding: 8px 16px; background: #333; color: #aaa; border: 1px solid #555; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 13px; transition: .15s; white-space: nowrap; }
-        .btn-vote:hover { background: #444; color: #fff; border-color: #777; }
+        /* ---------- 예측 게임 ---------- */
+        .prediction-title { color: var(--text); font-weight: 700; margin-bottom: var(--s3); }
+        .prediction-subtitle { color: var(--text-3); font-size: var(--fs-md); margin-bottom: var(--s4); }
+        .prediction-table { display: flex; flex-direction: column; gap: var(--s2); }
+        .prediction-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r1); transition: .15s; }
+        .prediction-row:hover { border-color: var(--border-2); }
+        .prediction-row.my-vote { background: rgba(255,24,1,.07); border-color: var(--f1-red); }
+        .prediction-driver { flex: 1; color: var(--text); font-weight: 600; }
+        .prediction-votes { color: var(--gold); font-weight: 700; min-width: 42px; text-align: right; font-variant-numeric: var(--num); }
+        .btn-vote { padding: var(--s2) var(--s4); background: var(--surface-3); color: var(--text-2); border: 1px solid var(--border-2); border-radius: var(--r1); cursor: pointer; font-weight: 600; font-family: inherit; font-size: var(--fs-md); transition: .15s; white-space: nowrap; }
+        .btn-vote:hover { background: var(--border-2); color: var(--text); }
         .btn-vote.active { background: var(--f1-red); color: #fff; border-color: var(--f1-red); }
-        .sched-when { color: #ffcc00; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+        /* ---------- 반응형 ---------- */
+        @media (max-width: 640px) {
+            body { padding: var(--s4) var(--s3) var(--s7); }
+            .card { padding: var(--s4); border-radius: var(--r2); }
+            .tagline { margin-left: 0; }
+            .cd-timer { font-size: 34px; }
+            .news-thumb { width: 92px; height: 54px; }
+            .grid-layout { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s3); }
+            .board-wrap, .trackmap-wrap { max-height: none; }
+        }
     </style>
 </head>
 <body>
 
 <div class="container">
     <header>
-        <h1>🏎️ F1 라이브 패독</h1>
-        <p style="color: #888; margin: 5px 0 0 0;">실시간 데이터 스트리밍 파이프라인 & 2026 통합 대시보드</p>
-        
-        <div class="nav-tabs">
-            <button class="tab-btn active" onclick="switchTab('tab-news')">📰 뉴스 & 영상</button>
-            <button class="tab-btn" onclick="switchTab('tab-results')">📊 경기 결과</button>
-            <button class="tab-btn" onclick="switchTab('tab-drivers')">🏆 드라이버 순위</button>
-            <button class="tab-btn" onclick="switchTab('tab-constructors')">🏢 컨스트럭터 순위</button>
-            <button class="tab-btn" onclick="switchTab('tab-lineup')">👥 선수 라인업</button>
-            <button class="tab-btn" onclick="switchTab('tab-schedule')">📅 경기 일정</button>
-            <button class="tab-btn" onclick="switchTab('tab-live')">🏁 타이밍 보드</button>
-            <button class="tab-btn" onclick="switchTab('tab-community')">💬 커뮤니티</button>
+        <div class="brand">
+            <!-- 이모지 🏎️ 대신 인라인 SVG — OS마다 다르게 렌더되지 않고 색을 물려받는다 -->
+            <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
+                <rect x="1.5" y="1.5" width="29" height="29" rx="7" stroke="currentColor" stroke-width="2"/>
+                <path d="M8 21.5 13.5 10h3.2l-5.5 11.5H8Z" fill="currentColor"/>
+                <path d="M15.5 21.5 21 10h3.2l-5.5 11.5h-3.2Z" fill="currentColor" opacity=".55"/>
+            </svg>
+            <h1>F1 <span class="accent">라이브 패독</span></h1>
         </div>
+        <p class="tagline">실시간 데이터 스트리밍 파이프라인 &amp; 2026 통합 대시보드</p>
+
+        <nav class="nav-tabs" aria-label="주요 메뉴">
+            <button class="tab-btn active" onclick="switchTab('tab-news')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h13v14H5a1 1 0 0 1-1-1V5Z"/><path d="M17 8h3v9a2 2 0 0 1-2 2"/><path d="M7 8h7M7 12h7M7 16h4"/></svg>뉴스 &amp; 영상</button>
+            <button class="tab-btn" onclick="switchTab('tab-results')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>경기 결과</button>
+            <button class="tab-btn" onclick="switchTab('tab-drivers')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/><path d="M12 14v3M9 20h6"/></svg>드라이버 순위</button>
+            <button class="tab-btn" onclick="switchTab('tab-constructors')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V7l7-4v18M10 21h11V11l-11-4"/><path d="M14 11v2M14 16v2M18 11v2M18 16v2M6 11v2M6 16v2"/></svg>컨스트럭터 순위</button>
+            <button class="tab-btn" onclick="switchTab('tab-lineup')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3.2 3.2 0 0 1 0 5M18 20a6 6 0 0 0-3-5.2"/></svg>선수 라인업</button>
+            <button class="tab-btn" onclick="switchTab('tab-schedule')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>경기 일정</button>
+            <button class="tab-btn" onclick="switchTab('tab-live')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h14v10H5"/><path d="M5 9h4.7M9.7 4v10M14.3 4v10M19 9h-4.7"/></svg>타이밍 보드</button>
+            <button class="tab-btn" onclick="switchTab('tab-community')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10Z"/></svg>커뮤니티</button>
+        </nav>
     </header>
 
     <div id="tab-live" class="tab-content">
             <div class="card">
-                <h2 id="live-title">🏁 타이밍 보드</h2>
-                <p style="color:#999; font-size:13px; margin:4px 0 12px 0; line-height:1.5;">
-                    최근 그랑프리 <b style="color:#ddd;">3개 레이스</b>를 처음부터 끝까지 다시 볼 수 있어요.
-                    아래에서 경기를 고르고, 재생바(⏸️/▶️·슬라이더)로 원하는 구간으로 이동하세요.
-                    위치 데이터가 있는 경기는 <b style="color:#ddd;">서킷 맵</b> 위에서 드라이버들이 실제로 움직이는 모습이 표시됩니다.
+                <h2 id="live-title">타이밍 보드</h2>
+                <p class="muted" style="margin:-8px 0 16px;">
+                    최근 그랑프리 <b>3개 레이스</b>를 처음부터 끝까지 다시 볼 수 있어요.
+                    경기를 고른 뒤 재생바로 원하는 구간으로 이동하세요 —
+                    위치 데이터가 있는 경기는 <b>서킷 맵</b>에서 드라이버가 실제로 움직입니다.
                 </p>
-                <div id="ws-status" style="color: #ffcc00; font-weight: bold; margin-bottom: 10px;">📼 다시보기 불러오는 중...</div>
+                <div id="ws-status" class="status-line"><span class="dot dot-yellow"></span>다시보기 불러오는 중...</div>
                 <div class="source-row">
                     <label for="replay-select">경기 선택</label>
                     <select id="replay-select" class="source-select" onchange="onSelectChange()"></select>
@@ -297,7 +461,7 @@
                 </div>
                 </div>
                 <div id="player-bar" class="player-bar">
-                    <button id="play-btn" class="play-btn" onclick="togglePlay()">⏸️</button>
+                    <button id="play-btn" class="play-btn" onclick="togglePlay()" aria-label="재생/일시정지"></button>
                     <div class="scrub-wrap">
                         <div id="radio-marks" class="radio-marks"></div>
                         <input id="scrub" class="scrub" type="range" min="0" max="0" value="0" step="1" oninput="scrubTo(this.value)">
@@ -307,7 +471,7 @@
                 </div>
                 <div id="tel-card" class="tel-card" style="display:none;">
                     <div class="tel-head">
-                        <h3>📈 텔레메트리 비교</h3>
+                        <h3>텔레메트리 비교</h3>
                         <div class="tel-controls">
                             <select id="tel-a" class="tel-select" onchange="telPick()"></select>
                             <span class="tel-vs">VS</span>
@@ -328,7 +492,7 @@
 
     <div id="tab-results" class="tab-content">
         <div class="card">
-            <h2>📊 그랑프리 경기 결과</h2>
+            <h2>그랑프리 경기 결과</h2>
             <p style="color:#999; font-size:13px; margin:4px 0 12px 0; line-height:1.5;">
                 연도를 고르고 그랑프리를 클릭하면 <b style="color:#ddd;">프랙티스 · 퀄리파잉 · 스프린트 · 레이스</b> 결과를 볼 수 있어요.
                 <span style="color:#777;">(프랙티스·스프린트 퀄리파잉 결과는 2023 시즌부터 제공됩니다)</span>
@@ -367,7 +531,7 @@
 
     <div id="tab-schedule" class="tab-content">
         <div class="card">
-            <h2>⏱️ 다음 세션 카운트다운</h2>
+            <h2>다음 세션 카운트다운</h2>
             <div class="countdown-box">
                 <div id="cd-session" class="cd-session">일정 불러오는 중...</div>
                 <div id="cd-timer" class="cd-timer">--:--:--</div>
@@ -375,19 +539,19 @@
             </div>
         </div>
         <div class="card">
-            <h2>📅 다가오는 세션 (2026 시즌)</h2>
+            <h2>다가오는 세션 (2026 시즌)</h2>
             <div id="schedule-list"><p style="color:#666;">불러오는 중...</p></div>
         </div>
     </div>
 
     <div id="tab-news" class="tab-content active">
         <div class="card">
-            <h2>📰 F1 공식 최신 뉴스</h2>
+            <h2>F1 공식 최신 뉴스</h2>
             <p style="color:#999; font-size:13px; margin:4px 0 12px 0;">formula1.com 공식 뉴스 — 제목을 누르면 원문 기사로 이동합니다.</p>
             <div id="news-list"><p style="color:#666;">불러오는 중...</p></div>
         </div>
         <div class="card">
-            <h2>📺 F1 공식 유튜브 채널 영상</h2>
+            <h2>F1 공식 유튜브 채널 영상</h2>
             <p style="color:#999; font-size:13px; margin:4px 0 12px 0;">공식 'FORMULA 1' 채널 최신 영상.</p>
             <div id="video-grid" class="video-grid"><p style="color:#666;">불러오는 중...</p></div>
         </div>
@@ -395,16 +559,16 @@
 
     <div id="tab-community" class="tab-content">
         <div class="card">
-            <h2>💬 F1 패덕 자유게시판</h2>
+            <h2>F1 패덕 자유게시판</h2>
             <div id="login-msg"></div>
             <div id="auth-box"><p style="color:#666;">불러오는 중...</p></div>
         </div>
         <div class="card">
-            <h2>🏆 우승자 예측 게임</h2>
+            <h2>우승자 예측 게임</h2>
             <div id="prediction-section"><p style="color:#666;">불러오는 중...</p></div>
         </div>
         <div class="card">
-            <h2>📋 게시글<span class="post-count" id="post-count"></span></h2>
+            <h2>게시글<span class="post-count" id="post-count"></span></h2>
             <div id="post-list"><p style="color:#666;">불러오는 중...</p></div>
         </div>
     </div>
@@ -437,6 +601,14 @@
         if (tabId === 'tab-community' && !communityLoaded) { communityLoaded = true; loadCommunity(); }
         if (tabId === 'tab-results' && !resultsLoaded) { resultsLoaded = true; initResults(); }
     }
+
+    // 재생 컨트롤 아이콘 — 이모지는 OS마다 크기·정렬이 달라 SVG로 고정한다
+    const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
+    const ICON_PLAY  = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l11-6.5-11-6.5Z"/></svg>';
+    const ICON_FLAG  = '<svg class="rc-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h13l-2.5 4L18 12H5"/></svg>';
+    const ICON_WARN  = '<svg class="rc-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4 2.5 20h19L12 4Z"/><path d="M12 10v4M12 17.5v.01"/></svg>';
+    const ICON_INFO  = '<svg class="rc-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8v.01"/></svg>';
+    const ICON_RADIO = '<svg class="rc-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h16v9H4z"/><path d="M18 10 8 4"/><circle cx="9" cy="14.5" r="2"/><path d="M15 13h3M15 16h3"/></svg>';
 
     function esc(s) { return (s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
@@ -495,6 +667,22 @@
 
     let allDrivers = [];
 
+    /* 팀 컬러 — 타이밍 보드는 OpenF1이 색을 주지만 순위·라인업은 팀 '이름'만 온다.
+       이름으로 색을 찾아 카드 띠와 표의 팀 컬러 바에 쓴다.
+       'red bull' 을 'rb' 보다 먼저 두어야 레드불이 RB로 잡히지 않는다. */
+    const TEAM_COLORS = [
+        ['mercedes', '#00D7B6'], ['ferrari', '#E8002D'], ['mclaren', '#FF8000'],
+        ['red bull', '#3671C6'], ['racing bulls', '#6692FF'], ['williams', '#64C4FF'],
+        ['aston', '#229971'], ['alpine', '#FF87BC'], ['haas', '#E6E6E6'],
+        ['audi', '#00E701'], ['sauber', '#00E701'], ['cadillac', '#C9A227'],
+        ['rb', '#6692FF'],
+    ];
+    function teamColor(name) {
+        const s = (name || '').toLowerCase();
+        for (const [key, color] of TEAM_COLORS) if (s.includes(key)) return color;
+        return '#5a5a66';
+    }
+
     async function loadDriverStandings() {
         try {
             const response = await fetch('/api/standings/drivers');
@@ -508,25 +696,30 @@
 
             drivers.forEach(d => {
                 const cleanCareer = d.career_bio.replace(/'/g, "\\'");
-                
+                const color = teamColor(d.team);
+                const open = `openProfileByData('${d.name}', '${d.team}', '${d.number}', '${d.image_url}', '${d.car_model}', '${cleanCareer}', '${d.points}')`;
+
                 // 순위표 탭 테이블 행 (클릭 시 프로필 모달)
                 tableBody.innerHTML += `
-                    <tr onclick="openProfileByData('${d.name}', '${d.team}', '${d.number}', '${d.image_url}', '${d.car_model}', '${cleanCareer}', '${d.points}')">
+                    <tr style="--team:${color}" onclick="${open}">
                         <td><span class="rank-badge">${d.rank}</span></td>
-                        <td>#${d.number}</td>
-                        <td style="font-weight: bold;">${d.name}</td>
-                        <td>${d.team}</td>
-                        <td class="points">${d.points} pts</td>
+                        <td class="drv-num">#${d.number}</td>
+                        <td style="font-weight:700;">${esc(d.name)}</td>
+                        <td><span class="team-cell">${esc(d.team)}</span></td>
+                        <td class="points">${d.points}<small>pts</small></td>
                     </tr>`;
-                
-                // 라인업 탭 그리드 카드 (포인트 배지 포함, 클릭 시 프로필 모달)
+
+                // 라인업 탭 카드 — 상단 팀 컬러 띠 + 이름/소속/포인트 위계
                 lineupGrid.innerHTML += `
-                    <div class="driver-card" onclick="openProfileByData('${d.name}', '${d.team}', '${d.number}', '${d.image_url}', '${d.car_model}', '${cleanCareer}', '${d.points}')">
-                        <img src="${d.image_url}" onerror="this.style.display='none';">
-                        <h3>${d.name}</h3>
-                        <p style="color: #aaa; font-size: 13px;">${d.team} (#${d.number})</p>
-                        <p style="color: #ffcc00; font-size: 13px; font-weight: bold; margin: 6px 0 3px 0;">📊 ${d.points} pts</p>
-                        <p style="color: var(--f1-red); font-size: 12px; font-weight: bold; margin-top: 5px;">${d.car_model}</p>
+                    <div class="driver-card" style="--team:${color}" onclick="${open}">
+                        <img src="${d.image_url}" alt="${esc(d.name)}" loading="lazy"
+                             onerror="this.onerror=null; this.src='/static/images/default.svg';">
+                        <div class="dc-name">${esc(d.name)}</div>
+                        <div class="dc-meta">${esc(d.team)} · #${d.number}</div>
+                        <div class="dc-foot">
+                            <div class="dc-pts">${d.points}<span>pts</span></div>
+                            <div class="dc-car">${esc(d.car_model)}</div>
+                        </div>
                     </div>`;
             });
         } catch (e) { console.error("드라이버 순위 및 라인업 로드 실패", e); }
@@ -539,7 +732,12 @@
             const tableBody = document.getElementById('constructor-table');
             tableBody.innerHTML = '';
             teams.forEach(t => {
-                tableBody.innerHTML += `<tr><td><span class="rank-badge">${t.rank}</span></td><td style="font-weight: bold;">${t.team}</td><td class="points">${t.points} pts</td></tr>`;
+                tableBody.innerHTML += `
+                    <tr style="--team:${teamColor(t.team)}">
+                        <td><span class="rank-badge">${t.rank}</span></td>
+                        <td style="font-weight:700;"><span class="team-cell">${esc(t.team)}</span></td>
+                        <td class="points">${t.points}<small>pts</small></td>
+                    </tr>`;
             });
         } catch (e) { console.error("컨스트럭터 순위 로드 실패", e); }
     }
@@ -769,14 +967,14 @@
     function playerPlay() {
         if (!player.data) return;
         player.playing = true;
-        document.getElementById('play-btn').innerText = '⏸️';
+        document.getElementById('play-btn').innerHTML = ICON_PAUSE;
         if (player.timer) clearInterval(player.timer);
         player.timer = setInterval(playerTick, (player.data.step || 0.5) * 1000);
     }
 
     function playerPause() {
         player.playing = false;
-        document.getElementById('play-btn').innerText = '▶️';
+        document.getElementById('play-btn').innerHTML = ICON_PLAY;
         if (player.timer) { clearInterval(player.timer); player.timer = null; }
     }
 
@@ -790,10 +988,10 @@
 
     // ---- 레이스 컨트롤 배너 + 팀 라디오 ------------------------------------
     const FLAG_STYLE = {   // flag 값 → [배경, 글자색, 아이콘]
-        'YELLOW': ['#ffd400', '#111', '🟡'], 'DOUBLE YELLOW': ['#ffd400', '#111', '🟡'],
-        'RED': ['#e10600', '#fff', '🔴'], 'GREEN': ['#28a745', '#fff', '🟢'],
-        'CLEAR': ['#28a745', '#fff', '🟢'], 'BLUE': ['#3671c6', '#fff', '🔵'],
-        'CHEQUERED': ['#e8e8e8', '#111', '🏁'], 'BLACK AND WHITE': ['#e8e8e8', '#111', '⚠️'],
+        'YELLOW': ['#ffd400', '#111', ICON_FLAG], 'DOUBLE YELLOW': ['#ffd400', '#111', ICON_FLAG],
+        'RED': ['#e10600', '#fff', ICON_FLAG], 'GREEN': ['#28a745', '#fff', ICON_FLAG],
+        'CLEAR': ['#28a745', '#fff', ICON_FLAG], 'BLUE': ['#3671c6', '#fff', ICON_FLAG],
+        'CHEQUERED': ['#e8e8e8', '#111', ICON_FLAG], 'BLACK AND WHITE': ['#e8e8e8', '#111', ICON_WARN],
     };
     const RC_SHOW_SEC = 30;   // 메시지 발생 후 배너를 띄워두는 시간(초)
 
@@ -804,11 +1002,11 @@
         for (const r of list) { if (r.t <= curT) m = r; else break; }
         if (!m || curT - m.t > RC_SHOW_SEC) { el.style.display = 'none'; return; }
         const isSC = /safety/i.test(m.category || '') || /SAFETY CAR|VIRTUAL/i.test(m.msg);
-        let [bg, fg, icon] = FLAG_STYLE[(m.flag || '').toUpperCase()] || ['#33333c', '#ddd', '📢'];
-        if (isSC) { bg = '#ff8000'; fg = '#111'; icon = '🚧'; }
+        let [bg, fg, icon] = FLAG_STYLE[(m.flag || '').toUpperCase()] || ['#33333c', '#ddd', ICON_INFO];
+        if (isSC) { bg = '#ff8000'; fg = '#111'; icon = ICON_WARN; }
         const who = m.num && driverMeta[String(m.num)] ? ` · ${driverMeta[String(m.num)].acronym}` : '';
         el.style.background = bg; el.style.color = fg;
-        el.innerHTML = `<b>${icon} ${esc((m.flag || m.category || 'RACE CONTROL') + who)}</b><span>${esc(m.msg)}</span>`;
+        el.innerHTML = `<b>${icon}${esc((m.flag || m.category || 'RACE CONTROL') + who)}</b><span>${esc(m.msg)}</span>`;
         el.style.display = '';
     }
 
@@ -828,7 +1026,7 @@
             d.className = 'radio-mark';
             d.style.left = (r.t / total * 100).toFixed(2) + '%';
             d.style.background = '#' + (drv.color || '888888');
-            d.title = `📻 ${drv.acronym || r.num} 팀 라디오 · ${fmtClock(r.t)} (클릭해서 듣기)`;
+            d.title = `${drv.acronym || r.num} 팀 라디오 · ${fmtClock(r.t)} (클릭해서 듣기)`;
             d.onclick = () => playRadio(i);
             wrap.appendChild(d);
         });
@@ -842,7 +1040,7 @@
         const a = new Audio(r.url);
         radioAudio.el = a;
         const st = document.getElementById('radio-status');
-        st.innerHTML = `📻 ${esc(drv.acronym || String(r.num))} 무전 <button class="radio-stop" onclick="radioStop()">⏹ 정지</button>`;
+        st.innerHTML = `${ICON_RADIO} ${esc(drv.acronym || String(r.num))} 무전 <button class="radio-stop" onclick="radioStop()">정지</button>`;
         st.style.display = '';
         a.onended = radioStop;
         a.onerror = radioStop;
@@ -1076,9 +1274,9 @@
             radioStop();
             radioMarkersRender();      // 타임라인에 팀 라디오 마커 표시
             telInit(data);             // 텔레메트리 비교 차트 준비
-            document.getElementById('live-title').innerText = '📼 다시보기 · ' + (data.session || '');
+            document.getElementById('live-title').innerHTML = '다시보기 · ' + esc(data.session || '');
             const st = document.getElementById('ws-status');
-            st.innerHTML = '📼 다시보기 재생 중 · ' + (data.session || '');
+            st.innerHTML = '<span class="dot dot-blue"></span>다시보기 재생 중 · ' + esc(data.session || '');
             st.style.color = '#ffcc00';
             playerRenderFrame();
             playerPlay();
@@ -1096,9 +1294,9 @@
         const dd = document.getElementById('replay-select');
         if (dd) dd.value = '__live__';
         document.getElementById('player-bar').style.display = 'none';   // 라이브엔 스크럽 없음
-        document.getElementById('live-title').innerText = '🔴 라이브 · ' + liveSession;
+        document.getElementById('live-title').innerHTML = '<span class="dot dot-live"></span>라이브 · ' + esc(liveSession);
         const st = document.getElementById('ws-status');
-        st.innerHTML = '🔴 LIVE · ' + liveSession;
+        st.innerHTML = '<span class="dot dot-live"></span>LIVE · ' + esc(liveSession);
         st.style.color = '#ff2d2d';
     }
 
@@ -1157,7 +1355,7 @@
         const sel = document.getElementById('replay-select');
         if (!sel) return;
         const liveOpt = liveAvailable
-            ? `<option value="__live__">🔴 라이브 · ${liveSession}</option>` : '';
+            ? `<option value="__live__">● 라이브 · ${liveSession}</option>` : '';
         if (!recordings.length && !liveOpt) {
             sel.innerHTML = '<option disabled selected>다시보기 준비 중 (녹화 없음)</option>';
             return;
@@ -1358,7 +1556,7 @@
         function tick() {
             const now = Date.now();
             if (now >= target && now <= endT) {           // 진행 중
-                cdTimer.innerHTML = '🔴 진행 중';
+                cdTimer.innerHTML = '<span class="dot dot-live"></span> 진행 중';
                 cdTimer.style.color = '#ff2d2d';
                 cdWhen.innerText = '세션 진행 중 · 종료 후 다시보기로 제공됩니다';
                 return;
@@ -1461,7 +1659,7 @@
         const me = await (await fetch('/api/me')).json();
         const driverList = allDrivers.map(d => d.name);
 
-        let html = `<p class="prediction-subtitle">🏁 ${nextRace.name} (${nextRace.circuit}) 우승자 예측</p>`;
+        let html = `<p class="prediction-subtitle">${nextRace.name} (${nextRace.circuit}) 우승자 예측</p>`;
         html += '<div class="prediction-table">';
 
         for (const driver of driverList) {
@@ -1479,7 +1677,7 @@
 
         html += '</div>';
         if (!me.logged_in) {
-            html += '<p style="color:#888; font-size:13px; margin-top:10px;">💡 로그인 후 우승자를 예측할 수 있습니다.</p>';
+            html += '<p style="color:#888; font-size:13px; margin-top:10px;">로그인 후 우승자를 예측할 수 있습니다.</p>';
         }
 
         el.innerHTML = html;
@@ -1532,10 +1730,10 @@
                 </div>`;
         } else {
             const g = status.google
-                ? `<a class="btn-login btn-google" href="/auth/google/login">🇬 구글로 로그인</a>`
-                : `<button class="btn-login btn-google disabled" disabled>🇬 구글 (설정 필요)</button>`;
+                ? `<a class="btn-login btn-google" href="/auth/google/login"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#4285F4" d="M23 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-5 3.4-8.6Z"/><path fill="#34A853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3C3.7 20.9 7.6 23.5 12 23.5Z"/><path fill="#FBBC05" d="M5.6 14.2a6.9 6.9 0 0 1 0-4.4v-3H1.8a11.5 11.5 0 0 0 0 10.4l3.8-3Z"/><path fill="#EA4335" d="M12 4.8c1.7 0 3.2.6 4.4 1.7l3.3-3.3C17.7 1.3 15.1.2 12 .2 7.6.2 3.7 2.8 1.8 6.8l3.8 3C6.5 7 9 4.8 12 4.8Z"/></svg> 구글로 로그인</a>`
+                : `<button class="btn-login btn-google disabled" disabled><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#4285F4" d="M23 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-5 3.4-8.6Z"/><path fill="#34A853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3C3.7 20.9 7.6 23.5 12 23.5Z"/><path fill="#FBBC05" d="M5.6 14.2a6.9 6.9 0 0 1 0-4.4v-3H1.8a11.5 11.5 0 0 0 0 10.4l3.8-3Z"/><path fill="#EA4335" d="M12 4.8c1.7 0 3.2.6 4.4 1.7l3.3-3.3C17.7 1.3 15.1.2 12 .2 7.6.2 3.7 2.8 1.8 6.8l3.8 3C6.5 7 9 4.8 12 4.8Z"/></svg> 구글 (설정 필요)</button>`;
             const warn = !status.google
-                ? '<p style="color:#ffcc00; font-size:12px; margin-top:10px;">⚠️ 아직 OAuth 키가 설정되지 않았어요. (OAUTH_SETUP.md 참고)</p>' : '';
+                ? '<p style="color:#ffcc00; font-size:12px; margin-top:10px;">아직 OAuth 키가 설정되지 않았어요. (OAUTH_SETUP.md 참고)</p>' : '';
             box.innerHTML = `<p style="color:#aaa; margin:6px 0;">로그인하면 글을 남길 수 있어요.</p>
                 <div class="login-row">${g}</div>${warn}`;
         }
@@ -1665,7 +1863,7 @@
                 google_not_configured: '구글 로그인이 아직 설정되지 않았어요.'
             };
             const m = document.getElementById('login-msg');
-            if (m) m.innerHTML = `<p style="color:#ff6b6b; font-size:13px; margin:6px 0;">⚠️ ${msgs[le] || '로그인에 실패했어요. 다시 시도해주세요.'}</p>`;
+            if (m) m.innerHTML = `<p style="color:#ff6b6b; font-size:13px; margin:6px 0;">${msgs[le] || '로그인에 실패했어요. 다시 시도해주세요.'}</p>`;
         }
         if (params.get('tab') || params.get('login_error')) history.replaceState({}, '', '/');
     };
