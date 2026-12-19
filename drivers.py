@@ -21,7 +21,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from db import get_conn, stored_season
-from results import JolpicaBusy, _jolpi, _res_cache_read, _res_cache_write
+from results import JolpicaBusy, _jolpi, _res_cache_read, _res_cache_write, jolpica_retry_in
 
 router = APIRouter()
 
@@ -232,7 +232,7 @@ def _grid_info(driver_id):
     """
     with get_conn() as conn:
         row = conn.execute("""
-            SELECT d.driver_number, c.team_name, p.image_url, p.car_model, p.career_bio
+            SELECT d.driver_number, c.team_id, c.team_name, p.image_url, p.car_model, p.career_bio
             FROM drivers d
             JOIN constructors c ON d.team_id = c.team_id
             LEFT JOIN driver_profiles p ON p.driver_number = d.driver_number
@@ -240,7 +240,7 @@ def _grid_info(driver_id):
         """, (driver_id,)).fetchone()
     if not row:
         return None
-    return {"number": row["driver_number"], "team": row["team_name"],
+    return {"number": row["driver_number"], "team": row["team_name"], "team_id": row["team_id"].lower(),
             "image_url": row["image_url"], "car_model": row["car_model"],
             "career_bio": row["career_bio"]}
 
@@ -273,6 +273,7 @@ def api_driver(driver_id: str):
     grid = _grid_info(driver_id)
     out["on_grid"] = bool(grid)
     out["team"] = grid["team"] if grid else None
+    out["team_id"] = grid["team_id"] if grid else None       # 팀 페이지 주소(#team/<id>)
     out["image_url"] = (grid and grid["image_url"]) or "/static/images/default.svg"
     out["car_model"] = grid["car_model"] if grid else None
     out["career_bio"] = grid["career_bio"] if grid else None
@@ -349,4 +350,5 @@ def api_driver_history(driver_id: str):
         "best_position": min(done) if done else None,
         "complete": not missing,          # False 면 호출 제한 등으로 일부 시즌이 빠져 있다
         "missing": missing,
+        "retry_in": jolpica_retry_in() if missing else 0,   # 이만큼(초) 뒤에 다시 물으면 이어서 채운다
     }

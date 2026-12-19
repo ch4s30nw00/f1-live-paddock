@@ -39,3 +39,12 @@ def test_탭마다_주소가_있다():
     assert paths["tab-home"] == ""                         # 홈은 해시 없는 주소
     assert len(set(paths.values())) == len(paths)
     assert "driver" not in paths.values()                  # #driver/<id> 는 드라이버 상세가 쓴다
+    assert "team" not in paths.values()                    # #team/<id> 는 팀 상세가 쓴다
+
+
+def test_상세_화면은_메뉴에_없어도_탭과_주소가_있다():
+    """드라이버·팀 상세는 메뉴 버튼이 없다 → 탭 영역과 route() 의 주소 처리가 따로 있어야 열린다."""
+    html = _index_html()
+    for kind in ("driver", "team"):
+        assert f'<div id="tab-{kind}" class="tab-content">' in html
+        assert re.search(rf"head === '{kind}' && \w+\.test\(parts\[1\]", html), f"route() 가 #{kind}/<id> 를 모른다"

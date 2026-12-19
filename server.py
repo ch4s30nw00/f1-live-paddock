@@ -406,9 +406,10 @@ def get_driver_standings():
 def get_constructor_standings():
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT team_name, points, wins, podiums FROM constructors ORDER BY points DESC, rowid"
+            "SELECT team_id, team_name, points, wins, podiums FROM constructors ORDER BY points DESC, rowid"
         ).fetchall()
-    return [{"rank": idx + 1, "team": r["team_name"], "points": r["points"],
+    # team_id 는 Jolpica constructorId 의 대문자다 → 소문자가 팀 페이지 주소(#team/<id>)
+    return [{"id": r["team_id"].lower(), "rank": idx + 1, "team": r["team_name"], "points": r["points"],
              "wins": r["wins"], "podiums": r["podiums"]}
             for idx, r in enumerate(rows)]
 
@@ -1037,10 +1038,10 @@ def _season_info(now=None):
                             "number": d["driver_number"], "points": d["points"],
                             "image_url": d["image_url"]}
             c = conn.execute(
-                "SELECT team_name, points FROM constructors ORDER BY points DESC, rowid LIMIT 1"
+                "SELECT team_id, team_name, points FROM constructors ORDER BY points DESC, rowid LIMIT 1"
             ).fetchone()
             if c:
-                team = {"team": c["team_name"], "points": c["points"]}
+                team = {"id": c["team_id"].lower(), "team": c["team_name"], "points": c["points"]}
 
     next_season = opener = None
     if offseason:
@@ -1252,8 +1253,10 @@ from news import router as news_router
 from community import router as community_router
 from results import router as results_router
 from drivers import router as drivers_router
+from teams import router as teams_router
 
 app.include_router(news_router)
 app.include_router(community_router)
 app.include_router(results_router)
 app.include_router(drivers_router)
+app.include_router(teams_router)

@@ -58,6 +58,15 @@ def _jolpi_wait():
         _time.sleep(wait)
 
 
+def jolpica_retry_in():
+    """호출 제한이 풀릴 때까지 남은 시간(초, 올림). 제한 중이 아니면 0.
+
+    화면이 '언제 다시 물어볼지' 정하는 데 쓴다 — 풀리기 전에 다시 물으면 빈손으로 돌아온다.
+    """
+    left = _jolpi_blocked_until - _time.monotonic()
+    return int(left) + 1 if left > 0 else 0
+
+
 def _retry_after(r):
     try:
         return max(0.0, float(r.headers.get("Retry-After", "")))
@@ -78,6 +87,7 @@ def _jolpi(path):
             continue
         with _jolpi_lock:
             _jolpi_blocked_until = max(_jolpi_blocked_until, _time.monotonic() + delay)
+        print(f"Jolpica 호출 제한(429) — {delay:.0f}초 동안 호출을 멈춥니다")
         raise JolpicaBusy(f"호출 제한(429) — {delay:.0f}초 뒤 재개")
     r.raise_for_status()
     return r.json()["MRData"]

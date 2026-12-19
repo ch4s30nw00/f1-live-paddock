@@ -73,7 +73,7 @@ def test_시즌이_끝나면_챔피언과_다음_시즌_개막전(app_client, mo
     assert info["offseason"] is True and info["final"] is True
     assert info["champion"]["name"] == "Andrea Kimi Antonelli"
     assert info["champion"]["points"] == 442
-    assert info["constructor_champion"] == {"team": "Mercedes", "points": 736}
+    assert info["constructor_champion"] == {"id": "mercedes", "team": "Mercedes", "points": 736}
     assert info["next_season"] == 2027
     # 개막전 = 다음 시즌의 첫 '레이스' (그 앞의 테스트 주행·프랙티스가 아니다)
     assert info["opener"] == {"country": "Australia", "circuit": "Melbourne",
