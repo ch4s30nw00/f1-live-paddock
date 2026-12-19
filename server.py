@@ -1255,9 +1255,11 @@ from community import router as community_router
 from results import router as results_router
 from drivers import router as drivers_router
 from teams import router as teams_router, team_logo
+from progress import router as progress_router
 
 app.include_router(news_router)
 app.include_router(community_router)
 app.include_router(results_router)
 app.include_router(drivers_router)
 app.include_router(teams_router)
+app.include_router(progress_router)

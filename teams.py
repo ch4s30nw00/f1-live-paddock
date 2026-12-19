@@ -176,14 +176,14 @@ def _build_season(races, sprints):
     return {"stats": stats, "rounds": rows, "drivers": ranked}
 
 
-def _all_races(path):
+def _all_races(path, max_pages=MAX_PAGES):
     """한 시즌 한 팀의 결과 전부. 100건이 넘으면 이어서 받아 라운드별로 다시 묶는다.
 
     요즘은 한 시즌에 50건쯤이지만, 한 팀 이름으로 여러 대가 나오던 시절(1970년 마치는
     104건)에는 한 번에 다 오지 않는다. 한 라운드가 두 쪽에 걸쳐 올 수도 있다.
     """
     merged, offset = {}, 0
-    for _ in range(MAX_PAGES):
+    for _ in range(max_pages):
         data = _jolpi(f"{path}.json?limit={PAGE}&offset={offset}")
         for race in data["RaceTable"]["Races"]:
             have = merged.setdefault(race.get("round"), race)

@@ -581,6 +581,53 @@
             .grid-layout { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s3); }
             .board-wrap, .trackmap-wrap { max-height: none; }
         }
+
+        /* ---------- 포인트 추이 그래프 (순위 화면) ---------- */
+        /* 팀 컬러는 서로 비슷한 것이 많아(색만으로는 구분이 안 된다) 고른 선마다 끝에 약자를 붙인다.
+           고르지 않은 선은 회색으로 깔아 두기만 한다. 글자는 팀 컬러가 아니라 본문 색으로 쓴다. */
+        .trend-h { flex-wrap: wrap; row-gap: 2px; margin-bottom: var(--s4); }
+        .trend-note { color: var(--text-3); font-size: var(--fs-sm); font-weight: 500; letter-spacing: 0; }
+        .trend-chips { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s4); }
+        .trend-chip {
+            display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto;
+            background: none; color: var(--text-3); border: 1px solid var(--border); border-radius: var(--rf);
+            padding: 3px var(--s3) 3px var(--s2); cursor: pointer; white-space: nowrap;
+            font-family: inherit; font-size: var(--fs-sm); font-weight: 600; line-height: 1.5; transition: .15s;
+        }
+        .trend-chip:hover { color: var(--text-2); border-color: var(--border-2); }
+        .trend-chip.on { color: var(--text); background: var(--surface-2); border-color: var(--border-2); }
+        .trend-swatch { width: 16px; height: 8px; flex: 0 0 auto; }
+        .trend-chip:not(.on) .trend-swatch { opacity: .3; }
+        .trend-wrap { position: relative; }
+        .trend-svg { display: block; width: 100%; height: auto; touch-action: pan-y; cursor: crosshair; }
+        .trend-svg text { font-family: var(--ff); font-size: 11px; font-variant-numeric: var(--num); }
+        .trend-svg .t-axis { fill: var(--text-3); }
+        .trend-svg .t-lab { fill: var(--text-2); font-weight: 700; }
+        .trend-svg .t-grid { stroke: var(--border); stroke-width: 1; }
+        .trend-svg .t-base { stroke: var(--border-2); stroke-width: 1; }
+        .trend-svg .t-ctx { fill: none; stroke: #3a3a46; stroke-width: 1; stroke-linejoin: round; }
+        .trend-svg .t-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+        .trend-svg .t-dot { stroke: var(--surface); stroke-width: 2; }
+        .trend-svg .t-lead { fill: none; stroke-width: 1; opacity: .55; }
+        .trend-svg .t-cross { stroke: var(--text-3); stroke-width: 1; }
+        .trend-tip {
+            position: absolute; pointer-events: none; z-index: 5; white-space: nowrap;
+            background: rgba(11,11,13,.95); border: 1px solid var(--border-2); border-radius: var(--r1);
+            padding: var(--s2) var(--s3); font-size: var(--fs-sm); color: var(--text-2);
+        }
+        .trend-tip-head { color: var(--text); font-weight: 700; margin-bottom: var(--s1); }
+        .trend-tip-head span { color: var(--text-3); font-weight: 600; margin-left: var(--s2); }
+        .trend-tip-row { display: grid; grid-template-columns: 16px 1fr auto 34px; column-gap: var(--s2); align-items: center; line-height: 1.7; }
+        .trend-tip-row b { color: var(--text); font-weight: 700; font-variant-numeric: var(--num); text-align: right; padding-left: var(--s3); }
+        .trend-tip-row i { color: var(--text-3); font-style: normal; font-variant-numeric: var(--num); text-align: right; }
+        .trend-tip.below {
+            position: static; white-space: normal; background: none; border: 0; border-radius: 0;
+            border-top: 1px solid var(--border); padding: var(--s3) 0 0; margin-top: var(--s2);
+        }
+        @media (max-width: 640px) {
+            .trend-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+            .trend-chips::-webkit-scrollbar { display: none; }
+        }
     </style>
 </head>
 <body>
@@ -733,6 +780,11 @@
     </div>
 
     <div id="tab-drivers" class="tab-content">
+        <div class="card" id="trend-card-drivers" hidden>
+            <h2 class="trend-h">포인트 추이<span class="trend-note">라운드별 누적 포인트 · 이름을 눌러 선을 켜고 끕니다</span></h2>
+            <div class="trend-chips" id="trend-chips-drivers"></div>
+            <div class="trend-wrap" id="trend-wrap-drivers"></div>
+        </div>
         <div class="card">
             <h2 id="h-drivers">드라이버 챔피언십 순위</h2>
             <table>
@@ -743,6 +795,11 @@
     </div>
 
     <div id="tab-constructors" class="tab-content">
+        <div class="card" id="trend-card-teams" hidden>
+            <h2 class="trend-h">포인트 추이<span class="trend-note">라운드별 누적 포인트 · 이름을 눌러 선을 켜고 끕니다</span></h2>
+            <div class="trend-chips" id="trend-chips-teams"></div>
+            <div class="trend-wrap" id="trend-wrap-teams"></div>
+        </div>
         <div class="card">
             <h2 id="h-constructors">컨스트럭터 팀 순위</h2>
             <table>
@@ -871,6 +928,8 @@
         // 뉴스 탭은 처음 열 때만 로드(유튜브 iframe을 미리 안 불러오도록)
         if (tabId === 'tab-news' && !newsLoaded) { newsLoaded = true; loadNews(); loadVideos(); }
         if (tabId === 'tab-community' && !communityLoaded) { communityLoaded = true; loadCommunity(); }
+        // 포인트 추이 그래프는 너비를 재서 그린다 → 탭이 보이는 순간에 그려야 한다
+        if (TREND_KIND[tabId]) trendPlot(TREND_KIND[tabId]);
     }
 
     function route() {
@@ -1591,6 +1650,205 @@
             });
         } catch (e) { console.error("컨스트럭터 순위 로드 실패", e); }
     }
+
+    // ===== 포인트 추이 그래프 (순위 화면) =====
+    // 라운드별 누적 포인트를 선으로 그린다. 드라이버 22명을 전부 색칠하면 읽을 수 없어서
+    // 고른 것만(처음엔 상위 5) 팀 컬러로 그리고 나머지는 회색으로 깔아 둔다.
+    // 같은 팀 두 번째 드라이버는 색이 같으므로 점선으로 구분하고, 선 끝마다 약자를 붙인다.
+    const TREND_KIND = { 'tab-drivers': 'drivers', 'tab-constructors': 'teams' };
+    const TREND_TOP = 5;
+    const trendSel = { drivers: null, teams: null };     // 고른 id 집합. null = 아직 안 건드림(상위 5)
+    let trendData = null;
+    let trendTries = 0;
+
+    async function loadTrend() {
+        try {
+            const res = await fetch('/api/standings/progress');
+            const d = await res.json();
+            if (!res.ok) {
+                // 기록 제공처 호출 제한 등 → 서버가 알려 준 시간 뒤에 몇 번만 다시 묻는다
+                if (++trendTries <= 3) setTimeout(loadTrend, (Math.max(d.retry_in || 0, 10) + 1) * 1000);
+                return;
+            }
+            trendData = d;
+            for (const kind of ['drivers', 'teams']) { trendChips(kind); trendPlot(kind); }
+        } catch (e) { console.error('포인트 추이 로드 실패', e); }
+    }
+
+    // 그릴 선 목록(최종 점수순). 색은 영문 팀명으로 찾는다.
+    function trendSeries(kind) {
+        if (kind === 'teams') {
+            return trendData.teams.map(t => ({ id: t.id, label: ko.team(t.name), code: teamCode(t.name),
+                                               color: teamColor(t.name), dash: false, points: t.points }));
+        }
+        const seen = {};
+        return trendData.drivers.map(d => {
+            const dash = !!seen[d.team_id];
+            seen[d.team_id] = true;
+            const family = d.name.split(' ').pop();
+            return { id: d.id, label: ko.driver(d.name).split(' ').pop(), code: d.code || family.slice(0, 3).toUpperCase(),
+                     color: teamColor(d.team), dash, points: d.points };
+        });
+    }
+    function trendPicked(kind, all) { return trendSel[kind] || new Set(all.slice(0, TREND_TOP).map(s => s.id)); }
+    function trendSwatch(s) {
+        return `<svg class="trend-swatch" viewBox="0 0 16 8" aria-hidden="true"><line x1="1.5" y1="4" x2="14.5" y2="4" stroke="${s.color}" stroke-width="2.5" stroke-linecap="round" ${s.dash ? 'stroke-dasharray="3.5 3.5"' : ''}/></svg>`;
+    }
+    const trendNum = v => Number.isInteger(v) ? String(v) : v.toFixed(1);
+    function trendReady(kind) {
+        const d = trendData;
+        return !!(d && d.rounds && d.rounds.length >= 2 && d[kind] && d[kind].length);
+    }
+
+    function trendChips(kind) {
+        const card = document.getElementById(`trend-card-${kind}`);
+        card.hidden = !trendReady(kind);
+        if (card.hidden) return;
+        const all = trendSeries(kind), sel = trendPicked(kind, all);
+        document.getElementById(`trend-chips-${kind}`).innerHTML = all.map((s, i) =>
+            `<button type="button" class="trend-chip ${sel.has(s.id) ? 'on' : ''}" aria-pressed="${sel.has(s.id)}" onclick="trendToggle('${kind}', ${i})">${trendSwatch(s)}${esc(s.label)}</button>`).join('');
+    }
+
+    function trendToggle(kind, i) {
+        const all = trendSeries(kind), s = all[i];
+        const sel = trendSel[kind] = new Set(trendPicked(kind, all));
+        sel.has(s.id) ? sel.delete(s.id) : sel.add(s.id);
+        // 칩은 다시 만들지 않고 표시만 바꾼다(좁은 화면에서 가로로 밀어 둔 위치가 유지되게)
+        const btn = document.getElementById(`trend-chips-${kind}`).children[i];
+        btn.classList.toggle('on', sel.has(s.id));
+        btn.setAttribute('aria-pressed', sel.has(s.id));
+        trendPlot(kind);
+    }
+
+    // 눈금 간격을 1·2·5 × 10ⁿ 으로 맞춘다
+    function trendStep(raw) {
+        const p = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1))));
+        const f = Math.max(raw, 1) / p;
+        return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p;
+    }
+
+    function trendPlot(kind) {
+        if (!trendReady(kind)) return;
+        const wrap = document.getElementById(`trend-wrap-${kind}`);
+        const W = Math.floor(wrap.clientWidth);
+        if (!W) return;                      // 탭이 가려져 있다 → 보일 때 showTab 이 다시 부른다
+        const rounds = trendData.rounds, n = rounds.length;
+        const all = trendSeries(kind), sel = trendPicked(kind, all);
+        const on = all.filter(s => sel.has(s.id)), off = all.filter(s => !sel.has(s.id));
+        const H = W < 560 ? 250 : 340;
+        const m = { l: 36, r: 46, t: 10, b: 26 };
+        const pw = W - m.l - m.r, ph = H - m.t - m.b, dx = pw / (n - 1);
+        // 세로축은 고른 선에 맞춘다(하위 팀끼리 고르면 그 범위로 확대된다). 벗어나는 회색 선은 잘린다.
+        const peak = Math.max(1, ...(on.length ? on : all).map(s => Math.max(...s.points)));
+        const step = trendStep(peak / 5), top = Math.ceil(peak / step) * step;
+        const x = i => m.l + i * dx;
+        const y = v => m.t + ph - v / top * ph;
+        const path = s => s.points.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join('');
+
+        let grid = '';
+        for (let v = 0; v <= top + 1e-9; v += step) {
+            grid += `<line class="${v ? 't-grid' : 't-base'}" x1="${m.l}" x2="${m.l + pw}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}"/>`
+                  + `<text class="t-axis" x="${m.l - 8}" y="${y(v).toFixed(1)}" text-anchor="end" dominant-baseline="middle">${trendNum(v)}</text>`;
+        }
+        const every = Math.max(1, Math.ceil(34 / dx));
+        let ticks = '';
+        for (let i = 0; i < n; i += every) {
+            ticks += `<text class="t-axis" x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">R${rounds[i].round}</text>`;
+        }
+
+        // 선 끝 약자: 겹치면 아래로 밀고, 바닥을 넘으면 다시 위로 민다. 옮겨진 약자는 가는 선으로 잇는다.
+        const GAP = 13, last = n - 1;
+        const labs = on.map(s => ({ s, y0: y(s.points[last]) })).sort((a, b) => a.y0 - b.y0);
+        labs.forEach((l, i) => { l.y = i ? Math.max(l.y0, labs[i - 1].y + GAP) : l.y0; });
+        for (let i = labs.length - 1; i >= 0; i--) {
+            const max = i === labs.length - 1 ? m.t + ph : labs[i + 1].y - GAP;
+            if (labs[i].y > max) labs[i].y = max;
+        }
+        const ex = x(last);
+        const ends = labs.map(l => {
+            const lead = Math.abs(l.y - l.y0) > 2
+                ? `<path class="t-lead" stroke="${l.s.color}" d="M${(ex + 5).toFixed(1)} ${l.y0.toFixed(1)}L${(ex + 10).toFixed(1)} ${l.y.toFixed(1)}"/>` : '';
+            return `${lead}<text class="t-lab" x="${(ex + 12).toFixed(1)}" y="${l.y.toFixed(1)}" dominant-baseline="middle">${esc(l.s.code)}</text>`;
+        }).join('');
+
+        const shown = on.map(s => `${s.label} ${trendNum(s.points[last])}점`).join(', ');
+        const what = kind === 'teams' ? '컨스트럭터' : '드라이버';
+        wrap.innerHTML = `
+            <svg class="trend-svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" tabindex="0"
+                 aria-label="${trendData.year} 시즌 ${what} 라운드별 누적 포인트 그래프. ${esc(shown ? '표시 중: ' + shown : '고른 선이 없습니다')}. 좌우 화살표 키로 라운드를 옮겨 볼 수 있습니다.">
+                <defs><clipPath id="trend-clip-${kind}"><rect x="${m.l - 2}" y="${m.t - 4}" width="${pw + 4}" height="${ph + 5}"/></clipPath></defs>
+                ${grid}${ticks}
+                <g clip-path="url(#trend-clip-${kind})">
+                    ${off.map(s => `<path class="t-ctx" d="${path(s)}"/>`).join('')}
+                    ${on.slice().reverse().map(s => `<path class="t-line" stroke="${s.color}" ${s.dash ? 'stroke-dasharray="5 4"' : ''} d="${path(s)}"/>`).join('')}
+                </g>
+                ${on.slice().reverse().map(s => `<circle class="t-dot" r="4" fill="${s.color}" cx="${ex.toFixed(1)}" cy="${y(s.points[last]).toFixed(1)}"/>`).join('')}
+                ${ends}
+                <g class="t-hover"></g>
+            </svg>
+            <div class="trend-tip" hidden></div>`;
+
+        // ---- 마우스·터치·키보드로 라운드를 짚으면 그 라운드의 점수를 보여 준다 ----
+        const svg = wrap.querySelector('svg'), hover = svg.querySelector('.t-hover'), tip = wrap.querySelector('.trend-tip');
+        // 좁은 화면에서는 떠 있는 상자가 그래프를 다 가린다 → 그래프 아래에 고정해 두고,
+        // 짚은 라운드가 없을 때는 마지막 라운드 값을 보여 준다(자리가 들썩이지 않게).
+        const below = W < 560;
+        tip.classList.toggle('below', below);
+        let at = null;
+        const readout = i => {
+            const r = rounds[i];
+            const rows = on.slice().sort((a, b) => b.points[i] - a.points[i]).map(s => {
+                const gain = s.points[i] - (i ? s.points[i - 1] : 0);
+                return `<div class="trend-tip-row">${trendSwatch(s)}<span>${esc(s.label)}</span><b>${trendNum(s.points[i])}</b><i>+${trendNum(gain)}</i></div>`;
+            }).join('');
+            tip.innerHTML = `<div class="trend-tip-head">R${r.round} · ${esc(ko.gp(r.name))}${r.sprint ? '<span>스프린트 포함</span>' : ''}</div>${rows}`;
+            tip.hidden = false;
+        };
+        const show = i => {
+            at = Math.min(last, Math.max(0, i));
+            const px = x(at);
+            hover.innerHTML = `<line class="t-cross" x1="${px.toFixed(1)}" x2="${px.toFixed(1)}" y1="${m.t}" y2="${m.t + ph}"/>`
+                + on.map(s => `<circle class="t-dot" r="4" fill="${s.color}" cx="${px.toFixed(1)}" cy="${y(s.points[at]).toFixed(1)}"/>`).join('');
+            readout(at);
+            if (below) return;
+            // 누적 그래프는 왼쪽 위가 비어 있다 → 십자선 왼쪽에 두고, 자리가 없을 때만 오른쪽에 둔다
+            const scale = svg.getBoundingClientRect().width / W, tw = tip.offsetWidth, cx = px * scale;
+            let left = cx - 12 - tw;
+            if (left < 0) left = Math.min(cx + 12, wrap.clientWidth - tw);
+            tip.style.left = Math.max(0, left) + 'px';
+            tip.style.top = m.t + 'px';
+        };
+        const hide = () => {
+            at = null;
+            hover.innerHTML = '';
+            if (below) readout(last); else tip.hidden = true;
+        };
+        hide();
+        const point = e => {
+            const box = svg.getBoundingClientRect();
+            show(Math.round(((e.clientX - box.left) * W / box.width - m.l) / dx));
+        };
+        svg.addEventListener('pointermove', point);
+        svg.addEventListener('pointerdown', point);
+        // 터치는 손을 떼는 순간 leave 가 온다 → 짚은 라운드를 그대로 두고, 다른 곳을 누르면(blur) 지운다
+        svg.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') hide(); });
+        svg.addEventListener('blur', hide);
+        svg.addEventListener('keydown', e => {
+            if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+                e.preventDefault();
+                show(at === null ? last : at + (e.key === 'ArrowRight' ? 1 : -1));
+            } else if (e.key === 'Escape') hide();
+        });
+    }
+
+    let trendResize = null;
+    window.addEventListener('resize', () => {
+        clearTimeout(trendResize);
+        trendResize = setTimeout(() => {
+            const active = document.querySelector('.tab-content.active');
+            if (active && TREND_KIND[active.id]) trendPlot(TREND_KIND[active.id]);
+        }, 120);
+    });
 
     // 라이브 타이밍 보드: 드라이버 메타(약칭·팀컬러)를 저장해두고 프레임마다 갱신
     let driverMeta = {};
@@ -3198,6 +3456,7 @@
         loadSeason();                           // 시즌 연도·오프시즌 여부 (제목과 일정 탭이 쓴다)
         loadDriverStandings();
         loadConstructorStandings();
+        loadTrend();                            // 순위 화면의 포인트 추이 그래프
         loadSchedule();
         setInterval(loadSchedule, 60000);       // 1분마다 일정 갱신(카운트다운·다음 세션)
         loadCalendar();                         // 시즌 일정(라운드 카드)
