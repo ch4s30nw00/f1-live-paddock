@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from db import get_conn, meta_set, stored_season
 from migrations import run_migrations
 from openf1 import _get, _utcnow, _stamp, _epoch   # OpenF1 호출·시간 헬퍼(공용)
-from results import JOLPICA, FIRST_RESULTS_YEAR, season_round_count, cached_race_rounds, season_podiums
+from results import JOLPICA, FIRST_RESULTS_YEAR, season_round_count, cached_race_rounds, season_podiums, current_teams
 from typing import Optional
 from schemas import DriverStanding, ConstructorStanding, RecordingMeta, SeasonInfo, Calendar
 
@@ -121,6 +121,21 @@ def _fetch_driver_standings(year):
     return lists[0]
 
 
+def _current_constructor(item, teams_now):
+    """순위 한 줄(item)에서 그 드라이버의 현재 팀(Constructor dict)을 고른다.
+
+    한 팀에서만 뛰었으면 그 팀. 여러 팀이면 최근 레이스로 확인한 팀(teams_now), 확인을
+    못 했으면 목록의 마지막(가장 나중에 합류한 팀 — 대개 현재 팀이다).
+    """
+    teams = item["Constructors"]
+    if len(teams) > 1:
+        now = teams_now.get(item["Driver"].get("driverId"))
+        for c in teams:
+            if c["constructorId"] == now:
+                return c
+    return teams[-1]
+
+
 def _fetch_constructor_standings(year, rnd):
     """year 시즌 rnd 라운드 기준 공식 컨스트럭터 순위(순위순). 쓸 수 없으면 None.
 
@@ -182,6 +197,11 @@ def sync_standings(now=None):
         team_wins = {}                                # 공식 순위·포디움 집계가 다 없을 때 쓸 팀 우승 수(드라이버 합)
         official_wins = {c["id"].upper(): c["wins"] for c in official} if official else {}
 
+        # 시즌 중 팀을 옮긴 드라이버는 가장 최근 레이스의 팀을 현재 팀으로 쓴다
+        moved = [item["Driver"]["driverId"] for item in standings["DriverStandings"]
+                 if len(item["Constructors"]) > 1 and item["Driver"].get("driverId")]
+        teams_now = current_teams(year, done_round, moved) if moved else {}
+
         with get_conn() as conn:
             cursor = conn.cursor()
             prev_year = _stored_season(conn)[0]
@@ -201,7 +221,7 @@ def sync_standings(now=None):
                 d_number = int(driver_info.get("permanentNumber", 0))
                 d_name = f"{driver_info['givenName']} {driver_info['familyName']}"
 
-                constructor_info = item["Constructors"][0]
+                constructor_info = _current_constructor(item, teams_now)
                 c_id = constructor_info["constructorId"].upper()
                 c_name = constructor_info["name"]
 

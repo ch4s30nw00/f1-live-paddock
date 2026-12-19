@@ -709,3 +709,94 @@ def test_공식_컨스트럭터_순위_조회_실패는_None(monkeypatch):
     assert server._fetch_constructor_standings(2026, 23) is None
     monkeypatch.setattr(server.requests, "get", lambda url, **kw: _Resp(_standings_payload(2026, None, [])))
     assert server._fetch_constructor_standings(2026, 23) is None            # 아직 순위가 없는 시즌
+
+
+# --- 드라이버의 팀 표시는 현재 팀 ------------------------------------------------
+def _moved_payload():
+    """로슨: rb 로 시작 → red_bull 에서 3경기 → rb 로 복귀. 순위 응답의 팀 목록은 처음 뛴 순서."""
+    payload = _standings_payload(2026, 23, [(6, "Isack", "Hadjar", "Red Bull", 130),
+                                            (30, "Liam", "Lawson", "RB", 91),
+                                            (22, "Yuki", "Tsunoda", "RB", 1)])
+    rows = payload["MRData"]["StandingsTable"]["StandingsLists"][0]["DriverStandings"]
+    rows[1]["Constructors"] = [{"constructorId": "rb", "name": "RB"}, {"constructorId": "red_bull", "name": "Red Bull"}]
+    rows[2]["Constructors"] = [{"constructorId": "rb", "name": "RB"}, {"constructorId": "red_bull", "name": "Red Bull"}]
+    return payload
+
+
+def _driver_teams(client):
+    return {d["name"]: d["team"] for d in client.get("/api/standings/drivers").json()}
+
+
+def test_팀을_옮긴_드라이버는_최근_레이스의_팀으로_표시한다(app_client, jolpica, monkeypatch):
+    client, _ = app_client
+    responses, _ = jolpica
+    responses[2026] = _moved_payload()
+    asked = []
+
+    def fake_current(year, rnd, ids):
+        asked.append((year, rnd, ids))
+        return {"lawson": "rb", "tsunoda": "red_bull"}
+
+    monkeypatch.setattr(server, "current_teams", fake_current)
+    assert server.sync_standings(_at("2026-12-19T00:00:00")) is True
+    assert asked == [(2026, 23, ["lawson", "tsunoda"])]          # 한 팀에서만 뛴 드라이버는 묻지 않는다
+    assert _driver_teams(client) == {"Isack Hadjar": "Red Bull", "Liam Lawson": "RB", "Yuki Tsunoda": "Red Bull"}
+
+
+def test_현재_팀을_확인하지_못하면_마지막에_합류한_팀으로(app_client, jolpica, monkeypatch):
+    client, _ = app_client
+    responses, _ = jolpica
+    responses[2026] = _moved_payload()
+    monkeypatch.setattr(server, "current_teams", lambda year, rnd, ids: {"tsunoda": "ferrari"})   # 로슨 실패, 츠노다는 엉뚱한 값
+    assert server.sync_standings(_at("2026-12-19T00:00:00")) is True
+    teams = _driver_teams(client)
+    assert teams["Liam Lawson"] == "Red Bull" and teams["Yuki Tsunoda"] == "Red Bull"
+
+
+def test_팀을_옮긴_드라이버가_없으면_조회하지_않는다(app_client, jolpica, monkeypatch):
+    responses, _ = jolpica
+    responses[2026] = _standings_payload(2026, 23, [(12, "Kimi", "Antonelli", "Mercedes", 442)])
+
+    def boom(*a):
+        raise AssertionError("부르면 안 된다")
+
+    monkeypatch.setattr(server, "current_teams", boom)
+    assert server.sync_standings(_at("2026-12-19T00:00:00")) is True
+
+
+def _driver_races(*teams):
+    return {"RaceTable": {"Races": [{"round": str(i + 1), "Results": [{"Constructor": {"constructorId": t}}]}
+                                    for i, t in enumerate(teams)]}}
+
+
+def test_현재_팀은_가장_최근_레이스에서_읽고_라운드별로_캐시한다(monkeypatch):
+    cache, asked = {}, []
+    monkeypatch.setattr(results, "_res_cache_read", lambda name: cache.get(name))
+    monkeypatch.setattr(results, "_res_cache_write", lambda name, data: cache.__setitem__(name, data))
+
+    def fake_jolpi(path):
+        asked.append(path)
+        return _driver_races("rb", "red_bull", "rb") if "lawson" in path else _driver_races("rb", "red_bull")
+
+    monkeypatch.setattr(results, "_jolpi", fake_jolpi)
+    assert results.current_teams(2026, 3, ["lawson", "tsunoda"]) == {"lawson": "rb", "tsunoda": "red_bull"}
+    assert asked == ["2026/drivers/lawson/results.json?limit=100", "2026/drivers/tsunoda/results.json?limit=100"]
+
+    assert results.current_teams(2026, 3, ["lawson"]) == {"lawson": "rb"} and len(asked) == 2    # 캐시
+    results.current_teams(2026, 4, ["lawson"])
+    assert len(asked) == 3                                                                      # 새 라운드
+
+
+def test_현재_팀_조회가_일부_실패하면_캐시하지_않는다(monkeypatch):
+    cache = {}
+    monkeypatch.setattr(results, "_res_cache_read", lambda name: cache.get(name))
+    monkeypatch.setattr(results, "_res_cache_write", lambda name, data: cache.__setitem__(name, data))
+
+    def flaky(path):
+        if "tsunoda" in path:
+            raise results.JolpicaBusy("429")
+        return _driver_races("rb")
+
+    monkeypatch.setattr(results, "_jolpi", flaky)
+    assert results.current_teams(2026, 3, ["lawson", "tsunoda"]) == {"lawson": "rb"}
+    assert cache == {}                       # 적어 두면 츠노다의 실패가 다음 라운드까지 굳는다

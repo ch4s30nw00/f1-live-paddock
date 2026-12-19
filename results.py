@@ -208,6 +208,35 @@ def season_podiums(year, rnd):
     return data
 
 
+def current_teams(year, rnd, driver_ids):
+    """시즌 중 팀을 옮긴 드라이버들의 '지금 팀'. 반환: {driverId: constructorId}
+
+    순위 응답은 그 시즌에 뛴 팀을 처음 뛴 순서로 모두 준다. 임시로 다른 팀에서 뛰고
+    돌아온 드라이버(rb → red_bull → rb)는 목록이 ['rb', 'red_bull'] 이라 처음도 끝도
+    현재 팀이 아닐 수 있다 → 그 드라이버의 가장 최근 레이스 결과에서 팀을 읽는다.
+
+    해당 드라이버마다 한 번씩 조회하므로(보통 시즌에 0~2명) 라운드가 바뀔 때만 하고
+    파일에 적어 둔다. 조회에 실패한 드라이버는 결과에서 빠진다(호출측이 대신할 값을 정한다).
+    일부만 성공했으면 캐시에 적지 않는다 — 적으면 실패가 다음 라운드까지 굳는다.
+    """
+    name = f"teams_{year}.json"
+    hit = _res_cache_read(name)
+    if isinstance(hit, dict) and hit.get("round") == rnd and isinstance(hit.get("teams"), dict) \
+            and all(d in hit["teams"] for d in driver_ids):
+        return {d: hit["teams"][d] for d in driver_ids}
+    teams = {}
+    for d_id in driver_ids:
+        try:
+            races = _jolpi(f"{year}/drivers/{d_id}/results.json?limit=100")["RaceTable"]["Races"]
+            last = max(races, key=lambda x: int(x["round"]))
+            teams[d_id] = last["Results"][0]["Constructor"]["constructorId"]
+        except Exception as e:
+            print(f"{year} {d_id} 현재 팀 조회 실패(순위 응답의 마지막 팀으로 대신): {e}")
+    if len(teams) == len(driver_ids):
+        _res_cache_write(name, {"round": rnd, "teams": teams})
+    return teams
+
+
 def cached_race_rounds(year):
     """{레이스 날짜("2026-12-06"): 라운드} — 파일 캐시만 본다(외부 호출 없음).
 
