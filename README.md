@@ -90,7 +90,7 @@ OpenF1 무료 티어는 라이브 세션 중 401을 반환합니다. 그래서 �
 
 - **백엔드**: Python, FastAPI, WebSocket, SQLite, asyncio 백그라운드 태스크
 - **프런트엔드**: 바닐라 JS/HTML/CSS (프레임워크 없음, 단일 파일)
-- **배포**: Docker Compose(앱 + Caddy 리버스 프록시/자동 HTTPS), GitHub Actions CI/CD, Oracle Cloud VM
+- **배포**: Docker Compose(앱 + Caddy 리버스 프록시/자동 HTTPS), GitHub Actions CI/CD(테스트 통과 후 배포 · 상태 확인 · 자동 롤백 · DB 백업), Oracle Cloud VM
 - **데이터**: [OpenF1](https://openf1.org/) · [Jolpica/Ergast](https://github.com/jolpica/jolpica-f1) · F1 공식 SignalR 피드([FastF1](https://github.com/theOehrly/Fast-F1) 경유) · F1 공식 RSS/YouTube
 - **인증**: 구글 OAuth 2.0 (authorization code flow 직접 구현)
 
@@ -125,5 +125,5 @@ docker compose up -d --build
 - [x] 로그인 세션 영속화 (DB 저장 → 재시작해도 유지)
 - [x] 시즌 전환 대응 (연도 하드코딩 제거, 오프시즌 화면)
 - [ ] 라우터/서비스 계층 분리 — 뉴스·커뮤니티·결과는 분리 완료, 라이브 엔진은 아직 `server.py`
-- [ ] 배포 — Docker·CI/CD 구성 완료, VM 셋업 진행 중 ([docs/DEPLOY.md](docs/DEPLOY.md))
+- [ ] 배포 — 구성 완료(CI 통과 후 배포·상태 확인·자동 롤백·DB 백업), VM 생성과 시크릿 등록만 남음 ([docs/DEPLOY.md](docs/DEPLOY.md))
 - [x] 예측 게임 마감 잠금·채점·리더보드

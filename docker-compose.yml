@@ -6,10 +6,30 @@ services:
     # 컨테이너를 재생성해도 데이터가 유지된다 (앱이 상대 경로로 파일을 읽고 씀)
     volumes:
       - .:/app
+    # 설정은 전부 .env 한 곳에서 (.env.example 참고). 비어 있으면 앱이 기본값을 쓴다.
+    environment:
+      - SITE_DOMAIN=${SITE_DOMAIN:-}                    # 도메인이면 로그인 복귀 주소가 https://도메인 이 된다
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+    # 상태 확인: DB까지 닿는지 본다. 이미지에 curl 이 없어 파이썬으로 부른다.
+    # 시작할 때 외부 API를 불러 느릴 수 있어 처음 60초는 실패로 세지 않는다.
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/api/health', timeout=4)"]
+      interval: 30s
+      timeout: 6s
+      retries: 3
+      start_period: 60s
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "10m"      # 기본값은 무제한이라 작은 VM의 디스크를 로그가 채운다
+        max-file: "3"
 
   caddy:
     image: caddy:2
     restart: unless-stopped
+    depends_on:
+      - app
     ports:
       - "80:80"
       - "443:443"
@@ -21,6 +41,7 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    logging: *logging
 
 volumes:
   caddy_data:

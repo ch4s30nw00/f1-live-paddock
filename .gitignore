@@ -4,9 +4,13 @@ __pycache__/
 
 # 비밀키 — 절대 커밋 금지
 oauth_config.json
+.env
 
-# 로컬 DB·로그
+# 로컬 DB·로그·백업
 f1_database.db
+f1_database.db-wal
+f1_database.db-shm
+backups/
 *.log
 
 # 스크립트가 생성하는 캐시·리플레이 데이터 (build_live_replay.py / build_recordings.py 로 재생성 가능)

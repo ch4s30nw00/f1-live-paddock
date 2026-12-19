@@ -42,6 +42,12 @@ def _load_oauth():
     # 환경변수가 있으면 우선
     cfg["google"]["client_id"] = os.environ.get("GOOGLE_CLIENT_ID") or cfg["google"]["client_id"]
     cfg["google"]["client_secret"] = os.environ.get("GOOGLE_CLIENT_SECRET") or cfg["google"]["client_secret"]
+    # 배포: SITE_DOMAIN(.env)에 도메인이 있으면 그것이 곧 사이트 주소다. Caddy 가 그 도메인에
+    # HTTPS 를 붙이므로 https 로 잡는다. 도메인을 .env 와 oauth_config.json 두 곳에 따로 적으면
+    # 한쪽만 고쳤을 때 로그인 복귀 주소가 어긋난다. (":80" 처럼 포트만 있으면 도메인이 아니다)
+    domain = (os.environ.get("SITE_DOMAIN") or "").strip().rstrip("/")
+    if domain and not domain.startswith(":"):
+        cfg["base_url"] = domain if "://" in domain else "https://" + domain
     return cfg
 
 

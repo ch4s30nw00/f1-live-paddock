@@ -13,6 +13,7 @@
 ```
 
 > 서버를 다른 주소/포트로 열면 `base_url` 을 그에 맞게 바꾸세요. (redirect URI도 그 주소로 등록해야 함)
+> 배포(Docker)에서는 이 파일 대신 `.env` 의 `GOOGLE_CLIENT_ID` · `GOOGLE_CLIENT_SECRET` · `SITE_DOMAIN` 으로 넣을 수 있습니다 — [docs/DEPLOY.md](docs/DEPLOY.md) 5번.
 
 ---
 

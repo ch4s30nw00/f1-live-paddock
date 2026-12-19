@@ -4,7 +4,7 @@ import json
 import asyncio
 import requests
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from db import get_conn, meta_set, stored_season
@@ -311,6 +311,55 @@ init_db()
 @app.get("/")
 async def get_homepage():
     return FileResponse("index.html")
+
+
+def _git_commit():
+    """지금 실행 중인 코드의 커밋(앞 7자리). 알 수 없으면 None.
+
+    배포 스크립트가 '새 버전이 정말 떴는지' 확인하는 데 쓴다. 컨테이너에는 git 이 없어서
+    .git 파일을 직접 읽는다(저장소 폴더가 통째로 마운트된다). 서버가 뜰 때 한 번만 읽는다 —
+    그 뒤에 폴더의 코드가 바뀌어도 메모리에 올라온 것은 이 커밋이다.
+    """
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".git")
+    try:
+        with open(os.path.join(root, "HEAD"), encoding="utf-8") as f:
+            head = f.read().strip()
+        if not head.startswith("ref:"):
+            return head[:7] or None                       # detached HEAD — 커밋 해시가 그대로 있다
+        ref = head.split(":", 1)[1].strip()
+        try:
+            with open(os.path.join(root, *ref.split("/")), encoding="utf-8") as f:
+                return f.read().strip()[:7] or None
+        except FileNotFoundError:                         # 묶인 참조(packed-refs)에만 있는 경우
+            with open(os.path.join(root, "packed-refs"), encoding="utf-8") as f:
+                for line in f:
+                    sha, _, name = line.strip().partition(" ")
+                    if name == ref:
+                        return sha[:7]
+    except OSError:
+        pass
+    return None
+
+
+RUNNING_COMMIT = _git_commit()
+
+
+@app.get("/api/health")
+def health():
+    """배포·모니터링용 상태 확인. DB만 본다.
+
+    외부 API(OpenF1·Jolpica)는 부르지 않는다 — 남의 서버가 느리거나 죽었다고 이 서버를
+    죽은 것으로 판정해 재시작하면 상황만 나빠진다.
+    """
+    try:
+        with get_conn() as conn:
+            schema = conn.execute("PRAGMA user_version").fetchone()[0]
+            year, rnd, _ = _stored_season(conn)
+    except Exception as e:
+        print(f"상태 확인 실패(DB): {e}")
+        return JSONResponse({"ok": False, "error": "db"}, status_code=503)
+    return {"ok": True, "commit": RUNNING_COMMIT, "schema": schema,
+            "standings": {"year": year, "round": rnd}}
 
 
 # 드라이버 순위 조회 (프로필은 driver_number 기준 LEFT JOIN)

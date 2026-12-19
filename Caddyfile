@@ -1,5 +1,6 @@
 # SITE_DOMAIN은 docker-compose.yml이 .env에서 읽어 넘겨준다.
 # 도메인이면 자동 HTTPS, ":80"이면 IP 접속용 평문 HTTP.
 {$SITE_DOMAIN} {
+	encode zstd gzip          # 화면(index.html)과 JSON 응답을 압축해 보낸다
 	reverse_proxy app:8000
 }

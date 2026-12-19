@@ -1,31 +1,54 @@
 name: Deploy
 
-# main에 push될 때마다 VM에 SSH로 접속해 최신 코드로 재배포한다.
+# CI(테스트)가 통과한 main 커밋만 VM에 배포한다.
+# 전에는 push 될 때마다 CI와 나란히 돌아서, 테스트가 깨진 코드도 그대로 배포됐다.
+#
 # 필요한 GitHub Secrets (repo Settings → Secrets and variables → Actions):
 #   VM_HOST    — VM 공인 IP
 #   VM_USER    — SSH 사용자 (Ubuntu 이미지는 ubuntu)
 #   VM_SSH_KEY — SSH 개인키 전문 (-----BEGIN ... KEY----- 포함)
 on:
-  push:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
     branches: [main]
+  workflow_dispatch:        # Actions 탭에서 수동 실행(지금의 main 을 다시 배포)
+
+# 배포는 한 번에 하나만. 뒤에 온 것은 앞의 것이 끝나길 기다린다(도중에 끊으면 VM이 어중간한 상태로 남는다)
+concurrency:
+  group: deploy
+  cancel-in-progress: false
 
 jobs:
   deploy:
+    # CI가 '성공'했고, 그 CI가 PR이 아니라 main push 로 돈 경우에만
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
     # secrets 는 if 조건에서 직접 못 쓴다 → env 로 옮겨 놓고 아래 step에서 검사
     env:
       VM_HOST: ${{ secrets.VM_HOST }}
+      SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
     steps:
+      - name: VM 시크릿이 없으면 건너뛴다고 알린다
+        # 건너뛴 실행이 초록색 '성공'으로만 보이면 배포된 줄 안다 → 실행 요약에 남긴다
+        if: ${{ env.VM_HOST == '' }}
+        run: echo "::notice title=배포 건너뜀::VM_HOST 시크릿이 등록되지 않아 배포하지 않았습니다 (docs/DEPLOY.md 6번)"
+
       - name: SSH로 VM에 접속해 재배포
-        # 시크릿이 아직 등록되지 않았으면 조용히 건너뛴다 (VM 셋업 전 push 대비)
         if: ${{ env.VM_HOST != '' }}
         uses: appleboy/ssh-action@v1
         with:
           host: ${{ secrets.VM_HOST }}
           username: ${{ secrets.VM_USER }}
           key: ${{ secrets.VM_SSH_KEY }}
+          envs: SHA
+          command_timeout: 20m          # 의존성이 바뀐 빌드는 ARM VM에서 몇 분 걸린다
           script: |
+            set -euo pipefail
             cd ~/f1
-            git pull --ff-only
-            docker compose up -d --build
-            docker image prune -f
+            PREV=$(git rev-parse HEAD)
+            git fetch origin main
+            git merge --ff-only "$SHA"      # 테스트를 통과한 바로 그 커밋까지만 받는다
+            bash scripts/deploy.sh "$PREV"  # 백업 → 재시작 → 상태 확인 → 실패하면 PREV 로 되돌림

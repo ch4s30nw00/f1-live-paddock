@@ -1,0 +1,327 @@
+"""배포에 쓰는 것들: 상태 확인 API, DB 백업, 설정 파일 사이의 약속."""
+import gzip
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import sys
+from datetime import datetime, timezone
+
+import pytest
+
+import backup_db
+import db
+from conftest import REPO_ROOT
+
+
+# --- /api/health -------------------------------------------------------------
+def test_상태_확인은_DB를_보고_ok를_준다(app_client):
+    import migrations
+    client, _ = app_client
+    r = client.get("/api/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["ok"] is True and body["schema"] == migrations.latest_version()
+    assert set(body) == {"ok", "commit", "schema", "standings"}
+
+
+def test_DB를_못_열면_503(app_client, monkeypatch):
+    client, server = app_client
+
+    def boom():
+        raise sqlite3.OperationalError("unable to open database file")
+
+    monkeypatch.setattr(server, "get_conn", boom)
+    r = client.get("/api/health")
+    assert (r.status_code, r.json()) == (503, {"ok": False, "error": "db"})
+
+
+def test_실행_중인_커밋은_git_파일에서_읽는다(tmp_path, monkeypatch):
+    import server
+    git = tmp_path / ".git"
+    (git / "refs" / "heads").mkdir(parents=True)
+    monkeypatch.setattr(server.os.path, "abspath", lambda p: str(tmp_path / "server.py"))
+
+    assert server._git_commit() is None                                  # .git 이 비어 있다
+    (git / "HEAD").write_text("ref: refs/heads/main\n")
+    (git / "refs" / "heads" / "main").write_text("0123456789abcdef\n")
+    assert server._git_commit() == "0123456"
+
+    (git / "refs" / "heads" / "main").unlink()                           # 묶인 참조에만 있는 경우
+    (git / "packed-refs").write_text("# pack-refs\nfedcba9876543210 refs/heads/main\n")
+    assert server._git_commit() == "fedcba9"
+
+    (git / "HEAD").write_text("abcdef0123456789\n")                      # detached HEAD
+    assert server._git_commit() == "abcdef0"
+
+
+# --- DB 백업 -----------------------------------------------------------------
+def _make_db(path, rows=3):
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode = WAL")            # 실제 DB와 같은 모드
+    conn.execute("CREATE TABLE posts (id INTEGER PRIMARY KEY, content TEXT)")
+    conn.executemany("INSERT INTO posts (content) VALUES (?)", [(f"글 {i}",) for i in range(rows)])
+    conn.commit()
+    return conn
+
+
+def _read_backup(path, tmp_path):
+    out = tmp_path / "restored.db"
+    out.write_bytes(gzip.open(path, "rb").read())
+    conn = sqlite3.connect(out)
+    try:
+        return [r[0] for r in conn.execute("SELECT content FROM posts ORDER BY id")]
+    finally:
+        conn.close()
+
+
+def _at(text):
+    return datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+
+
+def test_백업은_열려_있는_DB의_일관된_사본을_만든다(tmp_path):
+    src = tmp_path / "f1.db"
+    live = _make_db(src)                                  # 서버가 쥐고 있는 것처럼 열어 둔 채로
+    live.execute("INSERT INTO posts (content) VALUES ('아직 WAL 에만 있는 글')")
+    live.commit()
+
+    path = backup_db.backup(str(src), str(tmp_path / "backups"), now=_at("2026-12-19T04:00:00"))
+    live.close()
+    assert path.endswith("f1_20261219_040000_daily.db.gz")
+    assert _read_backup(path, tmp_path) == ["글 0", "글 1", "글 2", "아직 WAL 에만 있는 글"]
+    assert not list((tmp_path / "backups").glob("*.tmp"))  # 임시 파일을 남기지 않는다
+
+
+def test_백업할_DB가_없으면_아무것도_하지_않는다(tmp_path):
+    assert backup_db.backup(str(tmp_path / "없음.db"), str(tmp_path / "backups")) is None
+    assert not (tmp_path / "backups").exists()
+
+
+def test_옛_백업은_태그별로_정리한다(tmp_path):
+    src = tmp_path / "f1.db"
+    _make_db(src).close()
+    out = tmp_path / "backups"
+    for day in range(1, 6):
+        backup_db.backup(str(src), str(out), tag="daily", keep=3, now=_at(f"2026-12-{day:02d}T04:00:00"))
+    backup_db.backup(str(src), str(out), tag="predeploy", keep=3, now=_at("2026-12-01T09:00:00"))
+
+    names = sorted(p.name for p in out.iterdir())
+    assert names == ["f1_20261201_090000_predeploy.db.gz",          # 다른 태그는 건드리지 않는다
+                     "f1_20261203_040000_daily.db.gz", "f1_20261204_040000_daily.db.gz",
+                     "f1_20261205_040000_daily.db.gz"]
+
+
+def test_깨진_사본은_남기지_않고_옛_백업도_지우지_않는다(tmp_path, monkeypatch):
+    src = tmp_path / "f1.db"
+    _make_db(src).close()
+    out = tmp_path / "backups"
+    backup_db.backup(str(src), str(out), keep=1, now=_at("2026-12-01T04:00:00"))
+
+    monkeypatch.setattr(backup_db, "_integrity", lambda conn: "row 3 missing from index")
+    with pytest.raises(RuntimeError, match="무결성"):
+        backup_db.backup(str(src), str(out), keep=1, now=_at("2026-12-02T04:00:00"))
+    # 못 쓰는 사본이 멀쩡한 옛 백업을 밀어내지 않는다
+    assert [p.name for p in out.iterdir()] == ["f1_20261201_040000_daily.db.gz"]
+
+
+def test_백업_스크립트_실행(monkeypatch, tmp_path, capsys):
+    src = tmp_path / "f1.db"
+    _make_db(src).close()
+    monkeypatch.setattr(backup_db, "DB_PATH", str(src))
+    assert backup_db.main(["--dir", str(tmp_path / "b"), "--tag", "predeploy"]) == 0
+    assert "백업 완료" in capsys.readouterr().out
+    assert len(list((tmp_path / "b").glob("f1_*_predeploy.db.gz"))) == 1
+
+    monkeypatch.setattr(backup_db, "DB_PATH", str(tmp_path / "없음.db"))   # DB가 없어도 실패로 치지 않는다
+    assert backup_db.main(["--dir", str(tmp_path / "b")]) == 0
+    assert "백업할 DB가 없습니다" in capsys.readouterr().out
+
+
+def test_백업_스크립트는_서버와_같은_DB_경로_규칙을_쓴다():
+    """환경변수 F1_DB_PATH, 없으면 저장소의 f1_database.db — db.py 와 어긋나면 엉뚱한 파일을 백업한다."""
+    assert backup_db.DB_PATH == db.DB_PATH
+
+
+# --- 로그인 복귀 주소 ---------------------------------------------------------
+@pytest.mark.parametrize("domain, expected", [
+    ("f1.example.com", "https://f1.example.com"),      # 도메인 → Caddy 가 HTTPS 를 붙인다
+    ("https://f1.example.com/", "https://f1.example.com"),
+    (":80", "http://localhost:8000"),                  # 포트만 = 도메인 없음(IP 접속) → 기본값
+    ("", "http://localhost:8000"),
+])
+def test_SITE_DOMAIN이_로그인_복귀_주소가_된다(monkeypatch, domain, expected):
+    import community
+    monkeypatch.setenv("SITE_DOMAIN", domain)
+    assert community._load_oauth()["base_url"] == expected
+
+
+def test_SITE_DOMAIN은_설정_파일의_주소보다_우선한다(monkeypatch, tmp_path):
+    import community
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "oauth_config.json").write_text(
+        '{"base_url": "http://localhost:8000", "google": {"client_id": "id", "client_secret": "s"}}')
+    monkeypatch.setenv("SITE_DOMAIN", "f1.example.com")
+    cfg = community._load_oauth()
+    assert cfg["base_url"] == "https://f1.example.com" and cfg["google"]["client_id"] == "id"
+
+
+# --- 설정 파일 사이의 약속 -----------------------------------------------------
+def _text(*parts):
+    with open(os.path.join(REPO_ROOT, *parts), encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def test_배포_스크립트는_LF_줄바꿈이다():
+    """리눅스에서 실행된다 — CRLF 가 섞이면 'bash\\r: No such file' 로 깨진다."""
+    assert "\r" not in _text("scripts", "deploy.sh")
+    assert "*.sh text eol=lf" in _text(".gitattributes")
+
+
+def test_워크플로는_CI_통과_후에만_배포_스크립트를_부른다():
+    wf = _text(".github", "workflows", "deploy.yml")
+    assert "workflow_run:" in wf and "workflows: [CI]" in wf
+    assert "conclusion == 'success'" in wf
+    assert not re.search(r"^\s+push:", wf, re.M)                # push 에 바로 배포하지 않는다
+    assert "bash scripts/deploy.sh" in wf
+    assert re.search(r"^name: CI\s*$", _text(".github", "workflows", "ci.yml"), re.M)
+
+
+def test_env_예시와_compose가_같은_변수를_쓴다():
+    compose = _text("docker-compose.yml")
+    example = set(re.findall(r"^([A-Z_]+)=", _text(".env.example"), re.M))
+    assert example == set(re.findall(r"\$\{([A-Z_]+)", compose))
+    assert "/api/health" in compose and "/api/health" in _text("scripts", "deploy.sh")
+
+
+@pytest.mark.parametrize("ignore_file", [".gitignore", ".dockerignore"])
+def test_비밀과_데이터는_저장소와_이미지에_들어가지_않는다(ignore_file):
+    lines = _text(ignore_file).split()
+    for name in ("oauth_config.json", ".env", "f1_database.db", "backups/"):
+        assert name in lines, f"{ignore_file} 에 {name} 가 없다"
+
+
+# --- 배포 스크립트의 흐름(가짜 docker 로) --------------------------------------
+# 진짜 docker 대신 명령을 기록만 하는 스크립트를 PATH 앞에 둔다. 저장소에 있는 표시 파일로
+# 그 버전이 어떻게 동작할지 정한다: CRASHES(떠도 상태 확인에 답하지 않는다),
+# BUILD_FAILS(빌드 실패), BACKUP_FAILS(백업 실패).
+FAKE_DOCKER = r"""#!/usr/bin/env bash
+echo "$*" >> "$FAKE_LOG"
+case "$*" in
+  "compose build app") [ ! -f BUILD_FAILS ] ;;
+  "compose run --rm --no-deps -T app python backup_db.py --tag predeploy") [ ! -f BACKUP_FAILS ] ;;
+  "compose up -d --force-recreate app")
+    if [ -f CRASHES ]; then : > "$FAKE_STATE"; else git rev-parse HEAD | cut -c1-7 > "$FAKE_STATE"; fi ;;
+  compose\ exec*) cat "$FAKE_STATE" ;;
+esac
+"""
+
+
+def _bash():
+    """배포 스크립트를 돌릴 bash. 윈도우의 bash 는 WSL 일 수 있어 Git Bash 만 쓴다."""
+    if sys.platform != "win32":
+        return shutil.which("bash")
+    folder = os.path.dirname(shutil.which("git") or "")
+    for _ in range(3):                      # git.exe 는 Git\cmd 또는 Git\mingw64\bin 에 있다
+        path = os.path.join(folder, "bin", "bash.exe")
+        if os.path.isfile(path) and os.path.isdir(os.path.join(folder, "usr", "bin")):
+            return path
+        folder = os.path.dirname(folder)
+    return None
+
+
+@pytest.fixture
+def vm(tmp_path):
+    """VM의 ~/f1 흉내: git 저장소 + 가짜 docker. deploy(이전_커밋) → (종료 코드, 출력, docker 호출 목록)."""
+    bash = _bash()
+    if not bash or not shutil.which("git"):
+        pytest.skip("bash / git 이 없다")
+    repo, shim = tmp_path / "f1", tmp_path / "bin"
+    (repo / "scripts").mkdir(parents=True)
+    shim.mkdir()
+    shutil.copy(os.path.join(REPO_ROOT, "scripts", "deploy.sh"), repo / "scripts" / "deploy.sh")
+    (shim / "docker").write_text(FAKE_DOCKER, newline="\n")
+    os.chmod(shim / "docker", 0o755)
+    state, log = tmp_path / "running", tmp_path / "docker.log"
+    env = {**os.environ, "PATH": str(shim) + os.pathsep + os.environ["PATH"],
+           "FAKE_STATE": str(state), "FAKE_LOG": str(log),
+           "DEPLOY_WAIT_TRIES": "2", "DEPLOY_WAIT_SLEEP": "0",
+           "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com",
+           "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.com",
+           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1"}
+
+    def git(*args):
+        return subprocess.run(["git", *args], cwd=repo, env=env, check=True,
+                              capture_output=True, text=True).stdout.strip()
+
+    def commit(message, **files):
+        for name, content in files.items():
+            (repo / name).write_text(content)
+        git("add", "-A")
+        git("commit", "-q", "-m", message)
+        return git("rev-parse", "HEAD")
+
+    def deploy(prev=""):
+        log.write_text("")
+        r = subprocess.run([bash, "scripts/deploy.sh", *([prev] if prev else [])], cwd=repo, env=env,
+                           capture_output=True, text=True, encoding="utf-8")
+        return r.returncode, r.stdout + r.stderr, log.read_text().splitlines()
+
+    git("init", "-q", "-b", "main")
+    git("config", "core.autocrlf", "false")
+    first = commit("v1", **{"app.txt": "1"})
+    state.write_text(first[:7])                 # v1 이 돌고 있다
+
+    class VM:
+        pass
+    VM.repo, VM.first, VM.commit, VM.deploy, VM.git = repo, first, staticmethod(commit), staticmethod(deploy), staticmethod(git)
+    VM.running = staticmethod(lambda: state.read_text().strip())
+    return VM
+
+
+def test_배포_성공(vm):
+    (vm.repo / "f1_database.db").write_text("db")          # DB가 있으면 먼저 백업한다
+    second = vm.commit("v2", **{"app.txt": "2"})
+    code, out, calls = vm.deploy(vm.first)
+    assert code == 0 and "배포 완료" in out
+    assert vm.running() == second[:7]
+    backup, recreate = (calls.index("compose run --rm --no-deps -T app python backup_db.py --tag predeploy"),
+                        calls.index("compose up -d --force-recreate app"))
+    assert backup < recreate                               # 백업이 재시작보다 먼저다
+
+
+def test_DB가_없는_첫_배포는_백업을_건너뛴다(vm):
+    code, _, calls = vm.deploy()
+    assert code == 0 and not any("backup_db" in c for c in calls)
+
+
+def test_새_버전이_뜨지_않으면_이전_커밋으로_되돌린다(vm):
+    vm.commit("v2 — 뜨지 않는 버전", **{"app.txt": "2", "CRASHES": ""})
+    code, out, calls = vm.deploy(vm.first)
+    assert code == 1 and "되돌리기 완료" in out
+    assert vm.git("rev-parse", "HEAD") == vm.first          # 폴더의 코드도 이전 것
+    assert vm.running() == vm.first[:7]                     # 이전 버전이 다시 떠 있다
+    assert calls.count("compose up -d --force-recreate app") == 2
+
+
+def test_빌드가_실패해도_되돌린다(vm):
+    vm.commit("v2 — 빌드 실패", **{"BUILD_FAILS": ""})
+    code, out, _ = vm.deploy(vm.first)
+    assert code == 1 and "되돌리기 완료" in out
+    assert vm.git("rev-parse", "HEAD") == vm.first and vm.running() == vm.first[:7]
+
+
+def test_백업이_실패하면_서버를_건드리지_않는다(vm):
+    (vm.repo / "f1_database.db").write_text("db")
+    vm.commit("v2", **{"app.txt": "2", "BACKUP_FAILS": ""})
+    code, out, calls = vm.deploy(vm.first)
+    assert code == 1 and "백업에 실패" in out
+    assert not any(c.startswith("compose up") for c in calls)   # 재시작하지 않았다
+    assert vm.git("rev-parse", "HEAD") == vm.first and vm.running() == vm.first[:7]
+
+
+def test_이전_커밋을_모르면_되돌리지_않고_실패만_알린다(vm):
+    second = vm.commit("v2", **{"CRASHES": ""})
+    code, out, _ = vm.deploy()
+    assert code == 1 and "되돌" not in out
+    assert vm.git("rev-parse", "HEAD") == second
