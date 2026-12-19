@@ -139,6 +139,17 @@
         .points { font-weight: 700; color: var(--gold); text-align: right; font-variant-numeric: var(--num); }
         .points small { color: var(--text-3); font-weight: 500; font-size: var(--fs-xs); margin-left: 2px; }
         .drv-num { color: var(--text-3); font-variant-numeric: var(--num); font-size: var(--fs-md); }
+        /* 순위표의 우승·포디움 횟수 — 숫자 열이라 오른쪽 정렬, 0회와 '모름(–)'은 흐리게 */
+        th.stat-col, td.stat-col { width: 1%; padding-left: var(--s3); text-align: right; white-space: nowrap; font-variant-numeric: var(--num); }
+        td.stat-col { color: var(--text); font-weight: 600; }
+        td.stat-col.zero { color: var(--text-3); font-weight: 400; }
+        /* 좁은 화면: 열이 일곱 개면 넘친다 → 번호·팀 열을 접고 팀은 이름 아래 작은 글씨로 */
+        .stand-team-sub { display: none; color: var(--text-3); font-weight: 400; font-size: var(--fs-sm); }
+        @media (max-width: 640px) {
+            .stand-num, .stand-team { display: none; }
+            .stand-team-sub { display: block; }
+            th.stat-col, td.stat-col { padding-left: var(--s2); }
+        }
         /* 팀 이름 앞의 팀 컬러 바 — 타이밍 보드와 같은 언어를 순위표에도 준다 */
         .team-cell { display: flex; align-items: center; gap: var(--s2); }
         .team-cell::before {
@@ -685,7 +696,7 @@
         <div class="card">
             <h2 id="h-drivers">드라이버 챔피언십 순위</h2>
             <table>
-                <thead><tr><th>순위</th><th>번호</th><th>이름</th><th>팀</th><th>포인트</th></tr></thead>
+                <thead><tr><th>순위</th><th class="stand-num">번호</th><th>이름</th><th class="stand-team">팀</th><th class="stat-col">우승</th><th class="stat-col">포디움</th><th>포인트</th></tr></thead>
                 <tbody id="driver-table"></tbody>
             </table>
         </div>
@@ -695,7 +706,7 @@
         <div class="card">
             <h2 id="h-constructors">컨스트럭터 팀 순위</h2>
             <table>
-                <thead><tr><th>순위</th><th>팀 이름</th><th>챔피언십 포인트</th></tr></thead>
+                <thead><tr><th>순위</th><th>팀 이름</th><th class="stat-col">우승</th><th class="stat-col">포디움</th><th>포인트</th></tr></thead>
                 <tbody id="constructor-table"></tbody>
             </table>
         </div>
@@ -1125,6 +1136,12 @@
         return '#5a5a66';
     }
 
+    // 순위표의 우승·포디움 칸. null 은 '0회'가 아니라 '아직 집계 못 함' → '–'
+    function statCell(n) {
+        if (n === null || n === undefined) return '<td class="stat-col zero" title="아직 집계되지 않았습니다">–</td>';
+        return `<td class="stat-col ${Number(n) ? '' : 'zero'}">${Number(n)}</td>`;
+    }
+
     async function loadDriverStandings() {
         try {
             const response = await fetch('/api/standings/drivers');
@@ -1148,9 +1165,10 @@
                 tableBody.innerHTML += `
                     <tr style="--team:${color}" ${open}>
                         <td><span class="rank-badge">${d.rank}</span></td>
-                        <td class="drv-num">#${d.number}</td>
-                        <td style="font-weight:700;">${name}</td>
-                        <td><span class="team-cell">${team}</span></td>
+                        <td class="drv-num stand-num">#${d.number}</td>
+                        <td style="font-weight:700;">${name}<span class="stand-team-sub">${team}</span></td>
+                        <td class="stand-team"><span class="team-cell">${team}</span></td>
+                        ${statCell(d.wins)}${statCell(d.podiums)}
                         <td class="points">${d.points}<small>pts</small></td>
                     </tr>`;
 
@@ -1183,6 +1201,7 @@
                     <tr style="--team:${teamColor(t.team)}">
                         <td><span class="rank-badge">${t.rank}</span></td>
                         <td style="font-weight:700;"><span class="team-cell">${esc(ko.team(t.team))}</span></td>
+                        ${statCell(t.wins)}${statCell(t.podiums)}
                         <td class="points">${t.points}<small>pts</small></td>
                     </tr>`;
             });

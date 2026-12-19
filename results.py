@@ -161,6 +161,53 @@ def season_round_count(year):
     return count
 
 
+def _count_podiums(by_pos):
+    """{순위(1~3): Jolpica Races 목록} → 드라이버·팀별 우승/포디움 횟수 (순수 함수).
+
+    팀은 한 레이스에서 두 대가 포디움에 오르면 2회로 센다(F1 공식 집계와 같다).
+    """
+    drivers, teams = {}, {}
+    for pos, races in by_pos.items():
+        for race in races:
+            for res in race.get("Results", []):
+                d_id = (res.get("Driver") or {}).get("driverId")
+                c_id = (res.get("Constructor") or {}).get("constructorId")
+                for table, key in ((drivers, d_id), (teams, c_id)):
+                    if not key:
+                        continue
+                    row = table.setdefault(key, {"wins": 0, "podiums": 0})
+                    row["podiums"] += 1
+                    if pos == 1:
+                        row["wins"] += 1
+    return {"drivers": drivers, "teams": teams}
+
+
+def season_podiums(year, rnd):
+    """year 시즌 rnd 라운드까지의 우승·포디움 횟수. 알 수 없으면 None.
+
+    반환: {"drivers": {driverId: {"wins", "podiums"}}, "teams": {constructorId: {...}}}
+    (포디움이 없는 드라이버·팀은 빠져 있다 → 호출측이 0으로 읽는다)
+
+    순위 응답에는 우승 횟수만 있어 1·2·3위 결과를 따로 받아 센다(3번 호출). 순위
+    동기화가 15분마다 부르므로 라운드가 바뀔 때만 실제로 조회하고 파일에 적어 둔다.
+    실패했을 때 지난 라운드 값을 돌려주지 않는 이유: 순위(우승 수)는 새 라운드인데
+    포디움만 옛 값이면 '우승 5회·포디움 4회' 같은 모순이 화면에 나온다.
+    """
+    name = f"podiums_{year}.json"
+    hit = _res_cache_read(name)
+    if isinstance(hit, dict) and hit.get("round") == rnd and "drivers" in hit and "teams" in hit:
+        return hit
+    try:
+        by_pos = {pos: _jolpi(f"{year}/results/{pos}.json?limit=100")["RaceTable"]["Races"]
+                  for pos in (1, 2, 3)}
+    except Exception as e:
+        print(f"{year} 포디움 집계 실패(화면은 '–'로 표시): {e}")
+        return None
+    data = {"round": rnd, **_count_podiums(by_pos)}
+    _res_cache_write(name, data)
+    return data
+
+
 def cached_race_rounds(year):
     """{레이스 날짜("2026-12-06"): 라운드} — 파일 캐시만 본다(외부 호출 없음).
 

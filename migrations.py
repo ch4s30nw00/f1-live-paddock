@@ -148,12 +148,26 @@ def _v4_driver_id(cur):
         cur.execute("ALTER TABLE drivers ADD COLUMN driver_id TEXT")
 
 
+def _v5_wins_podiums(cur):
+    """drivers / constructors 에 시즌 우승·포디움 횟수.
+
+    NULL 은 '0회'가 아니라 '아직 모름'이다 — 포디움은 순위 응답에 없어 레이스 결과를
+    따로 세야 하는데, 그 조회가 실패한 동기화에서는 값을 비워 두고 화면이 '–'로 보여준다.
+    """
+    for table in ("drivers", "constructors"):
+        existing = _columns(cur, table)
+        for name in ("wins", "podiums"):
+            if name not in existing:
+                cur.execute(f"ALTER TABLE {table} ADD COLUMN {name} INTEGER")
+
+
 # (버전, 설명, 실행함수) — 순서대로 적용된다. 기존 항목 수정 금지, 추가만.
 MIGRATIONS = [
     (1, "기준선: 순위·게시판·사용자·예측 표 + 세션 표 도입", _v1_baseline),
     (2, "predictions 레이스별 집계용 커버링 인덱스", _v2_predictions_race_index),
     (3, "app_meta: 순위가 어느 시즌·라운드 것인지 기록", _v3_app_meta),
     (4, "drivers.driver_id: 드라이버 상세 조회용 Jolpica ID", _v4_driver_id),
+    (5, "drivers/constructors 에 시즌 우승·포디움 횟수", _v5_wins_podiums),
 ]
 
 def latest_version():

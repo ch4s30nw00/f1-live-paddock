@@ -10,7 +10,7 @@ from fastapi.staticfiles import StaticFiles
 from db import get_conn, meta_set, stored_season
 from migrations import run_migrations
 from openf1 import _get, _utcnow, _stamp, _epoch   # OpenF1 호출·시간 헬퍼(공용)
-from results import JOLPICA, FIRST_RESULTS_YEAR, season_round_count, cached_race_rounds
+from results import JOLPICA, FIRST_RESULTS_YEAR, season_round_count, cached_race_rounds, season_podiums
 from typing import Optional
 from schemas import DriverStanding, ConstructorStanding, RecordingMeta, SeasonInfo, Calendar
 
@@ -121,6 +121,30 @@ def _fetch_driver_standings(year):
     return lists[0]
 
 
+def _fetch_constructor_standings(year, rnd):
+    """year 시즌 rnd 라운드 기준 공식 컨스트럭터 순위(순위순). 쓸 수 없으면 None.
+
+    반환: [{"id": "red_bull", "name": "Red Bull", "points": 485, "wins": 5}, ...]
+    None 이면 호출측이 '소속 드라이버 점수 합'으로 대신한다 — 순위표가 비는 것보다는 낫다.
+    드라이버 순위와 라운드가 다르면(레이스 직후 한쪽만 갱신된 경우) 쓰지 않는다.
+    """
+    try:
+        r = requests.get(f"{JOLPICA}/{year}/constructorStandings.json?limit=100", timeout=8)
+        r.raise_for_status()
+        lists = r.json()["MRData"]["StandingsTable"]["StandingsLists"]
+        rows = lists[0].get("ConstructorStandings") if lists else None
+        if not rows:
+            return None
+        if rnd is not None and str(lists[0].get("round")) != str(rnd):
+            print(f"컨스트럭터 순위 라운드 불일치(R{lists[0].get('round')} ≠ R{rnd}), 드라이버 합으로 대체")
+            return None
+        return [{"id": c["Constructor"]["constructorId"], "name": c["Constructor"]["name"],
+                 "points": int(c["points"]), "wins": int(c.get("wins", 0))} for c in rows]
+    except Exception as e:
+        print(f"컨스트럭터 순위 조회 실패, 드라이버 합으로 대체: {e}")
+        return None
+
+
 # 드라이버/컨스트럭터 순위를 Jolpica에서 받아 DB에 반영 (시작 시 + 주기적)
 def sync_standings(now=None):
     """순위 데이터가 있는 가장 최근 시즌을 DB에 반영한다.
@@ -147,12 +171,28 @@ def sync_standings(now=None):
         except (TypeError, ValueError):
             done_round = None
 
+        # 우승·포디움 횟수. 못 받으면 None → 포디움은 비워 두고 우승은 순위 응답의 값으로 채운다
+        podium = season_podiums(year, done_round)
+        pod_drivers = podium["drivers"] if podium else {}
+        pod_teams = podium["teams"] if podium else {}
+        # 공식 컨스트럭터 순위. 팀 점수를 '소속 드라이버 합'으로 내면 시즌 중 팀을 옮긴
+        # 드라이버의 점수가 통째로 한 팀에 붙어 공식 값과 달라진다(순위가 뒤바뀌기도 한다).
+        official = _fetch_constructor_standings(year, done_round)
+        team_ids = {}                                 # DB team_id → Jolpica constructorId
+        team_wins = {}                                # 공식 순위·포디움 집계가 다 없을 때 쓸 팀 우승 수(드라이버 합)
+        official_wins = {c["id"].upper(): c["wins"] for c in official} if official else {}
+
         with get_conn() as conn:
             cursor = conn.cursor()
             prev_year = _stored_season(conn)[0]
             # drivers 가 constructors 를 참조하므로 자식(drivers)을 먼저 지운다
             cursor.execute("DELETE FROM drivers")
             cursor.execute("DELETE FROM constructors")
+
+            for c in official or []:                  # 순위순으로 넣는다 — 동점일 때 이 순서가 남는다
+                team_ids[c["id"].upper()] = c["id"]
+                cursor.execute("INSERT INTO constructors (team_id, team_name, points) VALUES (?, ?, ?)",
+                               (c["id"].upper(), c["name"], c["points"]))
 
             for item in standings["DriverStandings"]:
                 points = int(item["points"])
@@ -165,15 +205,45 @@ def sync_standings(now=None):
                 c_id = constructor_info["constructorId"].upper()
                 c_name = constructor_info["name"]
 
-                # 컨스트럭터 점수 = 소속 드라이버 점수의 '합계'.
-                # 첫 드라이버는 팀 행을 만들고, 같은 팀의 두 번째 드라이버는 점수를 더한다.
-                cursor.execute("""
-                    INSERT INTO constructors (team_id, team_name, points) VALUES (?, ?, ?)
-                    ON CONFLICT(team_id) DO UPDATE SET points = points + excluded.points
-                """, (c_id, c_name, points))
+                try:
+                    wins = int(item.get("wins"))
+                except (TypeError, ValueError):
+                    wins = None
+                if wins is None and podium:
+                    wins = pod_drivers.get(d_id, {}).get("wins", 0)
+                podiums = pod_drivers.get(d_id, {}).get("podiums", 0) if podium else None
+                team_ids[c_id] = constructor_info["constructorId"]
+                if wins is not None:
+                    team_wins[c_id] = team_wins.get(c_id, 0) + wins
+
+                if official:
+                    # 점수는 공식 값을 이미 넣었다. 공식 목록에 없는 팀만 0점으로 만들어 둔다(FK)
+                    cursor.execute("INSERT OR IGNORE INTO constructors (team_id, team_name, points) "
+                                   "VALUES (?, ?, 0)", (c_id, c_name))
+                else:
+                    # 공식 순위를 못 받았을 때만: 팀 점수 = 소속 드라이버 점수의 합(근사값).
+                    # 첫 드라이버는 팀 행을 만들고, 같은 팀의 두 번째 드라이버는 점수를 더한다.
+                    cursor.execute("""
+                        INSERT INTO constructors (team_id, team_name, points) VALUES (?, ?, ?)
+                        ON CONFLICT(team_id) DO UPDATE SET points = points + excluded.points
+                    """, (c_id, c_name, points))
                 cursor.execute(
-                    "INSERT INTO drivers (driver_number, driver_name, team_id, points, driver_id) "
-                    "VALUES (?, ?, ?, ?, ?)", (d_number, d_name, c_id, points, d_id))
+                    "INSERT INTO drivers (driver_number, driver_name, team_id, points, driver_id, wins, podiums) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)", (d_number, d_name, c_id, points, d_id, wins, podiums))
+
+            # 팀 우승: 공식 순위 → 레이스 결과로 센 값 → 소속 드라이버 합(근사) 순으로 믿는다.
+            # 팀 포디움은 레이스 결과로만 알 수 있어, 집계를 못 받았으면 비워 둔다.
+            for c_id, jolpica_id in team_ids.items():
+                row = pod_teams.get(jolpica_id, {})
+                t_podiums = row.get("podiums", 0) if podium else None
+                if c_id in official_wins:
+                    t_wins = official_wins[c_id]
+                elif podium:
+                    t_wins = row.get("wins", 0)
+                else:
+                    t_wins = team_wins.get(c_id)
+                cursor.execute("UPDATE constructors SET wins = ?, podiums = ? WHERE team_id = ?",
+                               (t_wins, t_podiums, c_id))
 
             # 이 순위가 어느 시즌·몇 라운드 것인지 같은 트랜잭션에 적는다
             meta_set(conn, "standings_year", year)
@@ -230,6 +300,8 @@ def get_driver_standings():
                 d.driver_name,
                 c.team_name AS team_name,
                 d.points,
+                d.wins,
+                d.podiums,
                 COALESCE(p.image_url, '/static/images/default.svg') AS image_url,
                 COALESCE(p.car_model, ?) AS car_model,
                 COALESCE(p.career_bio, ?) AS career_bio
@@ -244,6 +316,7 @@ def get_driver_standings():
             "id": r["driver_id"],
             "rank": idx + 1, "number": r["driver_number"], "name": r["driver_name"],
             "team": r["team_name"], "points": r["points"],
+            "wins": r["wins"], "podiums": r["podiums"],
             "image_url": r["image_url"], "car_model": r["car_model"], "career_bio": r["career_bio"]
         }
         for idx, r in enumerate(rows)
@@ -255,9 +328,10 @@ def get_driver_standings():
 def get_constructor_standings():
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT team_name, points FROM constructors ORDER BY points DESC"
+            "SELECT team_name, points, wins, podiums FROM constructors ORDER BY points DESC, rowid"
         ).fetchall()
-    return [{"rank": idx + 1, "team": r["team_name"], "points": r["points"]}
+    return [{"rank": idx + 1, "team": r["team_name"], "points": r["points"],
+             "wins": r["wins"], "podiums": r["podiums"]}
             for idx, r in enumerate(rows)]
 
 
@@ -885,7 +959,7 @@ def _season_info(now=None):
                             "number": d["driver_number"], "points": d["points"],
                             "image_url": d["image_url"]}
             c = conn.execute(
-                "SELECT team_name, points FROM constructors ORDER BY points DESC LIMIT 1"
+                "SELECT team_name, points FROM constructors ORDER BY points DESC, rowid LIMIT 1"
             ).fetchone()
             if c:
                 team = {"team": c["team_name"], "points": c["points"]}

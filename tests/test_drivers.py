@@ -116,7 +116,7 @@ def jolpi(monkeypatch):
 def _seed(year=2026, rnd=23, total=23):
     """동기화가 끝난 상태: 순위표(안토넬리 포함)와 시즌 정보."""
     with db.get_conn() as conn:
-        conn.execute("INSERT INTO constructors VALUES ('MERCEDES', 'Mercedes', 736)")
+        conn.execute("INSERT INTO constructors (team_id, team_name, points) VALUES ('MERCEDES', 'Mercedes', 736)")
         conn.execute("INSERT INTO drivers (driver_number, driver_name, team_id, points, driver_id) "
                      "VALUES (12, 'Andrea Kimi Antonelli', 'MERCEDES', 442, 'antonelli')")
         _set_round(conn, year, rnd, total)
@@ -376,6 +376,8 @@ def test_순위_동기화가_driver_id를_저장한다(app_client, monkeypatch):
 
     monkeypatch.setattr(server.requests, "get", lambda url, **kw: Resp())
     monkeypatch.setattr(server, "season_round_count", lambda year: 23)
+    monkeypatch.setattr(server, "season_podiums", lambda year, rnd: None)
+    monkeypatch.setattr(server, "_fetch_constructor_standings", lambda year, rnd: None)
     server.sync_standings()
     with db.get_conn() as conn:
         row = conn.execute("SELECT driver_id FROM drivers WHERE driver_number = 12").fetchone()

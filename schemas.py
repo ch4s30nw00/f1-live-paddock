@@ -53,6 +53,8 @@ class DriverStanding(BaseModel):
     name: str
     team: str
     points: int
+    wins: Optional[int] = None    # 시즌 우승 횟수. None = 아직 모름(0회와 다르다)
+    podiums: Optional[int] = None
     image_url: str
     car_model: str
     career_bio: str
@@ -62,6 +64,8 @@ class ConstructorStanding(BaseModel):
     rank: int
     team: str
     points: int
+    wins: Optional[int] = None
+    podiums: Optional[int] = None
 
 
 class PostOut(BaseModel):

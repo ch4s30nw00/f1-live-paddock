@@ -42,8 +42,8 @@ SEASON_2027 = [
 def _seed_standings(year, rnd, total):
     """순위 표와 app_meta 를 채운다(동기화가 끝난 상태를 흉내)."""
     with db.get_conn() as conn:
-        conn.execute("INSERT INTO constructors VALUES ('MERCEDES', 'Mercedes', 736)")
-        conn.execute("INSERT INTO constructors VALUES ('RED_BULL', 'Red Bull', 400)")
+        conn.execute("INSERT INTO constructors (team_id, team_name, points) VALUES ('MERCEDES', 'Mercedes', 736)")
+        conn.execute("INSERT INTO constructors (team_id, team_name, points) VALUES ('RED_BULL', 'Red Bull', 400)")
         conn.execute("INSERT INTO drivers (driver_number, driver_name, team_id, points, driver_id) "
                      "VALUES (12, 'Andrea Kimi Antonelli', 'MERCEDES', 442, 'antonelli')")
         conn.execute("INSERT INTO drivers (driver_number, driver_name, team_id, points, driver_id) "
@@ -176,11 +176,13 @@ class _Resp:
         return self._payload
 
 
-def _standings_payload(season, rnd, rows):
+def _standings_payload(season, rnd, rows, wins=None):
+    """wins: {카 넘버: 우승 수}. 주지 않으면 응답에 wins 가 없다(옛 응답 형태)."""
     lists = [{"season": str(season), "round": str(rnd), "DriverStandings": [
-        {"points": str(pts),
-         "Driver": {"permanentNumber": str(num), "givenName": given, "familyName": family},
-         "Constructors": [{"constructorId": team.lower(), "name": team}]}
+        {"points": str(pts), **({"wins": str(wins.get(num, 0))} if wins is not None else {}),
+         "Driver": {"driverId": family.lower(), "permanentNumber": str(num),
+                    "givenName": given, "familyName": family},
+         "Constructors": [{"constructorId": team.lower().replace(" ", "_"), "name": team}]}
         for num, given, family, team, pts in rows]}] if rows else []
     return {"MRData": {"StandingsTable": {"StandingsLists": lists}}}
 
@@ -200,6 +202,8 @@ def jolpica(monkeypatch):
 
     monkeypatch.setattr(server.requests, "get", fake_get)
     monkeypatch.setattr(server, "season_round_count", lambda year: 23)
+    monkeypatch.setattr(server, "season_podiums", lambda year, rnd: None)   # 포디움 집계는 따로 본다
+    monkeypatch.setattr(server, "_fetch_constructor_standings", lambda year, rnd: None)   # 공식 팀 순위도 따로
     return responses, calls
 
 
@@ -213,7 +217,7 @@ def test_올해_순위가_있으면_올해_것을_쓴다(app_client, jolpica):
     with db.get_conn() as conn:
         assert server._stored_season(conn) == (2026, 23, 23)
         team = conn.execute("SELECT points FROM constructors WHERE team_id='MERCEDES'").fetchone()
-        assert team["points"] == 442 + 294                       # 팀 점수 = 소속 드라이버 합
+        assert team["points"] == 442 + 294                       # 공식 팀 순위가 없으면 소속 드라이버 합
 
 
 def test_새해_개막_전에는_작년_순위로_간다(app_client, jolpica):
@@ -535,3 +539,173 @@ def test_캐시된_시즌_일정에서_레이스_날짜별_라운드(monkeypatch
     monkeypatch.setattr(results, "_res_cache_read", lambda name: cache.get(name))
     assert results.cached_race_rounds(2026) == {"2026-11-29": 22, "2026-12-06": 23}
     assert results.cached_race_rounds(2027) == {}
+
+
+# --- 순위표의 우승·포디움 횟수 --------------------------------------------------
+def _podium_race(rnd, driver, team):
+    return {"round": str(rnd), "Results": [{"Driver": {"driverId": driver}, "Constructor": {"constructorId": team}}]}
+
+
+PODIUM_RACES = {       # 2라운드: R1 안토넬리-러셀-베르스타펜, R2 베르스타펜-안토넬리-러셀
+    1: [_podium_race(1, "antonelli", "mercedes"), _podium_race(2, "verstappen", "red_bull")],
+    2: [_podium_race(1, "russell", "mercedes"), _podium_race(2, "antonelli", "mercedes")],
+    3: [_podium_race(1, "verstappen", "red_bull"), _podium_race(2, "russell", "mercedes")],
+}
+
+
+def test_포디움_집계는_드라이버와_팀을_따로_센다():
+    out = results._count_podiums(PODIUM_RACES)
+    assert out["drivers"] == {"antonelli": {"wins": 1, "podiums": 2}, "verstappen": {"wins": 1, "podiums": 2},
+                              "russell": {"wins": 0, "podiums": 2}}
+    # 한 레이스에 두 대가 포디움에 오르면 팀은 2회
+    assert out["teams"] == {"mercedes": {"wins": 1, "podiums": 4}, "red_bull": {"wins": 1, "podiums": 2}}
+
+
+def test_포디움_집계는_라운드가_바뀔_때만_조회한다(monkeypatch):
+    cache, asked = {}, []
+    monkeypatch.setattr(results, "_res_cache_read", lambda name: cache.get(name))
+    monkeypatch.setattr(results, "_res_cache_write", lambda name, data: cache.__setitem__(name, data))
+
+    def fake_jolpi(path):
+        asked.append(path)
+        return {"RaceTable": {"Races": PODIUM_RACES[int(path.split("/results/")[1][0])]}}
+
+    monkeypatch.setattr(results, "_jolpi", fake_jolpi)
+    first = results.season_podiums(2026, 2)
+    assert first["drivers"]["antonelli"] == {"wins": 1, "podiums": 2}
+    assert asked == ["2026/results/1.json?limit=100", "2026/results/2.json?limit=100", "2026/results/3.json?limit=100"]
+
+    assert results.season_podiums(2026, 2) == first and len(asked) == 3      # 같은 라운드 → 캐시
+    results.season_podiums(2026, 3)
+    assert len(asked) == 6                                                   # 라운드가 바뀌면 다시
+
+
+def test_포디움_집계_실패시_옛_라운드_값을_쓰지_않는다(monkeypatch):
+    """순위(우승 수)는 새 라운드인데 포디움만 옛 값이면 모순이 생긴다 → 모름(None)으로."""
+    cache = {"podiums_2026.json": {"round": 1, "drivers": {"antonelli": {"wins": 1, "podiums": 1}}, "teams": {}}}
+    monkeypatch.setattr(results, "_res_cache_read", lambda name: cache.get(name))
+
+    def boom(path):
+        raise results.JolpicaBusy("429")
+
+    monkeypatch.setattr(results, "_jolpi", boom)
+    assert results.season_podiums(2026, 2) is None
+    assert results.season_podiums(2026, 1)["drivers"]["antonelli"]["podiums"] == 1   # 같은 라운드는 캐시 그대로
+
+
+STANDING_ROWS = [(12, "Kimi", "Antonelli", "Mercedes", 43), (3, "Max", "Verstappen", "Red Bull", 40),
+                 (63, "George", "Russell", "Mercedes", 33), (44, "Lewis", "Hamilton", "Ferrari", 20)]
+
+
+def test_순위_API가_우승과_포디움_횟수를_준다(app_client, jolpica, monkeypatch):
+    client, _ = app_client
+    responses, _ = jolpica
+    responses[2026] = _standings_payload(2026, 2, STANDING_ROWS, wins={12: 1, 3: 1})
+    monkeypatch.setattr(server, "season_podiums", lambda year, rnd: results._count_podiums(PODIUM_RACES))
+    assert server.sync_standings(_at("2026-03-20T00:00:00")) is True
+
+    drivers = {d["name"]: (d["wins"], d["podiums"]) for d in client.get("/api/standings/drivers").json()}
+    assert drivers == {"Kimi Antonelli": (1, 2), "Max Verstappen": (1, 2), "George Russell": (0, 2),
+                       "Lewis Hamilton": (0, 0)}                       # 포디움이 없으면 0 (모름이 아니다)
+    teams = {t["team"]: (t["wins"], t["podiums"]) for t in client.get("/api/standings/constructors").json()}
+    assert teams == {"Mercedes": (1, 4), "Red Bull": (1, 2), "Ferrari": (0, 0)}
+
+
+def test_포디움_집계를_못_받으면_우승만_채우고_포디움은_비운다(app_client, jolpica):
+    client, _ = app_client
+    responses, _ = jolpica                                             # fixture: season_podiums → None
+    responses[2026] = _standings_payload(2026, 2, STANDING_ROWS, wins={12: 1, 3: 1})
+    assert server.sync_standings(_at("2026-03-20T00:00:00")) is True
+
+    drivers = {d["name"]: (d["wins"], d["podiums"]) for d in client.get("/api/standings/drivers").json()}
+    assert drivers["Kimi Antonelli"] == (1, None) and drivers["Lewis Hamilton"] == (0, None)
+    teams = {t["team"]: (t["wins"], t["podiums"]) for t in client.get("/api/standings/constructors").json()}
+    assert teams == {"Mercedes": (1, None), "Red Bull": (1, None), "Ferrari": (0, None)}   # 팀 우승 = 드라이버 합
+
+
+def test_순위_응답에_wins가_없으면_집계값으로_채운다(app_client, jolpica, monkeypatch):
+    client, _ = app_client
+    responses, _ = jolpica
+    responses[2026] = _standings_payload(2026, 2, STANDING_ROWS)       # wins 없음
+    assert server.sync_standings(_at("2026-03-20T00:00:00")) is True
+    assert client.get("/api/standings/drivers").json()[0]["wins"] is None      # 집계도 없으면 모름
+
+    monkeypatch.setattr(server, "season_podiums", lambda year, rnd: results._count_podiums(PODIUM_RACES))
+    assert server.sync_standings(_at("2026-03-20T00:15:00")) is True
+    assert client.get("/api/standings/drivers").json()[0]["wins"] == 1
+
+
+# --- 컨스트럭터 순위는 공식 값 ---------------------------------------------------
+def _official(*rows):
+    return [{"id": i, "name": n, "points": p, "wins": w} for i, n, p, w in rows]
+
+
+def test_컨스트럭터_점수는_공식_순위를_쓴다(app_client, jolpica, monkeypatch):
+    """시즌 중 팀을 옮긴 드라이버가 있으면 '드라이버 합'은 공식 값과 달라진다.
+
+    로슨(91점)이 레이싱 불스 소속으로 잡히지만 그중 14점은 레드불에서 딴 점수인 경우:
+    드라이버 합으로는 레드불 471 · 맥라렌 484 로 순위가 뒤바뀐다(공식은 레드불 485).
+    """
+    client, _ = app_client
+    responses, _ = jolpica
+    responses[2026] = _standings_payload(2026, 23, [
+        (3, "Max", "Verstappen", "Red Bull", 341), (1, "Lando", "Norris", "McLaren", 284),
+        (81, "Oscar", "Piastri", "McLaren", 200), (6, "Isack", "Hadjar", "Red Bull", 130),
+        (30, "Liam", "Lawson", "RB", 91)], wins={3: 5, 1: 3})
+    monkeypatch.setattr(server, "_fetch_constructor_standings", lambda year, rnd: _official(
+        ("red_bull", "Red Bull", 485, 5), ("mclaren", "McLaren", 484, 3), ("rb", "RB", 77, 0)))
+    assert server.sync_standings(_at("2026-12-19T00:00:00")) is True
+
+    teams = [(t["rank"], t["team"], t["points"], t["wins"]) for t in client.get("/api/standings/constructors").json()]
+    assert teams == [(1, "Red Bull", 485, 5), (2, "McLaren", 484, 3), (3, "RB", 77, 0)]
+    # 드라이버 순위표의 팀 표시는 그대로
+    assert {d["name"]: d["team"] for d in client.get("/api/standings/drivers").json()}["Liam Lawson"] == "RB"
+
+
+def test_동점인_팀은_공식_순서를_따른다(app_client, jolpica, monkeypatch):
+    client, _ = app_client
+    responses, _ = jolpica
+    responses[2026] = _standings_payload(2026, 2, [(12, "Kimi", "Antonelli", "Mercedes", 43)])
+    monkeypatch.setattr(server, "_fetch_constructor_standings", lambda year, rnd: _official(
+        ("mercedes", "Mercedes", 43, 1), ("williams", "Williams", 0, 0), ("audi", "Audi", 0, 0),
+        ("cadillac", "Cadillac F1 Team", 0, 0)))
+    assert server.sync_standings(_at("2026-03-20T00:00:00")) is True
+    assert [t["team"] for t in client.get("/api/standings/constructors").json()] == [
+        "Mercedes", "Williams", "Audi", "Cadillac F1 Team"]      # 드라이버가 없는 팀도 빠지지 않는다
+
+
+def test_공식_순위와_포디움_집계가_함께_있으면_각각_채운다(app_client, jolpica, monkeypatch):
+    client, _ = app_client
+    responses, _ = jolpica
+    responses[2026] = _standings_payload(2026, 2, STANDING_ROWS, wins={12: 1, 3: 1})
+    monkeypatch.setattr(server, "season_podiums", lambda year, rnd: results._count_podiums(PODIUM_RACES))
+    monkeypatch.setattr(server, "_fetch_constructor_standings", lambda year, rnd: _official(
+        ("mercedes", "Mercedes", 76, 1), ("red_bull", "Red Bull", 40, 1), ("ferrari", "Ferrari", 20, 0)))
+    assert server.sync_standings(_at("2026-03-20T00:00:00")) is True
+    teams = {t["team"]: (t["points"], t["wins"], t["podiums"]) for t in client.get("/api/standings/constructors").json()}
+    assert teams == {"Mercedes": (76, 1, 4), "Red Bull": (40, 1, 2), "Ferrari": (20, 0, 0)}
+
+
+def _cons_response(rnd, rows):
+    return _Resp({"MRData": {"StandingsTable": {"StandingsLists": [{"season": "2026", "round": str(rnd),
+                  "ConstructorStandings": [{"points": str(p), "wins": str(w),
+                                            "Constructor": {"constructorId": i, "name": n}} for i, n, p, w in rows]}]}}})
+
+
+def test_공식_컨스트럭터_순위_조회(monkeypatch):
+    monkeypatch.setattr(server.requests, "get",
+                        lambda url, **kw: _cons_response(23, [("red_bull", "Red Bull", 485, 5)]))
+    assert server._fetch_constructor_standings(2026, 23) == [
+        {"id": "red_bull", "name": "Red Bull", "points": 485, "wins": 5}]
+    # 드라이버 순위와 라운드가 다르면 쓰지 않는다(한쪽만 새 라운드면 점수가 서로 안 맞는다)
+    assert server._fetch_constructor_standings(2026, 22) is None
+
+
+def test_공식_컨스트럭터_순위_조회_실패는_None(monkeypatch):
+    def boom(url, **kw):
+        raise RuntimeError("timeout")
+
+    monkeypatch.setattr(server.requests, "get", boom)
+    assert server._fetch_constructor_standings(2026, 23) is None
+    monkeypatch.setattr(server.requests, "get", lambda url, **kw: _Resp(_standings_payload(2026, None, [])))
+    assert server._fetch_constructor_standings(2026, 23) is None            # 아직 순위가 없는 시즌
