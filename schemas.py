@@ -47,6 +47,7 @@ class PredictionBody(BaseModel):
 
 # ---------- 응답 ----------
 class DriverStanding(BaseModel):
+    id: Optional[str] = None      # Jolpica driverId — 상세 페이지 주소에 쓴다(아직 모르면 None)
     rank: int
     number: int
     name: str
@@ -102,6 +103,7 @@ class RecordingMeta(BaseModel):
 
 
 class ChampionDriver(BaseModel):
+    id: Optional[str] = None
     name: str
     team: str
     number: int

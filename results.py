@@ -11,6 +11,7 @@ server.py는 이 모듈의 router 를 등록만 한다.
 import os
 import json
 import asyncio
+import threading
 import time as _time
 import requests
 from datetime import datetime, timezone
@@ -27,8 +28,55 @@ RESULTS_DIR = "results_cache"
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
 
+# Jolpica 는 초당 4회·시간당 500회 제한이 있다(넘으면 429 + Retry-After).
+# 드라이버 상세처럼 한 화면에 여러 번 불러야 하는 경우가 생겨서 두 가지를 한다.
+#   1) 어느 스레드에서 부르든 호출 사이를 최소 간격만큼 띄운다.
+#   2) 429 를 받으면 Retry-After 동안은 네트워크에 나가지 않고 바로 JolpicaBusy 를 던진다.
+#      (기다렸다 다시 부르면 요청 하나가 수십 초 붙잡히고, 제한도 더 길어진다)
+JOLPICA_MIN_INTERVAL = 0.34
+JOLPICA_SHORT_WAIT = 2.0       # Retry-After 가 이 이하면 한 번 기다렸다 다시 부른다
+_jolpi_lock = threading.Lock()
+_jolpi_next = 0.0              # 다음 호출이 나가도 되는 시각(monotonic)
+_jolpi_blocked_until = 0.0     # 이 시각까지는 호출 금지(429 를 받은 뒤)
+
+
+class JolpicaBusy(Exception):
+    """Jolpica 호출 제한에 걸려 지금은 부를 수 없음."""
+
+
+def _jolpi_wait():
+    global _jolpi_next
+    with _jolpi_lock:
+        now = _time.monotonic()
+        if now < _jolpi_blocked_until:
+            raise JolpicaBusy(f"호출 제한 — {_jolpi_blocked_until - now:.0f}초 뒤 재개")
+        wait = _jolpi_next - now
+        _jolpi_next = max(now, _jolpi_next) + JOLPICA_MIN_INTERVAL
+    if wait > 0:
+        _time.sleep(wait)
+
+
+def _retry_after(r):
+    try:
+        return max(0.0, float(r.headers.get("Retry-After", "")))
+    except (TypeError, ValueError, AttributeError):
+        return 5.0
+
+
 def _jolpi(path):
-    r = requests.get(f"{JOLPICA}/{path}", timeout=10)
+    global _jolpi_blocked_until
+    for attempt in (1, 2):
+        _jolpi_wait()
+        r = requests.get(f"{JOLPICA}/{path}", timeout=10)
+        if r.status_code != 429:
+            break
+        delay = _retry_after(r)
+        if attempt == 1 and delay <= JOLPICA_SHORT_WAIT:
+            _time.sleep(delay + 0.2)
+            continue
+        with _jolpi_lock:
+            _jolpi_blocked_until = max(_jolpi_blocked_until, _time.monotonic() + delay)
+        raise JolpicaBusy(f"호출 제한(429) — {delay:.0f}초 뒤 재개")
     r.raise_for_status()
     return r.json()["MRData"]
 

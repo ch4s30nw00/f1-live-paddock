@@ -7,7 +7,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from db import get_conn, meta_all, meta_set
+from db import get_conn, meta_set, stored_season
 from migrations import run_migrations
 from openf1 import _get, _utcnow, _stamp, _epoch   # OpenF1 호출·시간 헬퍼(공용)
 from results import JOLPICA, FIRST_RESULTS_YEAR, season_round_count
@@ -35,17 +35,7 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 #       → 1~3월처럼 새해인데 아직 1라운드 전이면 작년 최종 순위를 그대로 보여준다.
 #     - 오프시즌 = 다음 세션이 없거나, 다음 세션이 순위 시즌과 다른 해의 것일 때.
 # ============================================================================
-def _stored_season(conn):
-    """app_meta 에 적힌 순위 시즌 정보 → (year, round, total_rounds). 모르면 None."""
-    meta = meta_all(conn)
-
-    def num(key):
-        try:
-            return int(meta[key])
-        except (KeyError, ValueError):
-            return None
-
-    return num("standings_year"), num("standings_round"), num("season_rounds")
+_stored_season = stored_season      # 드라이버 상세(drivers.py)와 같이 쓰려고 db.py 로 옮겼다
 
 
 # 데이터베이스 초기화: 스키마 마이그레이션 + 참조 데이터 적재 + 첫 순위 동기화
@@ -166,6 +156,7 @@ def sync_standings(now=None):
             for item in standings["DriverStandings"]:
                 points = int(item["points"])
                 driver_info = item["Driver"]
+                d_id = driver_info.get("driverId")
                 d_number = int(driver_info.get("permanentNumber", 0))
                 d_name = f"{driver_info['givenName']} {driver_info['familyName']}"
 
@@ -179,7 +170,9 @@ def sync_standings(now=None):
                     INSERT INTO constructors (team_id, team_name, points) VALUES (?, ?, ?)
                     ON CONFLICT(team_id) DO UPDATE SET points = points + excluded.points
                 """, (c_id, c_name, points))
-                cursor.execute("INSERT INTO drivers VALUES (?, ?, ?, ?)", (d_number, d_name, c_id, points))
+                cursor.execute(
+                    "INSERT INTO drivers (driver_number, driver_name, team_id, points, driver_id) "
+                    "VALUES (?, ?, ?, ?, ?)", (d_number, d_name, c_id, points, d_id))
 
             # 이 순위가 어느 시즌·몇 라운드 것인지 같은 트랜잭션에 적는다
             meta_set(conn, "standings_year", year)
@@ -231,6 +224,7 @@ def get_driver_standings():
         label = f"{year} 시즌" if year else "이번 시즌"
         rows = conn.execute("""
             SELECT
+                d.driver_id,
                 d.driver_number,
                 d.driver_name,
                 c.team_name AS team_name,
@@ -246,6 +240,7 @@ def get_driver_standings():
 
     return [
         {
+            "id": r["driver_id"],
             "rank": idx + 1, "number": r["driver_number"], "name": r["driver_name"],
             "team": r["team_name"], "points": r["points"],
             "image_url": r["image_url"], "car_model": r["car_model"], "career_bio": r["career_bio"]
@@ -859,7 +854,7 @@ def _season_info(now=None):
         champion = team = None
         if final:
             d = conn.execute("""
-                SELECT d.driver_number, d.driver_name, c.team_name, d.points,
+                SELECT d.driver_id, d.driver_number, d.driver_name, c.team_name, d.points,
                        COALESCE(p.image_url, '/static/images/default.svg') AS image_url
                 FROM drivers d
                 JOIN constructors c ON d.team_id = c.team_id
@@ -867,7 +862,7 @@ def _season_info(now=None):
                 ORDER BY d.points DESC LIMIT 1
             """).fetchone()
             if d:
-                champion = {"name": d["driver_name"], "team": d["team_name"],
+                champion = {"id": d["driver_id"], "name": d["driver_name"], "team": d["team_name"],
                             "number": d["driver_number"], "points": d["points"],
                             "image_url": d["image_url"]}
             c = conn.execute(
@@ -1014,7 +1009,9 @@ async def get_schedule():
 from news import router as news_router
 from community import router as community_router
 from results import router as results_router
+from drivers import router as drivers_router
 
 app.include_router(news_router)
 app.include_router(community_router)
 app.include_router(results_router)
+app.include_router(drivers_router)

@@ -44,8 +44,10 @@ def _seed_standings(year, rnd, total):
     with db.get_conn() as conn:
         conn.execute("INSERT INTO constructors VALUES ('MERCEDES', 'Mercedes', 736)")
         conn.execute("INSERT INTO constructors VALUES ('RED_BULL', 'Red Bull', 400)")
-        conn.execute("INSERT INTO drivers VALUES (12, 'Andrea Kimi Antonelli', 'MERCEDES', 442)")
-        conn.execute("INSERT INTO drivers VALUES (3, 'Max Verstappen', 'RED_BULL', 341)")
+        conn.execute("INSERT INTO drivers (driver_number, driver_name, team_id, points, driver_id) "
+                     "VALUES (12, 'Andrea Kimi Antonelli', 'MERCEDES', 442, 'antonelli')")
+        conn.execute("INSERT INTO drivers (driver_number, driver_name, team_id, points, driver_id) "
+                     "VALUES (3, 'Max Verstappen', 'RED_BULL', 341, 'max_verstappen')")
         db.meta_set(conn, "standings_year", year)
         db.meta_set(conn, "standings_round", rnd)
         db.meta_set(conn, "season_rounds", total)

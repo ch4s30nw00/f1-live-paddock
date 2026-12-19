@@ -68,3 +68,16 @@ def meta_set(conn, key, value):
             INSERT INTO app_meta (key, value) VALUES (?, ?)
             ON CONFLICT(key) DO UPDATE SET value = excluded.value
         """, (key, str(value)))
+
+
+def stored_season(conn):
+    """app_meta 에 적힌 순위 시즌 정보 → (year, round, total_rounds). 모르는 값은 None."""
+    meta = meta_all(conn)
+
+    def num(key):
+        try:
+            return int(meta[key])
+        except (KeyError, ValueError):
+            return None
+
+    return num("standings_year"), num("standings_round"), num("season_rounds")

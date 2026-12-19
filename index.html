@@ -176,20 +176,6 @@
         .dc-pts span { font-size: var(--fs-xs); color: var(--text-3); font-weight: 600; margin-left: 2px; }
         .dc-car { font-size: var(--fs-2xs); color: var(--text-3); text-align: right; line-height: 1.3; }
 
-        /* ---------- 프로필 모달 ---------- */
-        .modal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.82); backdrop-filter: blur(3px); align-items: center; justify-content: center; z-index: 999; padding: var(--s4); }
-        .modal-content {
-            background: var(--surface); padding: var(--s5); border-radius: var(--r3); width: 360px;
-            max-height: 92vh; overflow-y: auto; position: relative; border: 1px solid var(--border-2); text-align: left;
-        }
-        .modal-content img { width: 100%; aspect-ratio: 1 / 1; object-fit: cover; object-position: center top; border-radius: var(--r2); margin-bottom: var(--s4); display: block; }
-        .close-btn { position: absolute; top: var(--s3); right: var(--s4); font-size: 24px; line-height: 1; cursor: pointer; color: var(--text-3); transition: color .15s; }
-        .close-btn:hover { color: var(--text); }
-        .profile-info { background: var(--surface-2); padding: var(--s4); border-radius: var(--r2); margin-top: var(--s4); font-size: var(--fs-md); }
-        .profile-info p { margin: 0; padding: var(--s2) 0; border-bottom: 1px solid var(--border); color: var(--text-2); display: flex; gap: var(--s3); }
-        .profile-info p b { color: var(--text-3); font-weight: 600; flex: 0 0 96px; }
-        .profile-info p:last-child { border: none; padding-bottom: 0; }
-        .profile-info p:first-child { padding-top: 0; }
 
         /* ---------- 타이밍 보드 ---------- */
         .live-layout { display: flex; gap: var(--s4); flex-wrap: wrap; align-items: stretch; }
@@ -390,6 +376,49 @@
         .home-stand-name small { display: block; color: var(--text-3); font-weight: 400; font-size: var(--fs-sm); }
         .home-stand-row .points { order: 3; }
         .home-gp-sub { color: var(--text-3); font-size: var(--fs-md); margin: -8px 0 var(--s3); }
+        /* ---------- 드라이버 상세 ---------- */
+        .drv-hero { display: flex; gap: var(--s6); align-items: center; border-left: 3px solid var(--team); }
+        .drv-photo { width: 168px; height: 168px; flex: 0 0 auto; border-radius: var(--r3); object-fit: cover; object-position: center top; background: var(--surface-2); }
+        .drv-id { min-width: 0; }
+        .drv-team { display: flex; align-items: center; gap: var(--s2); color: var(--text-2); font-size: var(--fs-md); font-weight: 600; }
+        .drv-team::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--team); flex: 0 0 auto; }
+        .drv-name { font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -.6px; line-height: 1.2; margin: var(--s1) 0; word-break: keep-all; }
+        .drv-en { color: var(--text-3); font-size: var(--fs-md); }
+        .drv-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin-top: var(--s3); color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); }
+        .drv-facts i { font-style: normal; color: var(--text-3); margin-right: var(--s2); }
+        .drv-bio { margin: var(--s3) 0 0; color: var(--text-2); font-size: var(--fs-base); line-height: 1.6; word-break: keep-all; }
+        .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(128px, 1fr)); gap: var(--s3); margin-bottom: var(--s5); }
+        .stat { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r2); padding: var(--s4); }
+        .stat b { display: block; font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -.5px; line-height: 1.15; font-variant-numeric: var(--num); }
+        .stat b small { font-size: var(--fs-md); font-weight: 600; color: var(--text-3); margin-left: 2px; letter-spacing: 0; }
+        .stat span { display: block; margin-top: var(--s1); color: var(--text-3); font-size: var(--fs-sm); font-weight: 600; }
+        .stat.gold b { color: var(--gold); }
+        .stat-grid.small { grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); margin-bottom: var(--s4); }
+        .stat-grid.small .stat { background: var(--surface-2); padding: var(--s3); }
+        .stat-grid.small .stat b { font-size: var(--fs-xl); }
+        /* 시즌 칩 — 20시즌을 뛴 드라이버도 있어 줄바꿈 대신 가로로 민다 */
+        .chip-scroll { display: flex; gap: var(--s2); overflow-x: auto; padding-bottom: var(--s2); margin-bottom: var(--s4); scrollbar-width: thin; scrollbar-color: var(--border-2) transparent; }
+        .chip-scroll .year-chip { flex: 0 0 auto; padding: var(--s2) var(--s4); }
+        /* 결과 순위 배지 — .rank-badge 는 '표의 첫 줄 = 1위' 를 전제로 색을 칠해서 따로 둔다 */
+        .pos-badge { display: inline-flex; align-items: center; justify-content: center; min-width: 26px; height: 22px; padding: 0 var(--s1); border-radius: var(--r1); background: var(--surface-3); color: var(--text-2); font-weight: 700; font-size: var(--fs-sm); font-variant-numeric: var(--num); }
+        .pos-badge.p1 { background: var(--gold); color: #17130a; }
+        .pos-badge.p2, .pos-badge.p3 { background: var(--border-2); color: var(--text); }
+        .pos-badge.out { background: transparent; color: var(--text-3); font-weight: 600; padding: 0; }
+        .fl-tag { display: inline-block; margin-left: var(--s2); padding: 1px 5px; border-radius: 4px; background: rgba(183, 139, 255, .16); color: #b78bff; font-size: var(--fs-2xs); font-weight: 700; letter-spacing: .4px; vertical-align: 1px; }
+        .mini-tag { display: inline-block; margin-left: var(--s2); padding: 1px 6px; border-radius: 4px; background: var(--surface-3); color: var(--text-3); font-size: var(--fs-2xs); font-weight: 600; }
+        .mini-tag.gold { background: rgba(255, 201, 60, .14); color: var(--gold); }
+        tbody tr.no-link:hover { cursor: default; }
+        tbody tr.picked { background: var(--surface-2); }
+        .link-btn { background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; border-bottom: 1px dotted var(--text-3); }
+        .link-btn:hover { color: var(--text); border-bottom-color: var(--text); }
+        .clickable { cursor: pointer; }
+        .home-stand-row.clickable:hover { background: var(--surface-2); }
+        .champ.clickable:hover { border-color: var(--border-2); border-left-color: var(--team); }
+        @media (max-width: 640px) {
+            .drv-hero { flex-direction: column; align-items: flex-start; gap: var(--s4); }
+            .drv-photo { width: 120px; height: 120px; }
+        }
+
         /* 세션 결과표는 열이 많다 → 칸을 줄바꿈하지 않고, 좁으면 표만 가로로 민다 */
         .table-scroll { overflow-x: auto; }
         .res-table th, .res-table td { white-space: nowrap; }
@@ -506,6 +535,11 @@
         </div>
     </div>
 
+    <div id="tab-driver" class="tab-content">
+        <button class="back-btn" onclick="closeDriver()">← 돌아가기</button>
+        <div id="driver-page"></div>
+    </div>
+
     <div id="tab-live" class="tab-content">
             <div class="card">
                 <h2 id="live-title">타이밍 보드</h2>
@@ -589,7 +623,7 @@
 
     <div id="tab-drivers" class="tab-content">
         <div class="card">
-            <h2 id="h-drivers">드라이버 챔피언십 순위 (선수 클릭 시 상세 프로필 팝업)</h2>
+            <h2 id="h-drivers">드라이버 챔피언십 순위</h2>
             <table>
                 <thead><tr><th>순위</th><th>번호</th><th>이름</th><th>팀</th><th>포인트</th></tr></thead>
                 <tbody id="driver-table"></tbody>
@@ -664,27 +698,12 @@
     </div>
 </div>
 
-<div id="profile-modal" class="modal">
-    <div class="modal-content">
-        <span class="close-btn" onclick="closeProfile()">&times;</span>
-        <img id="modal-img" src="" alt="선수 사진">
-        <h2 id="modal-name" style="margin: 5px 0; color: var(--f1-red);">선수 이름</h2>
-        <div class="profile-info">
-            <p><strong>소속 팀:</strong> <span id="modal-team">--</span></p>
-            <p><strong>드라이버 넘버:</strong> <span id="modal-number">--</span></p>
-            <p><strong id="modal-points-label">현재 챔피언십 포인트:</strong> <span id="modal-points" style="color: #ffcc00; font-weight: bold;">-- pts</span></p>
-            <p><strong>주행 머신 모델:</strong> <span id="modal-car">--</span></p>
-            <p><strong>요약 커리어:</strong> <span id="modal-career">--</span></p>
-        </div>
-    </div>
-</div>
-
 <script src="/static/ko.js"></script>
 <script>
     // 한국어 표기 사전(static/ko.js). 로드에 실패해도 화면이 죽지 않게 영문 그대로 내보내는 대체품을 둔다.
     if (!window.ko) {
         const same = x => x || '';
-        window.ko = { driver: same, team: same, gp: same, circuit: same, country: same, session: same, label: same };
+        window.ko = { driver: same, team: same, gp: same, circuit: same, country: same, session: same, label: same, nationality: same };
     }
 
     let newsLoaded = false;
@@ -696,6 +715,9 @@
     }
 
     function switchTab(tabId) {
+        // 드라이버 페이지를 보다가 다른 탭으로 가면 주소의 #driver/… 를 지운다
+        // (남겨 두면 같은 드라이버를 다시 눌러도 주소가 그대로라 아무 일도 안 일어난다)
+        if (location.hash.startsWith('#driver/')) history.replaceState(null, '', location.pathname + location.search);
         document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
         document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
         document.getElementById(tabId).classList.add('active');
@@ -766,28 +788,233 @@
         } catch (e) { fail('영상 로드 실패'); }
     }
 
-    // 드라이버 상세 프로필 모달 열기 (순위표·라인업 카드에서 카 넘버로 호출)
-    function openProfile(number) {
-        const d = allDrivers.find(x => x.number === number);
-        if (!d) return;
-        openProfileByData(ko.driver(d.name), ko.team(d.team), d.number, d.image_url,
-                          d.car_model, d.career_bio, d.points);
+    // ===== 드라이버 상세 페이지 =====
+    // 주소는 #driver/<id> — 새로고침·뒤로가기·링크 공유가 되게 해시로 둔다.
+    // id 는 Jolpica driverId("antonelli", "max_verstappen"). onclick 에 넣기 전에 형식을 확인한다.
+    const DRV_ID = /^[a-z0-9_]{1,40}$/;
+    let drvCur = null;              // 지금 보고 있는 드라이버(/api/drivers/<id> 응답)
+    let drvYear = null;             // 선택한 시즌
+    let drvHistory = null;          // null=불러오는 중, 'fail', 또는 응답
+    let drvReturnTab = 'tab-home';  // '돌아가기' 가 갈 탭
+    let drvToken = 0;               // 늦게 온 응답이 다른 드라이버 화면을 덮어쓰지 않게
+    const drvSeasons = {};          // "id_year" -> 시즌 성적
+
+    function drvClick(id) { return DRV_ID.test(id || '') ? `onclick="openDriver('${id}')"` : ''; }
+    function openDriver(id) { if (DRV_ID.test(id || '')) location.hash = 'driver/' + id; }
+    function closeDriver() {
+        history.replaceState(null, '', location.pathname + location.search);
+        goTab(drvReturnTab);
     }
 
-    function openProfileByData(name, team, number, img, car, career, points) {
-        document.getElementById('modal-img').src = img;
-        document.getElementById('modal-name').innerText = name;
-        document.getElementById('modal-team').innerText = team;
-        document.getElementById('modal-number').innerText = `#${number}`;
-        document.getElementById('modal-points').innerText = `${points} pts`;
-        document.getElementById('modal-car').innerText = car;
-        document.getElementById('modal-career').innerText = career;
-        
-        document.getElementById('profile-modal').style.display = 'flex';
+    function route() {
+        const m = location.hash.match(/^#driver\/([a-z0-9_]{1,40})$/);
+        if (m) showDriver(m[1]);
+        else if (document.getElementById('tab-driver').classList.contains('active')) goTab(drvReturnTab);
     }
-    
-    function closeProfile() {
-        document.getElementById('profile-modal').style.display = 'none';
+    window.addEventListener('hashchange', route);
+
+    const fmtPts = v => (v === null || v === undefined) ? '-' : String(v);
+    const drvMsg = text => `<div class="card"><p class="muted">${text}</p></div>`;
+    // 실패 안내 + 다시 시도 (id 는 route() 의 정규식을 통과한 값만 들어온다)
+    const drvRetry = (id, text) => `<div class="card"><p class="muted" style="margin:0 0 var(--s3);">${text}</p>
+        <button class="back-btn" style="margin:0;" onclick="showDriver('${id}')">다시 시도</button></div>`;
+
+    function drvHeroHtml(d) {
+        const name = ko.driver(d.name);
+        const sub = [name !== d.name ? d.name : '', d.code || ''].filter(Boolean).join(' · ');
+        const facts = [];
+        if (d.nationality) facts.push(`<span><i>국적</i>${esc(ko.nationality(d.nationality))}</span>`);
+        if (d.date_of_birth) {
+            const b = new Date(d.date_of_birth + 'T00:00:00'), now = new Date();
+            if (!isNaN(b)) {
+                let age = now.getFullYear() - b.getFullYear();
+                if (now < new Date(now.getFullYear(), b.getMonth(), b.getDate())) age--;
+                facts.push(`<span><i>생년월일</i>${b.toLocaleDateString('ko-KR')} (${age}세)</span>`);
+            }
+        }
+        if (d.car_model) facts.push(`<span><i>머신</i>${esc(d.car_model)}</span>`);
+        const team = d.team
+            ? `${esc(ko.team(d.team))}${d.number ? ' · #' + Number(d.number) : ''}`
+            : (d.on_grid === false ? '현재 그리드에 없는 드라이버' : '');
+        return `<div class="card drv-hero" style="--team:${teamColor(d.team)}">
+            <img class="drv-photo" src="${esc(d.image_url || '/static/images/default.svg')}" alt=""
+                 onerror="this.onerror=null; this.src='/static/images/default.svg';">
+            <div class="drv-id">
+                ${team ? `<div class="drv-team">${team}</div>` : ''}
+                <div class="drv-name">${esc(name)}</div>
+                ${sub ? `<div class="drv-en">${esc(sub)}</div>` : ''}
+                ${facts.length ? `<div class="drv-facts">${facts.join('')}</div>` : ''}
+                ${d.career_bio ? `<p class="drv-bio">${esc(d.career_bio)}</p>` : ''}
+            </div>
+        </div>`;
+    }
+
+    async function showDriver(id) {
+        const active = document.querySelector('.tab-content.active');
+        if (active && active.id !== 'tab-driver') drvReturnTab = active.id;
+        document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
+        document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+        document.getElementById('tab-driver').classList.add('active');
+        window.scrollTo(0, 0);
+
+        const el = document.getElementById('driver-page');
+        const token = ++drvToken;
+        drvCur = null; drvHistory = null;
+        // 통산 기록은 처음 열 때 몇 초 걸린다 → 순위표에서 이미 아는 정보로 머리 부분부터 그린다
+        const known = allDrivers.find(x => x.id === id);
+        el.innerHTML = (known ? drvHeroHtml(known) : '') + drvMsg('기록을 불러오는 중...');
+
+        let d;
+        try {
+            const res = await fetch('/api/drivers/' + id);
+            if (token !== drvToken) return;
+            if (!res.ok) {
+                el.innerHTML = res.status === 404 ? drvMsg('드라이버를 찾을 수 없습니다.')
+                    : drvRetry(id, res.status === 503
+                        ? '기록 제공처의 호출 제한에 걸렸습니다. 잠시 후 다시 시도해 주세요.'
+                        : '기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+                return;
+            }
+            d = await res.json();
+        } catch (e) {
+            if (token === drvToken) el.innerHTML = drvRetry(id, '기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.');
+            return;
+        }
+        if (token !== drvToken) return;
+        drvCur = d;
+        drvYear = d.season ? d.season.year : (d.years[d.years.length - 1] || null);
+        if (d.season) drvSeasons[id + '_' + d.season.year] = d.season;
+        renderDriver();
+        if (!d.season && drvYear) pickDriverYear(drvYear);
+        loadDriverHistory(id, token);
+    }
+
+    function renderDriver() {
+        const d = drvCur, c = d.career;
+        const tile = (value, label, cls = '') => `<div class="stat ${cls}"><b>${value}</b><span>${label}</span></div>`;
+        document.getElementById('driver-page').innerHTML = drvHeroHtml(d) + `
+            <div class="stat-grid">
+                <div class="stat gold"><b id="drv-titles">…</b><span>월드 챔피언</span></div>
+                ${tile(c.races, '그랑프리 출전')}${tile(c.wins, '우승')}${tile(c.podiums, '포디움')}${tile(c.poles, '폴 포지션')}
+            </div>
+            <div class="card" id="drv-season-card">
+                <h2 id="drv-season-title">시즌 기록</h2>
+                <div class="chip-scroll" id="drv-years"></div>
+                <div id="drv-season"></div>
+            </div>
+            <div class="card">
+                <h2>시즌별 기록</h2>
+                <div id="drv-history"><p class="muted">불러오는 중...</p></div>
+            </div>`;
+        renderDriverSeason();
+        renderDriverHistory();
+    }
+
+    // 리타이어 등 숫자가 아닌 결과 표기 (Jolpica positionText)
+    const POS_TEXT = { R: '리타이어', D: '실격', E: '제외', W: '기권', F: '예선 탈락', N: '미분류' };
+    function posBadge(pos) {
+        if (pos === undefined || pos === null || pos === '') return '<span class="pos-badge out">-</span>';
+        const n = Number(pos);
+        if (!Number.isInteger(n)) return `<span class="pos-badge out">${esc(POS_TEXT[pos] || String(pos))}</span>`;
+        return `<span class="pos-badge ${n <= 3 ? 'p' + n : ''}">${n}</span>`;
+    }
+
+    function renderDriverSeason() {
+        const d = drvCur;
+        if (!d) return;
+        const years = [...d.years].reverse();                 // 최신 시즌부터
+        document.getElementById('drv-years').innerHTML = years.map(y =>
+            `<button class="year-chip ${y === drvYear ? 'active' : ''}" onclick="pickDriverYear(${y})">${y}</button>`).join('');
+        document.getElementById('drv-season-title').textContent = drvYear ? `${drvYear} 시즌` : '시즌 기록';
+        const el = document.getElementById('drv-season');
+        const s = drvSeasons[d.id + '_' + drvYear];
+        if (!drvYear) { el.innerHTML = '<p class="muted">레이스 출전 기록이 없습니다.</p>'; return; }
+        if (s === undefined) { el.innerHTML = '<p class="muted">불러오는 중...</p>'; return; }
+        if (s === null) { el.innerHTML = '<p class="muted">이 시즌 기록을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.</p>'; return; }
+
+        // 출전 시즌 목록에는 프랙티스만 뛴 해도 들어 있다 → 0 으로 가득한 표 대신 한 줄로 알린다
+        if (!s.rounds.length) { el.innerHTML = '<p class="muted">이 시즌에는 예선·레이스 출전 기록이 없습니다. (프랙티스만 참가한 시즌)</p>'; return; }
+
+        const st = s.stats;
+        const tile = (value, label) => `<div class="stat"><b>${value}</b><span>${label}</span></div>`;
+        const linkable = RES_YEARS.includes(s.year);          // 결과 탭이 다루는 시즌이면 줄을 눌러 그 그랑프리로
+        const rows = s.rounds.map(r => {
+            const sprint = r.sprint_pos !== undefined
+                ? `${posBadge(r.sprint_pos)}${r.sprint_points ? ` <span class="drv-num">+${fmtPts(r.sprint_points)}</span>` : ''}`
+                : '<span class="pos-badge out">-</span>';
+            return `<tr ${linkable ? `onclick="openGpFromHome(${s.year}, ${Number(r.round)})"` : 'class="no-link"'}>
+                <td class="drv-num">R${Number(r.round)}</td>
+                <td style="font-weight:600;">${esc(ko.gp(r.name))}</td>
+                <td>${r.quali_pos || '-'}</td>
+                <td>${r.grid ? r.grid : (r.pos !== undefined ? '피트' : '-')}</td>
+                <td>${posBadge(r.pos)}${r.fastest_lap ? '<span class="fl-tag" title="패스티스트 랩">FL</span>' : ''}</td>
+                <td>${sprint}</td>
+                <td class="points">${r.pos !== undefined ? fmtPts(r.points) : '-'}</td>
+            </tr>`;
+        }).join('');
+        el.innerHTML = `
+            <div class="stat-grid small">
+                ${tile(s.position ? s.position + '<small>위</small>' : '-', '챔피언십 순위')}
+                ${tile(fmtPts(s.points ?? (st.race_points + st.sprint_points)), '포인트')}
+                ${tile(st.wins, '우승')}${tile(st.podiums, '포디움')}${tile(st.poles, '폴 포지션')}
+                ${tile(st.fastest_laps, '패스티스트 랩')}${tile(st.top10, '톱10')}${tile(st.dnf, '미완주')}
+            </div>
+            <p class="muted" style="margin:0 0 var(--s3);">${s.teams.length ? esc(s.teams.map(ko.team).join(' → ')) + ' · ' : ''}${st.races}경기 출전${st.sprints ? ` · 스프린트 ${st.sprints}회(${fmtPts(st.sprint_points)}점)` : ''}</p>
+            <div class="table-scroll"><table class="res-table">
+                <thead><tr><th>R</th><th>그랑프리</th><th>퀄리파잉</th><th>그리드</th><th>결과</th><th>스프린트</th><th>포인트</th></tr></thead>
+                <tbody>${rows}</tbody></table></div>`;
+    }
+
+    async function pickDriverYear(year) {
+        const d = drvCur;
+        if (!d) return;
+        drvYear = year;
+        const key = d.id + '_' + year, token = drvToken;
+        renderDriverSeason();
+        renderDriverHistory();                                // 고른 시즌 줄 표시
+        if (drvSeasons[key]) return;
+        try {
+            const res = await fetch(`/api/drivers/${d.id}/seasons/${year}`);
+            drvSeasons[key] = res.ok ? await res.json() : null;
+        } catch (e) { drvSeasons[key] = null; }
+        if (token === drvToken && drvYear === year) renderDriverSeason();
+        if (drvSeasons[key] === null) delete drvSeasons[key];  // 실패는 기억하지 않는다 → 다시 누르면 재시도
+    }
+
+    async function loadDriverHistory(id, token) {
+        let h = 'fail';
+        try {
+            const res = await fetch(`/api/drivers/${id}/history`);
+            if (res.ok) h = await res.json();
+        } catch (e) { /* 아래에서 실패로 표시 */ }
+        if (token !== drvToken) return;
+        drvHistory = h;
+        renderDriverHistory();
+    }
+
+    function renderDriverHistory() {
+        const el = document.getElementById('drv-history'), titles = document.getElementById('drv-titles');
+        const h = drvHistory;
+        if (!el || h === null) return;
+        if (h === 'fail') {
+            titles.textContent = '-';
+            el.innerHTML = '<p class="muted">시즌별 기록을 불러오지 못했습니다. 잠시 후 다시 열어 주세요.</p>';
+            return;
+        }
+        // 일부 시즌을 못 받았으면 우승 횟수가 더 있을 수 있다 → '+' 를 붙인다
+        titles.textContent = h.complete ? h.titles : (h.titles ? h.titles + '+' : '-');
+        const note = h.complete ? '' : `<p class="muted" style="margin:var(--s3) 0 0;">${h.missing.length}개 시즌(${esc(h.missing.join(', '))})은 기록 제공처의 호출 제한으로 아직 받지 못했습니다. 잠시 후 다시 열면 채워집니다.</p>`;
+        if (!h.seasons.length) { el.innerHTML = '<p class="muted">챔피언십 순위 기록이 없습니다.</p>' + note; return; }
+        el.innerHTML = `<div class="table-scroll"><table class="res-table">
+            <thead><tr><th>시즌</th><th>팀</th><th>순위</th><th>우승</th><th>포인트</th></tr></thead>
+            <tbody>${h.seasons.map(s => `
+                <tr class="${s.year === drvYear ? 'picked' : ''}" onclick="pickDriverYear(${s.year}); document.getElementById('drv-season-card').scrollIntoView({ behavior: 'smooth', block: 'start' });">
+                    <td style="font-weight:700;">${s.year}${s.final ? '' : '<span class="mini-tag">진행 중</span>'}</td>
+                    <td>${esc(s.teams.map(ko.team).join(' · '))}</td>
+                    <td>${posBadge(s.position)}${s.final && s.position === 1 ? '<span class="mini-tag gold">챔피언</span>' : ''}</td>
+                    <td>${s.wins}</td>
+                    <td class="points">${fmtPts(s.points)}</td>
+                </tr>`).join('')}</tbody></table></div>` + note;
     }
 
     let allDrivers = [];
@@ -811,7 +1038,7 @@
         const rows = (isD ? allDrivers : allTeams).slice(0, HOME_STAND);
         if (!rows.length) { el.innerHTML = '<p class="muted">순위를 불러오지 못했습니다.</p>'; return; }
         el.innerHTML = rows.map(r => `
-            <div class="home-stand-row" style="--team:${teamColor(r.team)}">
+            <div class="home-stand-row ${isD && r.id ? 'clickable' : ''}" style="--team:${teamColor(r.team)}" ${isD ? drvClick(r.id) : ''}>
                 <span class="rank-badge">${r.rank}</span>
                 <div class="home-stand-name">${isD
                     ? `${esc(ko.driver(r.name))}<small>${esc(ko.team(r.team))}</small>`
@@ -851,13 +1078,13 @@
             drivers.forEach(d => {
                 const color = teamColor(d.team);          // 색은 영문 팀명으로 찾는다
                 const name = esc(ko.driver(d.name)), team = esc(ko.team(d.team));
-                // 예전엔 이름·소개글을 onclick 문자열에 그대로 끼워 넣어 작은따옴표 하나로 깨졌다.
-                // 번호만 넘기고 내용은 allDrivers 에서 찾는다.
-                const open = `openProfile(${Number(d.number)})`;
+                // 누르면 드라이버 상세 페이지로. (예전엔 이름·소개글을 onclick 문자열에 끼워 넣어
+                // 작은따옴표 하나로 깨졌다 — 지금은 형식을 확인한 id 만 넣는다)
+                const open = drvClick(d.id);
 
-                // 순위표 탭 테이블 행 (클릭 시 프로필 모달)
+                // 순위표 탭 테이블 행
                 tableBody.innerHTML += `
-                    <tr style="--team:${color}" onclick="${open}">
+                    <tr style="--team:${color}" ${open}>
                         <td><span class="rank-badge">${d.rank}</span></td>
                         <td class="drv-num">#${d.number}</td>
                         <td style="font-weight:700;">${name}</td>
@@ -867,7 +1094,7 @@
 
                 // 라인업 탭 카드 — 상단 팀 컬러 띠 + 이름/소속/포인트 위계
                 lineupGrid.innerHTML += `
-                    <div class="driver-card" style="--team:${color}" onclick="${open}">
+                    <div class="driver-card" style="--team:${color}" ${open}>
                         <img src="${esc(d.image_url)}" alt="${name}" loading="lazy"
                              onerror="this.onerror=null; this.src='/static/images/default.svg';">
                         <div class="dc-name">${name}</div>
@@ -1609,7 +1836,7 @@
                 more.style.display = '';
                 more.onclick = () => openGpFromHome(year, d.round);
                 el.innerHTML = `<p class="home-gp-sub">${esc(ko.circuit(d.circuit))} · ${SESS_LABEL[key]} 결과 상위 ${HOME_GP_ROWS}</p>
-                    ${sessionTable(key, d.sessions[key].slice(0, HOME_GP_ROWS))}`;
+                    ${sessionTable(key, d.sessions[key].slice(0, HOME_GP_ROWS), year)}`;
                 return;
             }
             el.innerHTML = '<p class="muted">아직 등록된 결과가 없습니다.</p>';
@@ -1694,12 +1921,16 @@
             <h3 class="gp-title">R${d.round} · ${esc(ko.gp(d.name))}<span>${esc(ko.circuit(d.circuit))}</span></h3>
             <div class="session-chips">${avail.map(k =>
                 `<button class="sess-chip ${k === curSess ? 'active' : ''}" onclick="pickSess('${k}')">${SESS_LABEL[k]}</button>`).join('')}</div>
-            ${sessionTable(curSess, d.sessions[curSess])}`;
+            ${sessionTable(curSess, d.sessions[curSess], resYear)}`;
     }
 
     function pickSess(k) { curSess = k; renderGp(); }
 
-    function sessionTable(key, rows) {
+    // year 가 순위 시즌과 같으면 줄을 눌러 드라이버 상세로 간다. 결과에는 드라이버 id 가 없어서
+    // 카 넘버로 순위표와 맞추는데, 번호는 시즌이 다르면 다른 사람일 수 있어 같은 시즌에만 건다.
+    function sessionTable(key, rows, year) {
+        const sameSeason = !!(SEASON && SEASON.year && year === SEASON.year);
+        const idOf = r => sameSeason ? (allDrivers.find(x => String(x.number) === String(r.num)) || {}).id : null;
         let head, cells;
         if (rows[0].q1 !== undefined) {                       // 퀄리파잉 · 스프린트 퀄리
             head = '<th>P</th><th>드라이버</th><th>팀</th><th>Q1</th><th>Q2</th><th>Q3</th>';
@@ -1712,7 +1943,7 @@
             cells = r => `<td>${r.time || r.status || '-'}</td><td>${r.gap || '-'}</td><td>${r.laps ?? '-'}</td>`;
         }
         return `<div class="table-scroll"><table class="res-table"><thead><tr>${head}</tr></thead><tbody>` + rows.map(r => `
-            <tr>
+            <tr ${drvClick(idOf(r)) || 'class="no-link"'}>
                 <td><span class="rank-badge">${r.pos}</span></td>
                 <td style="font-weight:bold;">${esc(ko.driver(r.driver))} <span style="color:#777; font-weight:normal;">#${r.num}</span></td>
                 <td>${esc(ko.team(r.team))}</td>${cells(r)}
@@ -1739,12 +1970,11 @@
         const word = s.final ? '최종 순위' : '순위';
         const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
         set('tagline', `실시간 데이터 스트리밍 파이프라인 & ${y}통합 대시보드`);
-        set('h-drivers', `${y}드라이버 챔피언십 ${word} (선수 클릭 시 상세 프로필 팝업)`);
+        set('h-drivers', `${y}드라이버 챔피언십 ${word}`);
         set('h-constructors', `${y}컨스트럭터 팀 ${word}`);
         set('h-lineup', `${y}그리드 드라이버 라인업`);
         const schedYear = s.offseason ? s.next_season : s.year;
         set('h-upcoming', schedYear ? `다가오는 세션 (${schedYear} 시즌)` : '다가오는 세션');
-        set('modal-points-label', s.final ? '최종 챔피언십 포인트:' : '현재 챔피언십 포인트:');
 
         // 결과 탭 연도 — 사용자가 아직 탭을 열지 않았을 때만 기본 선택을 바꾼다
         if (s.result_years && s.result_years.length) {
@@ -1770,7 +2000,7 @@
         if (s.final && s.champion) {
             const c = s.champion, t = s.constructor_champion;
             body = `<div class="champ-wrap">
-                <div class="champ" style="--team:${teamColor(c.team)}">
+                <div class="champ ${c.id ? 'clickable' : ''}" style="--team:${teamColor(c.team)}" ${drvClick(c.id)}>
                     <img src="${esc(c.image_url)}" alt="${esc(ko.driver(c.name))}"
                          onerror="this.onerror=null; this.src='/static/images/default.svg';">
                     <div class="champ-text">
@@ -1803,7 +2033,9 @@
         if (!s || !s.offseason) { el.style.display = 'none'; return; }
         const parts = [`<b>${s.year} 시즌 종료</b>`];
         if (s.final && s.champion) {
-            parts.push(`<span><i>드라이버 챔피언</i> ${esc(ko.driver(s.champion.name))}</span>`);
+            const champ = esc(ko.driver(s.champion.name));
+            parts.push(`<span><i>드라이버 챔피언</i> ${s.champion.id
+                ? `<button class="link-btn" ${drvClick(s.champion.id)}>${champ}</button>` : champ}</span>`);
             if (s.constructor_champion) {
                 parts.push(`<span><i>컨스트럭터 챔피언</i> ${esc(ko.team(s.constructor_champion.team))}</span>`);
             }
@@ -2182,6 +2414,7 @@
         loadRecordings();                       // 녹화 목록 로드 → 드롭다운 채우고 최신 경기 재생
         connectWS();                            // 라이브 웹소켓 접속 (세션 중이면 라이브 자동 진입)
         newsLoaded = true; loadNews(); loadVideos();   // 첫 화면(홈)이 뉴스·영상 앞부분을 보여주므로 바로 로드
+        route();                                // 주소가 #driver/<id> 면 그 드라이버 페이지로
 
         // 로그인 리다이렉트(?tab=community) / 에러(?login_error=) 처리
         const params = new URLSearchParams(location.search);

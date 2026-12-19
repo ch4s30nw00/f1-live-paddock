@@ -98,4 +98,5 @@ def seed_drivers(*names):
     with db.get_conn() as conn:
         conn.execute("INSERT OR IGNORE INTO constructors (team_id, team_name, points) VALUES ('T','팀',0)")
         for i, name in enumerate(names, start=1):
-            conn.execute("INSERT OR REPLACE INTO drivers VALUES (?, ?, 'T', 0)", (i, name))
+            conn.execute("INSERT OR REPLACE INTO drivers (driver_number, driver_name, team_id, points) "
+                         "VALUES (?, ?, 'T', 0)", (i, name))

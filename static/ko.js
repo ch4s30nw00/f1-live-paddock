@@ -173,8 +173,24 @@
         'Day 3': '테스트 3일차', 'Day 4': '테스트 4일차',
     });
 
+    // 드라이버 국적 — Jolpica 는 나라 이름이 아니라 형용사("Italian")로 준다
+    const NATIONALITIES = table({
+        'American': '미국', 'Argentine': '아르헨티나', 'Argentinian': '아르헨티나',
+        'Australian': '호주', 'Austrian': '오스트리아', 'Belgian': '벨기에',
+        'Brazilian': '브라질', 'British': '영국', 'Canadian': '캐나다', 'Chinese': '중국',
+        'Colombian': '콜롬비아', 'Czech': '체코', 'Danish': '덴마크', 'Dutch': '네덜란드',
+        'Estonian': '에스토니아', 'Finnish': '핀란드', 'French': '프랑스', 'German': '독일',
+        'Hungarian': '헝가리', 'Indian': '인도', 'Indonesian': '인도네시아', 'Irish': '아일랜드',
+        'Italian': '이탈리아', 'Japanese': '일본', 'Malaysian': '말레이시아', 'Mexican': '멕시코',
+        'Monegasque': '모나코', 'New Zealander': '뉴질랜드', 'Polish': '폴란드',
+        'Portuguese': '포르투갈', 'Russian': '러시아', 'South African': '남아프리카공화국',
+        'Spanish': '스페인', 'Swedish': '스웨덴', 'Swiss': '스위스', 'Thai': '태국',
+        'Venezuelan': '베네수엘라',
+    });
+
     const gp = lookup(GPS), circuit = lookup(CIRCUITS);
     const country = lookup(COUNTRIES), session = lookup(SESSIONS);
+    const nationality = lookup(NATIONALITIES);
 
     // "United Kingdom · Race", "British Grand Prix · Race (다시보기)" 같은 묶음 제목.
     // ' · ' 로 나눠 조각마다 국가 → 그랑프리 → 세션 순으로 찾고, 괄호 꼬리는 그대로 둔다.
@@ -187,5 +203,5 @@
         }).join(' · ') + tail;
     }
 
-    window.ko = { driver, team, gp, circuit, country, session, label };
+    window.ko = { driver, team, gp, circuit, country, session, label, nationality };
 })();

@@ -136,11 +136,24 @@ def _v3_app_meta(cur):
     )""")
 
 
+def _v4_driver_id(cur):
+    """drivers 에 Jolpica driverId 컬럼.
+
+    드라이버 상세 페이지는 외부 API를 driverId("antonelli", "max_verstappen")로 조회한다.
+    카 넘버는 시즌마다 바뀔 수 있고(챔피언의 1번) 이름은 표기가 출처마다 달라서 키로 못 쓴다.
+    drivers 는 순위를 동기화할 때마다 다시 채워지는 캐시라, 기존 행은 NULL 로 두면
+    다음 동기화에서 채워진다.
+    """
+    if "driver_id" not in _columns(cur, "drivers"):
+        cur.execute("ALTER TABLE drivers ADD COLUMN driver_id TEXT")
+
+
 # (버전, 설명, 실행함수) — 순서대로 적용된다. 기존 항목 수정 금지, 추가만.
 MIGRATIONS = [
     (1, "기준선: 순위·게시판·사용자·예측 표 + 세션 표 도입", _v1_baseline),
     (2, "predictions 레이스별 집계용 커버링 인덱스", _v2_predictions_race_index),
     (3, "app_meta: 순위가 어느 시즌·라운드 것인지 기록", _v3_app_meta),
+    (4, "drivers.driver_id: 드라이버 상세 조회용 Jolpica ID", _v4_driver_id),
 ]
 
 def latest_version():
