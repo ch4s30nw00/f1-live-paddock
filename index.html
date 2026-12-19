@@ -799,26 +799,72 @@
     }
 
     let newsLoaded = false;
-    // 버튼이 아닌 곳(홈의 '더 보기' 등)에서 탭을 여는 용도 — 해당 탭 버튼을 대신 눌러 준다
-    function goTab(tabId) {
-        const btn = [...document.querySelectorAll('.tab-btn')]
-            .find(b => (b.getAttribute('onclick') || '').includes(`'${tabId}'`));
-        if (btn) { btn.click(); window.scrollTo(0, 0); }
+    // ===== 주소(해시) 라우팅 =====
+    // 화면마다 주소가 있다 — 새로고침·뒤로 가기·링크 공유가 되게. 서버 설정 없이 되도록 해시를 쓴다.
+    //   (없음)=홈  #news  #results[/연도[/라운드[/세션]]]  #drivers  #constructors  #lineup
+    //   #schedule[/연도]  #live  #community  #driver/<id>
+    // 화면을 바꾸는 코드는 DOM을 직접 건드리지 않고 navigate() 로 주소만 바꾼다. 실제로 그리는 것은 route() 하나다.
+    const TAB_PATH = { 'tab-home': '', 'tab-news': 'news', 'tab-results': 'results', 'tab-drivers': 'drivers',
+                       'tab-constructors': 'constructors', 'tab-lineup': 'lineup', 'tab-schedule': 'schedule',
+                       'tab-live': 'live', 'tab-community': 'community' };
+    const PATH_TAB = Object.fromEntries(Object.entries(TAB_PATH).map(([tab, path]) => [path || 'home', tab]));
+    const SITE_TITLE = document.title;
+    const tabLast = {};        // 탭별로 마지막에 보던 주소 (다른 탭에 갔다 돌아오면 보던 화면 그대로)
+
+    function curPath() { return location.hash.replace(/^#\/?/, ''); }
+
+    // path 로 이동한다. replace: 뒤로 가기에 남기지 않는다(세션·연도 칩처럼 같은 화면 안의 전환)
+    function navigate(path, opts = {}) {
+        if (path !== curPath()) {
+            const url = location.pathname + location.search + (path ? '#' + path : '');
+            history[opts.replace ? 'replaceState' : 'pushState'](null, '', url);
+        }
+        route();
+        if (opts.top) window.scrollTo(0, 0);
     }
 
+    // 버튼이 아닌 곳(홈의 '더 보기' 등)에서 탭을 여는 용도 — 그 탭의 첫 화면으로 간다
+    function goTab(tabId) { navigate(TAB_PATH[tabId] || '', { top: true }); }
+
+    // 메뉴 버튼: 다른 탭에서 오면 그 탭에서 마지막에 보던 화면으로, 이미 그 탭이면 첫 화면으로
     function switchTab(tabId) {
-        // 드라이버 페이지를 보다가 다른 탭으로 가면 주소의 #driver/… 를 지운다
-        // (남겨 두면 같은 드라이버를 다시 눌러도 주소가 그대로라 아무 일도 안 일어난다)
-        if (location.hash.startsWith('#driver/')) history.replaceState(null, '', location.pathname + location.search);
-        document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
-        document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-        document.getElementById(tabId).classList.add('active');
-        event.currentTarget.classList.add('active');
+        const active = document.querySelector('.tab-content.active');
+        const here = active && active.id === tabId;
+        navigate(here ? TAB_PATH[tabId] : (tabLast[tabId] ?? TAB_PATH[tabId]));
+    }
+
+    // 탭 본문과 메뉴 버튼의 활성 표시만 바꾼다(주소는 건드리지 않는다)
+    function showTab(tabId) {
+        document.querySelectorAll('.tab-content').forEach(el => el.classList.toggle('active', el.id === tabId));
+        let label = '';
+        document.querySelectorAll('.tab-btn').forEach(b => {
+            const on = (b.getAttribute('onclick') || '').includes(`'${tabId}'`);
+            b.classList.toggle('active', on);
+            if (on) label = b.textContent.trim();
+        });
+        document.title = label && tabId !== 'tab-home' ? `${label} · ${SITE_TITLE}` : SITE_TITLE;
         // 뉴스 탭은 처음 열 때만 로드(유튜브 iframe을 미리 안 불러오도록)
         if (tabId === 'tab-news' && !newsLoaded) { newsLoaded = true; loadNews(); loadVideos(); }
         if (tabId === 'tab-community' && !communityLoaded) { communityLoaded = true; loadCommunity(); }
-        if (tabId === 'tab-results' && !resultsLoaded) { resultsLoaded = true; initResults(); }
     }
+
+    function route() {
+        const path = curPath();
+        const parts = path.split('/').filter(Boolean);
+        const head = parts[0] || 'home';
+        if (head === 'driver' && DRV_ID.test(parts[1] || '')) return showDriver(parts[1]);
+        const tabId = PATH_TAB[head];
+        if (!tabId || head === 'driver') {
+            // 모르는 주소 → 홈으로 고쳐 놓는다
+            history.replaceState(null, '', location.pathname + location.search);
+            return showTab('tab-home');
+        }
+        tabLast[tabId] = path;
+        showTab(tabId);
+        if (tabId === 'tab-results') routeResults(parts[1], parts[2], parts[3]);
+        if (tabId === 'tab-schedule') routeSchedule(parts[1]);
+    }
+    window.addEventListener('hashchange', route);   // 뒤로/앞으로 가기, 주소창에서 직접 고친 경우
 
     // 재생 컨트롤 아이콘 — 이모지는 OS마다 크기·정렬이 달라 SVG로 고정한다
     const ICON_PAUSE = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>';
@@ -892,18 +938,9 @@
     const drvSeasons = {};          // "id_year" -> 시즌 성적
 
     function drvClick(id) { return DRV_ID.test(id || '') ? `onclick="openDriver('${id}')"` : ''; }
-    function openDriver(id) { if (DRV_ID.test(id || '')) location.hash = 'driver/' + id; }
-    function closeDriver() {
-        history.replaceState(null, '', location.pathname + location.search);
-        goTab(drvReturnTab);
-    }
-
-    function route() {
-        const m = location.hash.match(/^#driver\/([a-z0-9_]{1,40})$/);
-        if (m) showDriver(m[1]);
-        else if (document.getElementById('tab-driver').classList.contains('active')) goTab(drvReturnTab);
-    }
-    window.addEventListener('hashchange', route);
+    function openDriver(id) { if (DRV_ID.test(id || '')) navigate('driver/' + id); }
+    // '돌아가기' — 들어오기 전에 보던 탭의 화면으로
+    function closeDriver() { navigate(tabLast[drvReturnTab] ?? TAB_PATH[drvReturnTab] ?? '', { top: true }); }
 
     const fmtPts = v => (v === null || v === undefined) ? '-' : String(v);
     const drvMsg = text => `<div class="card"><p class="muted">${text}</p></div>`;
@@ -944,9 +981,7 @@
     async function showDriver(id) {
         const active = document.querySelector('.tab-content.active');
         if (active && active.id !== 'tab-driver') drvReturnTab = active.id;
-        document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
-        document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-        document.getElementById('tab-driver').classList.add('active');
+        showTab('tab-driver');
         window.scrollTo(0, 0);
 
         const el = document.getElementById('driver-page');
@@ -954,6 +989,7 @@
         drvCur = null; drvHistory = null;
         // 통산 기록은 처음 열 때 몇 초 걸린다 → 순위표에서 이미 아는 정보로 머리 부분부터 그린다
         const known = allDrivers.find(x => x.id === id);
+        if (known) document.title = `${ko.driver(known.name)} · ${SITE_TITLE}`;
         el.innerHTML = (known ? drvHeroHtml(known) : '') + drvMsg('기록을 불러오는 중...');
 
         let d;
@@ -974,6 +1010,7 @@
         }
         if (token !== drvToken) return;
         drvCur = d;
+        if (d.name) document.title = `${ko.driver(d.name)} · ${SITE_TITLE}`;
         drvYear = d.season ? d.season.year : (d.years[d.years.length - 1] || null);
         if (d.season) drvSeasons[id + '_' + d.season.year] = d.season;
         renderDriver();
@@ -1895,6 +1932,8 @@
     for (let y = new Date().getFullYear(); y >= 2022; y--) RES_YEARS.push(y);
     let resYear = RES_YEARS[0];
     let curGp = null, curSess = null;
+    let curGpKey = null;   // curGp 가 어느 그랑프리인지("연도_라운드") — 세션만 바꿀 때 다시 받지 않게
+    let resToken = 0;      // 늦게 온 응답이 그사이 바뀐 화면을 덮어쓰지 않게
     const resCache = {};   // year -> GP 목록
     const gpCache = {};    // "year_round" -> 상세(완료된 주말만)
     const SESS_ORDER = ['fp1', 'fp2', 'fp3', 'sprint_quali', 'sprint', 'qualifying', 'race'];
@@ -1906,9 +1945,15 @@
             `<button class="year-chip ${y === resYear ? 'active' : ''}" onclick="pickYear(${y})">${y}</button>`).join('');
     }
 
-    function initResults() {
+    // 주소 #results[/연도[/라운드[/세션]]] 대로 결과 탭을 그린다
+    function routeResults(year, round, sess) {
+        resultsLoaded = true;
+        const y = Number(year), r = Number(round);
+        const yearOk = Number.isInteger(y) && y >= 2022 && y <= new Date().getFullYear() + 1;
+        resYear = yearOk ? y : RES_YEARS[0];          // 연도가 없는 주소(#results)는 최신 시즌
         renderYearChips();
-        loadYearRaces();
+        if (yearOk && Number.isInteger(r) && r > 0) showGp(r, SESS_ORDER.includes(sess) ? sess : null);
+        else loadYearRaces();
     }
 
     // 홈: 가장 최근에 끝난 그랑프리의 결과 상위 10
@@ -1946,30 +1991,28 @@
         }
     }
 
-    // 홈에서 '전체 결과' → 결과 탭으로 가서 그 그랑프리를 바로 연다.
-    // initResults() 를 거치지 않는 이유: 그쪽은 시즌 목록을 비동기로 그리는데, 그게
-    // 뒤늦게 끝나면 방금 연 그랑프리 화면을 목록으로 덮어쓴다.
-    async function openGpFromHome(year, round) {
-        resYear = year;
-        resultsLoaded = true;
-        renderYearChips();
-        goTab('tab-results');
-        await openGp(round);
-    }
+    // 다른 화면(홈·일정·드라이버 페이지)에서 그 그랑프리의 결과로 바로 간다
+    function openGpFromHome(year, round) { navigate(`results/${Number(year)}/${Number(round)}`, { top: true }); }
 
-    function pickYear(y) {
-        resYear = y;
-        document.querySelectorAll('.year-chip').forEach(b => b.classList.toggle('active', b.innerText == y));
-        loadYearRaces();
-    }
+    // 아래 셋은 주소만 바꾼다 — 그리는 것은 routeResults() 가 한다
+    function pickYear(y) { navigate('results/' + Number(y)); }
+    function openGp(rnd) { navigate(`results/${resYear}/${Number(rnd)}`); }
+    function pickSess(k) { if (curGp) navigate(`results/${resYear}/${Number(curGp.round)}/${k}`, { replace: true }); }
 
     async function loadYearRaces() {
         const body = document.getElementById('results-body');
-        if (!resCache[resYear]) {
+        const token = ++resToken, year = resYear;
+        if (!resCache[year]) {
             body.innerHTML = '<p style="color:#666;">시즌 목록 불러오는 중...</p>';
+            let list;
             try {
-                resCache[resYear] = await (await fetch('/api/results/' + resYear)).json();
-            } catch (e) { body.innerHTML = '<p style="color:#888;">시즌 목록 로드 실패</p>'; return; }
+                list = await (await fetch('/api/results/' + year)).json();
+            } catch (e) {
+                if (token === resToken) body.innerHTML = '<p style="color:#888;">시즌 목록 로드 실패</p>';
+                return;
+            }
+            resCache[year] = list;
+            if (token !== resToken) return;        // 그사이 다른 화면으로 넘어갔다
         }
         renderRaces();
     }
@@ -1991,25 +2034,31 @@
         }).join('');
     }
 
-    async function openGp(rnd) {
+    async function showGp(rnd, sess) {
         const body = document.getElementById('results-body');
-        const ck = resYear + '_' + rnd;
-        let d = gpCache[ck];
+        const token = ++resToken, year = resYear, ck = year + '_' + rnd;
+        let d = gpCache[ck] || (curGpKey === ck ? curGp : null);
         if (!d) {
             body.innerHTML = '<p style="color:#666;">결과 불러오는 중... (첫 로드는 몇 초 걸릴 수 있어요)</p>';
             try {
-                d = await (await fetch(`/api/results/${resYear}/${rnd}`)).json();
-            } catch (e) { body.innerHTML = '<p style="color:#888;">결과 로드 실패</p>'; return; }
+                d = await (await fetch(`/api/results/${year}/${rnd}`)).json();
+            } catch (e) {
+                if (token === resToken) body.innerHTML = '<p style="color:#888;">결과 로드 실패</p>';
+                return;
+            }
             if (d.sessions && d.sessions.race) gpCache[ck] = d;   // 완료된 주말만 프런트에도 캐시
+            if (token !== resToken) return;        // 그사이 다른 화면으로 넘어갔다
         }
-        curGp = d;
-        const avail = SESS_ORDER.filter(k => (d.sessions[k] || []).length);
+        const avail = SESS_ORDER.filter(k => ((d.sessions || {})[k] || []).length);
         if (!avail.length) {
-            body.innerHTML = `<button class="back-btn" onclick="renderRaces()">← ${resYear} 시즌 목록</button>
+            curGp = null; curGpKey = null;
+            body.innerHTML = `<button class="back-btn" onclick="pickYear(${year})">← ${year} 시즌 목록</button>
                 <p style="color:#888;">아직 등록된 결과가 없습니다. 세션 종료 후 다시 확인해주세요.</p>`;
             return;
         }
-        curSess = avail.includes('race') ? 'race' : avail[avail.length - 1];
+        curGp = d; curGpKey = ck;
+        // 주소에 세션이 있으면 그 세션, 없으면 레이스(아직이면 가장 최근에 끝난 세션)
+        curSess = avail.includes(sess) ? sess : (avail.includes('race') ? 'race' : avail[avail.length - 1]);
         renderGp();
     }
 
@@ -2017,7 +2066,7 @@
         const d = curGp;
         const avail = SESS_ORDER.filter(k => (d.sessions[k] || []).length);
         document.getElementById('results-body').innerHTML = `
-            <button class="back-btn" onclick="renderRaces()">← ${resYear} 시즌 목록</button>
+            <button class="back-btn" onclick="pickYear(${resYear})">← ${resYear} 시즌 목록</button>
             <h3 class="gp-title">R${d.round} · ${esc(ko.gp(d.name))}<span>${esc(ko.circuit(d.circuit))}${gpDate(d.date)}</span></h3>
             <div class="session-chips">${avail.map(k =>
                 `<button class="sess-chip ${k === curSess ? 'active' : ''}" onclick="pickSess('${k}')">${SESS_LABEL[k]}</button>`).join('')}</div>
@@ -2200,7 +2249,6 @@
         tip.style.top = Math.min(y, box.height - tip.offsetHeight) + 'px';
     }
 
-    function pickSess(k) { curSess = k; renderGp(); }
 
     // 세션 결과표. opts.compact = 홈용(열을 줄인다), opts.extra = 레이스 부가 정보(피트스톱 등)
     function sessionTable(key, rows, year, opts = {}) {
@@ -2278,7 +2326,8 @@
         if (s.result_years && s.result_years.length) {
             RES_YEARS = s.result_years;
             if (!resultsLoaded) resYear = RES_YEARS[0];
-            else initResults();
+            else if (curPath() === 'results') route();    // 연도 없는 주소 = 최신 시즌 → 그 시즌이 바뀌었을 수 있다
+            else renderYearChips();
         }
 
         set('home-stand-title', `${y}챔피언십 ${word}`);
@@ -2379,7 +2428,13 @@
         } catch (e) { console.error("시즌 일정 로드 실패", e); }
     }
 
-    function pickCalYear(y) { calYear = y; loadCalendar(); }
+    function pickCalYear(y) { navigate('schedule/' + Number(y), { replace: true }); }
+
+    // 주소 #schedule[/연도] — 연도가 없으면 서버가 정한 기본 시즌
+    function routeSchedule(year) {
+        const y = Number(year), next = Number.isInteger(y) && y > 2000 ? y : null;
+        if (next !== calYear || !calData) { calYear = next; loadCalendar(); }
+    }
 
     // "3월 12일 – 14일", 달이 바뀌면 "3월 31일 – 4월 2일". 끝은 마지막 세션의 '시작' 날짜로 잡는다
     // (종료 시각으로 잡으면 현지 자정을 넘겨 끝나는 레이스가 하루 더 긴 것처럼 보인다)
@@ -2815,19 +2870,16 @@
         loadRecordings();                       // 녹화 목록 로드 → 드롭다운 채우고 최신 경기 재생
         connectWS();                            // 라이브 웹소켓 접속 (세션 중이면 라이브 자동 진입)
         newsLoaded = true; loadNews(); loadVideos();   // 첫 화면(홈)이 뉴스·영상 앞부분을 보여주므로 바로 로드
-        route();                                // 주소가 #driver/<id> 면 그 드라이버 페이지로
 
-        // 로그인 리다이렉트(?tab=community) / 에러(?login_error=) 처리
+        // 로그인 리다이렉트(?tab=community) / 에러(?login_error=) → 커뮤니티 탭 주소로 바꿔 놓는다
+        // (에러 안내가 커뮤니티 탭 안에 있어서, 에러일 때도 그 탭으로 간다)
         const params = new URLSearchParams(location.search);
-        if (params.get('tab') === 'community') {
-            document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
-            document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
-            document.getElementById('tab-community').classList.add('active');
-            document.querySelectorAll('.tab-btn').forEach(b => {
-                if ((b.getAttribute('onclick') || '').includes('tab-community')) b.classList.add('active');
-            });
-            communityLoaded = true; loadCommunity();
+        if (params.get('tab') === 'community' || params.get('login_error')) {
+            history.replaceState(null, '', location.pathname + '#community');
+        } else if (params.get('tab')) {
+            history.replaceState(null, '', location.pathname + location.hash);
         }
+        route();                                // 주소대로 첫 화면을 연다
         const le = params.get('login_error');
         if (le) {
             const msgs = {
@@ -2836,7 +2888,6 @@
             const m = document.getElementById('login-msg');
             if (m) m.innerHTML = `<p style="color:#ff6b6b; font-size:13px; margin:6px 0;">${msgs[le] || '로그인에 실패했어요. 다시 시도해주세요.'}</p>`;
         }
-        if (params.get('tab') || params.get('login_error')) history.replaceState({}, '', '/');
     };
 </script>
 

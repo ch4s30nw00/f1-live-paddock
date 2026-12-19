@@ -26,3 +26,16 @@ def test_탭_버튼마다_대응하는_탭이_있다():
     assert buttons and buttons[0] == "tab-home"           # 첫 화면은 홈
     for tab in buttons:
         assert f'id="{tab}"' in html, f"{tab} 버튼은 있는데 탭 본문이 없음"
+
+
+def test_탭마다_주소가_있다():
+    """메뉴의 모든 탭이 라우팅 표(TAB_PATH)에 있어야 주소로 열 수 있다. 주소는 서로 달라야 한다."""
+    html = _index_html()
+    buttons = re.findall(r"""class="tab-btn[^"]*" onclick="switchTab\('([^']+)'\)""", html)
+    table = re.search(r"const TAB_PATH = \{(.*?)\};", html, re.S)
+    assert table, "TAB_PATH 를 찾지 못함"
+    paths = dict(re.findall(r"'(tab-[a-z]+)':\s*'([a-z]*)'", table.group(1)))
+    assert set(buttons) == set(paths), "메뉴 버튼과 TAB_PATH 가 어긋남"
+    assert paths["tab-home"] == ""                         # 홈은 해시 없는 주소
+    assert len(set(paths.values())) == len(paths)
+    assert "driver" not in paths.values()                  # #driver/<id> 는 드라이버 상세가 쓴다
