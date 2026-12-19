@@ -10,6 +10,10 @@ test_helpers.py 가 덮고 있으므로, 여기서는 그 위의 조립 로직�
 
 OpenF1 호출(_get)은 전부 가짜로 바꿔서 네트워크 없이 돈다.
 """
+import asyncio
+import json
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -129,6 +133,68 @@ def test_laps_조회가_터져도_보드는_나온다(monkeypatch):
     assert fresh is True
     assert cars[0]["speed"] == 250
     assert cars[0]["s1"] is None                          # 섹터색만 비어 있다
+
+
+# --- 엔진 루프 ---------------------------------------------------------------
+class _Stop(Exception):
+    """무한 루프인 엔진을 테스트에서 원하는 지점에 멈추기 위한 신호."""
+
+
+def test_유휴_엔진은_사이드카가_더_최신이어도_녹화를_재생한다(tmp_path, monkeypatch):
+    """회귀: 엔진이 녹화 대신 .meta.json 을 집어 KeyError('drivers') 로 죽던 문제.
+    엔진 루프를 실제로 돌려 첫 프레임 방송까지 가는지 본다."""
+    rec_dir = tmp_path / "recordings"
+    rec_dir.mkdir()
+    rec = rec_dir / "11326_United_Kingdom_Race.json"
+    cars = [{"num": 1, "pos": 1, "speed": 300}]
+    rec.write_text(json.dumps({
+        "session": "United Kingdom · Race", "session_key": 11326, "step": 0.01,
+        "drivers": {"1": {"acronym": "NOR"}},
+        "frames": [{"cars": cars}],
+    }, ensure_ascii=False), encoding="utf-8")
+    os.utime(rec, (1_700_000_000,) * 2)                   # 녹화는 옛날
+    monkeypatch.setattr(server, "REC_DIR", str(rec_dir))
+    server._build_meta(str(rec))                          # 사이드카는 방금(더 최신)
+
+    monkeypatch.setattr(server, "FEED", None)             # 공식 피드 없음
+    monkeypatch.setattr(server, "_fetch_latest_session", lambda: None)   # 라이브 세션 없음
+    monkeypatch.setattr(server, "FALLBACK", None)
+    server.STATE.update({"mode": "replay", "session": "", "drivers": {}, "cars": []})
+
+    sent = []
+
+    async def fake_broadcast(msg):
+        sent.append(msg)
+        if msg["type"] == "frame":
+            raise _Stop                                   # 첫 프레임까지 왔으면 충분
+
+    monkeypatch.setattr(server, "_broadcast", fake_broadcast)
+
+    with pytest.raises(_Stop):
+        asyncio.run(server.live_engine())
+
+    assert [m["type"] for m in sent] == ["meta", "frame"]
+    assert sent[0]["session"] == "United Kingdom · Race (다시보기)"
+    assert sent[0]["drivers"] == {"1": {"acronym": "NOR"}}
+    assert sent[1]["cars"] == cars and sent[1]["live"] is False
+
+
+def test_엔진이_예외로_죽으면_다시_띄운다(monkeypatch):
+    """백그라운드 태스크는 예외 하나로 조용히 끝난다 → 감독 루프가 재시작해야 한다."""
+    calls = []
+
+    async def flaky_engine():
+        calls.append(1)
+        if len(calls) == 1:
+            raise KeyError("drivers")                     # 첫 실행은 죽는다
+        raise asyncio.CancelledError                      # 두 번째에서 서버 종료 흉내
+
+    monkeypatch.setattr(server, "live_engine", flaky_engine)
+    monkeypatch.setattr(server, "ENGINE_RESTART_SEC", 0)
+
+    with pytest.raises(asyncio.CancelledError):           # 취소는 삼키지 않고 전파
+        asyncio.run(server._engine_supervisor())
+    assert len(calls) == 2                                # 죽은 뒤 한 번 더 띄웠다
 
 
 # --- 웹소켓 ------------------------------------------------------------------

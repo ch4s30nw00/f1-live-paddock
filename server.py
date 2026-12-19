@@ -206,6 +206,7 @@ def get_constructor_standings():
 import os
 import re
 import time as _time
+import traceback
 import xml.etree.ElementTree as ET
 import concurrent.futures
 from datetime import timedelta
@@ -427,15 +428,30 @@ def _prune_recordings():
             pass
 
 def _latest_recording():
-    files = [os.path.join(REC_DIR, f) for f in os.listdir(REC_DIR) if f.endswith(".json")]
-    if not files:
-        return None
-    files.sort(key=os.path.getmtime, reverse=True)
+    """재생할 수 있는 가장 최근 녹화(파싱된 dict). 없으면 None.
+
+    후보는 반드시 _recording_files() 로 고른다. 예전에는 여기서 '.json' 으로만 걸러서
+    요약 사이드카(.meta.json)까지 후보에 들어갔고, 사이드카는 녹화보다 나중에 만들어져
+    mtime 이 더 최신이라 항상 그쪽이 뽑혔다. 사이드카에는 drivers/frames 가 없어서
+    엔진이 KeyError 로 죽었다.
+
+    깨졌거나 프레임이 없는 파일은 건너뛰고 그다음으로 최근 것을 본다.
+    """
     try:
-        with open(files[0], "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
+        files = _recording_files()
+    except OSError:
         return None
+    for path in files:
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+        except Exception as e:
+            print(f"녹화 로드 실패, 다음 후보로 ({path}): {e}")
+            continue
+        if isinstance(data, dict) and isinstance(data.get("frames"), list) and data["frames"]:
+            return data
+        print(f"재생할 프레임이 없는 녹화, 다음 후보로 ({path})")
+    return None
 
 
 # --- 방송 & 엔진 루프 --------------------------------------------------------
@@ -463,7 +479,10 @@ async def live_engine():
     replay = None
     replay_i = 0
     last_check = 0.0     # 유휴 중 마지막으로 라이브를 확인한 시각
-    last_fresh = 0.0     # 마지막으로 신선한 데이터를 받은 시각
+    # 마지막으로 신선한 데이터를 받은 시각. 0 이 아니라 '지금'으로 시작하는 이유:
+    # 라이브 도중 엔진이 재시작되면 0 은 곧바로 "STALE_SEC 넘게 끊김"으로 읽혀서
+    # 진행 중인 세션을 끝난 것으로 처리해 버린다.
+    last_fresh = _time.time()
 
     while True:
         nowt = _time.time()
@@ -557,11 +576,12 @@ async def live_engine():
                 replay = None
 
             if replay is None:
-                replay = _latest_recording() or FALLBACK
+                # 20MB JSON 파싱은 수 초가 걸린다 → 스레드로 넘겨 이벤트 루프를 막지 않는다
+                replay = await asyncio.to_thread(_latest_recording) or FALLBACK
                 replay_i = 0
                 STATE["mode"] = "replay"
-                STATE["session"] = (replay["session"] + " (다시보기)") if replay else "리플레이 없음"
-                STATE["drivers"] = replay["drivers"] if replay else {}
+                STATE["session"] = (replay.get("session", "") + " (다시보기)") if replay else "리플레이 없음"
+                STATE["drivers"] = replay.get("drivers", {}) if replay else {}
                 await _send_meta()
                 print(f"REPLAY 모드: {STATE['session']}")
 
@@ -605,9 +625,30 @@ async def feed_status():
     return FEED.status()
 
 
+ENGINE_RESTART_SEC = 5.0        # 엔진이 예외로 죽었을 때 다시 띄우기까지 대기(초)
+
+async def _engine_supervisor():
+    """live_engine 이 예외로 끝나면 다시 띄운다.
+
+    엔진은 create_task 로 띄운 백그라운드 태스크라, 처리 안 된 예외가 하나만 나도
+    아무 흔적 없이 끝나고 그 뒤로는 방송도 라이브 감지도 영영 멈춘다(서버는 멀쩡해
+    보인다). 원인을 로그로 남기고 잠시 뒤 재시작한다.
+    """
+    while True:
+        try:
+            await live_engine()
+            print("라이브 엔진이 예기치 않게 종료됨 → 재시작")
+        except asyncio.CancelledError:
+            raise                           # 서버 종료 — 그대로 끝낸다
+        except Exception:
+            print("라이브 엔진 오류 → 재시작 예정:")
+            traceback.print_exc()
+        await asyncio.sleep(ENGINE_RESTART_SEC)
+
+
 @app.on_event("startup")
 async def _start_engine():
-    asyncio.create_task(live_engine())
+    asyncio.create_task(_engine_supervisor())
     asyncio.create_task(_feed_watcher())
 
 
