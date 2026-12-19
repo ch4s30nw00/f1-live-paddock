@@ -2,6 +2,8 @@
 
 외부 API(Jolpica)는 경로별 응답을 정해 주는 가짜로 바꾸고, 파일 캐시는 메모리로 바꾼다.
 """
+import os
+
 import pytest
 
 import db
@@ -387,3 +389,33 @@ def test_순위와_시즌_챔피언과_드라이버_상세에_팀_id가_실린�
     assert [(r["id"], r["team"]) for r in rows] == [("mercedes", "Mercedes"), ("ferrari", "Ferrari")]
     assert client.get("/api/season").json()["constructor_champion"]["id"] == "mercedes"
     assert drivers._grid_info("antonelli")["team_id"] == "mercedes"
+
+
+# --- 팀 로고 ------------------------------------------------------------------
+def test_로고_파일이_있으면_주소를_없으면_None을_준다(app_client, jolpi, monkeypatch, tmp_path):
+    client, _ = app_client
+    _seed()
+    monkeypatch.setattr(teams, "LOGO_DIR", str(tmp_path))
+    assert teams.team_logo("mercedes") is None
+    assert [r["logo"] for r in client.get("/api/standings/constructors").json()] == [None, None]
+
+    (tmp_path / "mercedes.svg").write_text("<svg/>")
+    (tmp_path / "ferrari.png").write_bytes(b"png")
+    rows = client.get("/api/standings/constructors").json()
+    assert [(r["id"], r["logo"]) for r in rows] == [("mercedes", "/static/images/teams/mercedes.svg"),
+                                                     ("ferrari", "/static/images/teams/ferrari.png")]
+    assert client.get("/api/teams/mercedes").json()["logo"] == "/static/images/teams/mercedes.svg"
+    assert teams.team_logo("../server") is None                      # 형식이 다른 id 는 파일을 찾지 않는다
+
+
+def test_저장소의_SVG_로고에는_스크립트가_없다():
+    """로고는 직접 구해 넣는 파일이다. SVG 는 주소로 바로 열면 안의 스크립트가 실행되므로 막아 둔다."""
+    if not os.path.isdir(teams.LOGO_DIR):
+        return
+    for name in sorted(os.listdir(teams.LOGO_DIR)):
+        if not name.endswith(".svg"):
+            continue
+        with open(os.path.join(teams.LOGO_DIR, name), encoding="utf-8", errors="replace") as f:
+            svg = f.read().lower()
+        for bad in ("<script", "onload=", "onerror=", "javascript:", "<foreignobject"):
+            assert bad not in svg, f"{name} 에 {bad} 가 있다"

@@ -410,7 +410,7 @@ def get_constructor_standings():
         ).fetchall()
     # team_id 는 Jolpica constructorId 의 대문자다 → 소문자가 팀 페이지 주소(#team/<id>)
     return [{"id": r["team_id"].lower(), "rank": idx + 1, "team": r["team_name"], "points": r["points"],
-             "wins": r["wins"], "podiums": r["podiums"]}
+             "wins": r["wins"], "podiums": r["podiums"], "logo": team_logo(r["team_id"].lower())}
             for idx, r in enumerate(rows)]
 
 
@@ -1041,7 +1041,8 @@ def _season_info(now=None):
                 "SELECT team_id, team_name, points FROM constructors ORDER BY points DESC, rowid LIMIT 1"
             ).fetchone()
             if c:
-                team = {"id": c["team_id"].lower(), "team": c["team_name"], "points": c["points"]}
+                team = {"id": c["team_id"].lower(), "team": c["team_name"], "points": c["points"],
+                        "logo": team_logo(c["team_id"].lower())}
 
     next_season = opener = None
     if offseason:
@@ -1253,7 +1254,7 @@ from news import router as news_router
 from community import router as community_router
 from results import router as results_router
 from drivers import router as drivers_router
-from teams import router as teams_router
+from teams import router as teams_router, team_logo
 
 app.include_router(news_router)
 app.include_router(community_router)

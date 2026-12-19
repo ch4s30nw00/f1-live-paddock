@@ -30,7 +30,7 @@
 
             --s1: 4px;  --s2: 8px;  --s3: 12px; --s4: 16px;
             --s5: 20px; --s6: 24px; --s7: 32px; --s8: 48px;
-            --r1: 6px;  --r2: 10px; --r3: 14px; --rf: 999px;
+            --r1: 4px;  --r2: 6px;  --r3: 8px;  --rf: 999px;
 
             --fs-2xs: 10px; --fs-xs: 11px; --fs-sm: 12px; --fs-md: 13px;
             --fs-base: 14px; --fs-lg: 16px; --fs-xl: 20px; --fs-2xl: 28px;
@@ -57,35 +57,24 @@
         :focus-visible { outline: 2px solid var(--f1-red); outline-offset: 2px; border-radius: var(--r1); }
 
         /* ---------- 헤더 & 내비게이션 ---------- */
-        header { margin-bottom: var(--s6); }
-        .brand { display: flex; align-items: center; gap: var(--s3); }
-        .brand-mark { width: 30px; height: 30px; flex: 0 0 auto; color: var(--f1-red); }
-        h1 {
-            margin: 0; color: var(--text); font-size: var(--fs-xl); font-weight: 800;
-            letter-spacing: -.4px; display: flex; align-items: baseline; gap: var(--s2);
+        /* 로고는 글자만 쓴다(아이콘 없음). 메뉴도 글자만 — 고른 탭은 밑줄로 표시한다. */
+        header { margin-bottom: var(--s6); border-bottom: 1px solid var(--border); }
+        h1 { margin: 0; line-height: 1; }
+        .brand {
+            display: inline-flex; align-items: baseline; gap: 7px; color: var(--text); text-decoration: none;
+            font-size: 26px; font-weight: 900; font-style: italic; letter-spacing: -1.2px;
         }
-        h1 .accent { color: var(--f1-red); }
-        .tagline { color: var(--text-3); font-size: var(--fs-sm); margin: var(--s1) 0 0 42px; }
-
-        /* 탭 — 낱개 버튼 8개가 흩어져 있던 걸 하나의 세그먼트 컨트롤로 묶었다 */
-        .nav-tabs {
-            display: flex; gap: var(--s1); margin-top: var(--s5); overflow-x: auto;
-            background: var(--surface); border: 1px solid var(--border);
-            border-radius: var(--r2); padding: var(--s1);
-            scrollbar-width: none;
-        }
+        .brand i { color: var(--f1-red); font-style: inherit; }
+        .nav-tabs { display: flex; gap: var(--s6); margin-top: var(--s4); overflow-x: auto; scrollbar-width: none; }
         .nav-tabs::-webkit-scrollbar { display: none; }
         .tab-btn {
-            display: inline-flex; align-items: center; gap: var(--s2);
-            background: transparent; color: var(--text-2); border: none;
-            padding: var(--s2) var(--s4); border-radius: var(--r1);
-            cursor: pointer; font-family: inherit; font-size: var(--fs-md); font-weight: 600;
-            white-space: nowrap; transition: background .15s var(--ease), color .15s var(--ease);
+            background: none; border: none; border-bottom: 2px solid transparent;
+            padding: var(--s3) 0; color: var(--text-2); cursor: pointer;
+            font-family: inherit; font-size: var(--fs-base); font-weight: 600; white-space: nowrap;
+            transition: color .15s var(--ease);
         }
-        .tab-btn svg { width: 15px; height: 15px; flex: 0 0 auto; opacity: .85; }
-        .tab-btn:hover { background: var(--surface-3); color: var(--text); }
-        .tab-btn.active { background: var(--f1-red); color: #fff; }
-        .tab-btn.active svg { opacity: 1; }
+        .tab-btn:hover { color: var(--text); }
+        .tab-btn.active { color: var(--text); border-bottom-color: var(--f1-red); }
 
         .tab-content { display: none; }
         .tab-content.active { display: block; }
@@ -99,10 +88,6 @@
             margin: 0 0 var(--s5); font-size: var(--fs-lg); font-weight: 700;
             letter-spacing: -.2px; color: var(--text);
             display: flex; align-items: center; gap: var(--s3);
-        }
-        h2::before {
-            content: ""; width: 3px; height: 15px; border-radius: 2px;
-            background: var(--f1-red); flex: 0 0 auto;
         }
         h2 svg { width: 17px; height: 17px; color: var(--text-2); flex: 0 0 auto; }
         .muted { color: var(--text-3); font-size: var(--fs-md); line-height: 1.6; }
@@ -150,35 +135,46 @@
             .stand-team-sub { display: block; }
             th.stat-col, td.stat-col { padding-left: var(--s2); }
         }
-        /* 팀 이름 앞의 팀 컬러 바 — 타이밍 보드와 같은 언어를 순위표에도 준다 */
+        /* 팀 표시 — 로고 파일(static/images/teams/<id>.svg 등)이 있으면 원래 색 그대로 보여 주고,
+           없으면 작은 팀 컬러 사각형을 둔다. 로고와 사각형이 한 표에 섞일 때는 사각형에 여백(slot)을 줘 이름 줄을 맞춘다. */
         .team-cell { display: flex; align-items: center; gap: var(--s2); }
-        .team-cell::before {
-            content: ""; width: 3px; height: 14px; border-radius: 2px;
-            background: var(--team); flex: 0 0 auto;
+        /* 사진용 규칙(.driver-card img, .champ img 등)은 로고에 닿지 않게 :not(.team-logo) 로 막아 둔다 —
+           닿으면 object-fit: cover 가 걸려 로고 위아래가 잘린다. */
+        .team-logo { flex: 0 0 auto; width: 32px; height: 24px; object-fit: contain; }
+        .team-logo.sm { width: 24px; height: 18px; }
+        .team-logo.lg { width: 96px; height: 64px; }
+        .team-mark { flex: 0 0 auto; width: 12px; height: 12px; border-radius: 3px; background: var(--team); }
+        .team-mark.slot { margin: 0 10px; }
+        .team-mark.sm { width: 10px; height: 10px; border-radius: 2px; }
+        .team-mark.sm.slot { margin: 0 7px; }
+        /* 큰 자리(팀 머리 부분·챔피언 카드)에 로고가 없을 때: 팀 컬러 바탕의 약자 */
+        .team-tile {
+            display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+            width: 92px; height: 52px; border-radius: 5px; background: var(--team); color: var(--badge-ink, #fff);
+            font-size: 22px; font-weight: 800; letter-spacing: .5px; line-height: 1;
         }
+        /* 드라이버 얼굴 — 순위표·홈에서 이름 앞에 */
+        .avatar { width: 32px; height: 32px; flex: 0 0 auto; border-radius: 50%; object-fit: cover; object-position: center top; background: var(--surface-3); }
+        .who { display: flex; align-items: center; gap: var(--s3); min-width: 0; }
 
         /* ---------- 선수 라인업 ---------- */
         .grid-layout { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: var(--s4); }
         .driver-card {
             position: relative; background: var(--surface-2); border-radius: var(--r2);
             overflow: hidden; border: 1px solid var(--border); text-align: left;
-            padding: var(--s4); padding-top: calc(var(--s4) + 3px);
+            padding: var(--s4);
             transition: transform .18s var(--ease), border-color .18s var(--ease);
-        }
-        /* 카드 상단 팀 컬러 띠 */
-        .driver-card::before {
-            content: ""; position: absolute; top: 0; left: 0; right: 0; height: 3px; background: var(--team);
         }
         .driver-card:hover { transform: translateY(-3px); border-color: var(--border-2); cursor: pointer; }
         /* 사진은 550x550 정사각형이다. 고정 height 를 주면 박스가 가로로 길어져
            object-fit:cover 가 위아래를 잘라냈다(머리 윗부분·상체 잘림).
            aspect-ratio 로 소스와 같은 1:1 을 유지해 잘림을 없앤다. */
-        .driver-card img {
+        .driver-card img:not(.team-logo) {
             width: 100%; aspect-ratio: 1 / 1; object-fit: cover; object-position: center top;
             border-radius: var(--r1); background-color: var(--bg); display: block;
         }
         .dc-name { font-size: var(--fs-base); font-weight: 700; color: var(--text); margin-top: var(--s3); line-height: 1.3; }
-        .dc-meta { font-size: var(--fs-sm); color: var(--text-3); margin-top: 2px; }
+        .dc-meta { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-3); margin-top: var(--s1); }
         .dc-foot {
             display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2);
             margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border);
@@ -354,12 +350,26 @@
         .sess-chip.active { background: var(--f1-red); color: #fff; border-color: var(--f1-red); }
 
         /* 결과 요약: 포디움 카드 + 한눈에 보는 항목 */
-        .podium { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s3); }
-        .podium-card { display: flex; align-items: center; gap: var(--s3); min-width: 0; padding: var(--s3) var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--team); border-radius: var(--r2); }
-        .podium-card.clickable:hover { border-color: var(--border-2); border-left-color: var(--team); }
+        /* 포디움은 세로로 쌓는다: 큰 순위 숫자 · 사진 · 이름. 1위가 가장 크다.
+           넓은 화면에서는 왼쪽에 포디움, 오른쪽에 요약 항목을 둔다. */
+        .result-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s3) var(--s6); margin-bottom: var(--s5); }
+        .result-top .fact-grid { margin-bottom: 0; align-content: start; }
+        @media (min-width: 900px) {
+            .result-top.has-podium { grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); align-items: start; }
+            .result-top.has-podium .fact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
+        .podium { display: flex; flex-direction: column; }
+        .podium-row { display: flex; align-items: center; gap: var(--s4); min-width: 0; padding: var(--s3) 0; border-bottom: 1px solid var(--border); }
+        .podium-row:last-child { border-bottom: none; }
+        .podium-row.clickable:hover .podium-text b { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; }
+        .podium-pos { flex: 0 0 auto; width: 40px; text-align: center; font-size: 44px; font-weight: 900; font-style: italic; line-height: 1; color: var(--text-3); font-variant-numeric: var(--num); }
+        .podium-row.p1 .podium-pos { font-size: 60px; color: var(--gold); }
+        .podium-photo { flex: 0 0 auto; width: 84px; height: 84px; border-radius: var(--r2); object-fit: cover; object-position: center top; background: var(--surface-2); }
+        .podium-row.p1 .podium-photo { width: 120px; height: 120px; }
         .podium-text { min-width: 0; flex: 1; }
-        .podium-text b { display: block; font-size: var(--fs-base); font-weight: 700; line-height: 1.3; word-break: keep-all; }
-        .podium-text small { color: var(--text-3); font-size: var(--fs-sm); }
+        .podium-text b { display: block; font-size: var(--fs-xl); font-weight: 800; letter-spacing: -.3px; line-height: 1.25; word-break: keep-all; }
+        .podium-row.p1 .podium-text b { font-size: var(--fs-2xl); letter-spacing: -.6px; }
+        .podium-text small { display: flex; align-items: center; gap: 6px; margin-top: var(--s1); color: var(--text-2); font-size: var(--fs-md); }
         .podium-time { color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); white-space: nowrap; }
         .fact-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s3); margin-bottom: var(--s5); }
         .fact { min-width: 0; padding: var(--s3) var(--s4); background: var(--surface-2); border-radius: var(--r2); }
@@ -392,7 +402,13 @@
         .ty-code { display: none; }                          /* 좁은 화면에서는 이름 대신 약자(VER) */
         .ty-tip { position: absolute; z-index: 5; display: none; max-width: 240px; padding: var(--s2) var(--s3); background: #0b0b0d; border: 1px solid var(--border-2); border-radius: var(--r1); color: var(--text); font-size: var(--fs-sm); line-height: 1.5; white-space: pre-line; pointer-events: none; }
         @media (max-width: 640px) {
-            .podium { grid-template-columns: 1fr; }
+            .podium-row { gap: var(--s3); }
+            .podium-pos { width: 28px; font-size: 32px; }
+            .podium-row.p1 .podium-pos { font-size: 42px; }
+            .podium-photo { width: 60px; height: 60px; }
+            .podium-row.p1 .podium-photo { width: 84px; height: 84px; }
+            .podium-text b { font-size: var(--fs-lg); }
+            .podium-row.p1 .podium-text b { font-size: var(--fs-xl); }
             .fact-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
             .ty-row { grid-template-columns: 58px minmax(0, 1fr); gap: var(--s2); }
             .ty-full { display: none; }
@@ -412,7 +428,7 @@
         .more-link { margin-left: auto; background: none; border: none; color: var(--text-2); font-family: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer; padding: var(--s1) var(--s2); border-radius: var(--r1); transition: .15s var(--ease); white-space: nowrap; }
         .more-link:hover { color: var(--text); background: var(--surface-3); }
         .more-link::after { content: " ›"; }
-        .season-strip { display: flex; align-items: center; gap: var(--s2) var(--s5); flex-wrap: wrap; padding: var(--s4) var(--s5); margin-bottom: var(--s5); background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: var(--r3); }
+        .season-strip { display: flex; align-items: center; gap: var(--s2) var(--s5); flex-wrap: wrap; padding: var(--s4) var(--s5); margin-bottom: var(--s5); background: var(--surface); border: 1px solid var(--border); border-radius: var(--r3); }
         .season-strip b { color: var(--text); font-size: var(--fs-lg); letter-spacing: -.2px; }
         .season-strip span { color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); }
         .season-strip span i { font-style: normal; color: var(--gold); font-weight: 600; }
@@ -427,18 +443,17 @@
         .home-stand-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
         .home-stand-row:last-child { border-bottom: none; }
         .home-stand-row:nth-child(1) .rank-badge { background: var(--f1-red); color: #fff; }
-        .home-stand-row::before { content: ""; order: 1; width: 3px; align-self: stretch; border-radius: 2px; background: var(--team); }
+        .home-stand-mark { order: 1; flex: 0 0 auto; display: inline-flex; }
         .home-stand-row .rank-badge { order: 0; }
         .home-stand-name { order: 2; flex: 1; min-width: 0; font-weight: 600; line-height: 1.3; }
         .home-stand-name small { display: block; color: var(--text-3); font-weight: 400; font-size: var(--fs-sm); }
         .home-stand-row .points { order: 3; }
         .home-gp-sub { color: var(--text-3); font-size: var(--fs-md); margin: -8px 0 var(--s3); }
         /* ---------- 드라이버 상세 ---------- */
-        .drv-hero { display: flex; gap: var(--s6); align-items: center; border-left: 3px solid var(--team); }
+        .drv-hero { display: flex; gap: var(--s6); align-items: center; }
         .drv-photo { width: 168px; height: 168px; flex: 0 0 auto; border-radius: var(--r3); object-fit: cover; object-position: center top; background: var(--surface-2); }
         .drv-id { min-width: 0; }
         .drv-team { display: flex; align-items: center; gap: var(--s2); color: var(--text-2); font-size: var(--fs-md); font-weight: 600; }
-        .drv-team::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--team); flex: 0 0 auto; }
         .drv-name { font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -.6px; line-height: 1.2; margin: var(--s1) 0; word-break: keep-all; }
         .drv-en { color: var(--text-3); font-size: var(--fs-md); }
         .drv-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin-top: var(--s3); color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); }
@@ -480,7 +495,7 @@
         .link-btn:hover { color: var(--text); border-bottom-color: var(--text); }
         .clickable { cursor: pointer; }
         .home-stand-row.clickable:hover { background: var(--surface-2); }
-        .champ.clickable:hover { border-color: var(--border-2); border-left-color: var(--team); }
+        .champ.clickable:hover { border-color: var(--border-2); }
         @media (max-width: 640px) {
             .drv-hero { flex-direction: column; align-items: flex-start; gap: var(--s4); }
             .drv-photo { width: 120px; height: 120px; }
@@ -500,8 +515,8 @@
 
         /* 오프시즌 카드 — 시즌이 끝나면 일정 탭 위에 챔피언과 다음 시즌 개막전을 보여준다 */
         .champ-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s4); }
-        .champ { display: flex; align-items: center; gap: var(--s4); padding: var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--team); border-radius: var(--r2); min-width: 0; }
-        .champ img { width: 72px; height: 72px; flex: 0 0 auto; border-radius: var(--r2); object-fit: cover; background: var(--surface-3); }
+        .champ { display: flex; align-items: center; gap: var(--s4); padding: var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); min-width: 0; }
+        .champ img:not(.team-logo) { width: 72px; height: 72px; flex: 0 0 auto; border-radius: var(--r2); object-fit: cover; background: var(--surface-3); }
         .champ-text { min-width: 0; }
         .champ-label { color: var(--gold); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .7px; text-transform: uppercase; }
         .champ-name { font-size: var(--fs-xl); font-weight: 800; letter-spacing: -.3px; line-height: 1.25; overflow-wrap: anywhere; }
@@ -542,9 +557,9 @@
         .btn-vote:hover { background: var(--border-2); color: var(--text); }
         .btn-vote.active { background: var(--f1-red); color: #fff; border-color: var(--f1-red); }
         /* 마감 안내 — 열려 있을 때는 남은 시간, 잠기면 빨간 띠 */
-        .pred-deadline { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); margin-bottom: var(--s4); padding: var(--s3) var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--border-2); border-radius: var(--r1); font-size: var(--fs-md); color: var(--text-2); }
+        .pred-deadline { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); margin-bottom: var(--s4); padding: var(--s3) var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r1); font-size: var(--fs-md); color: var(--text-2); }
         .pred-deadline b { color: var(--text); font-variant-numeric: var(--num); }
-        .pred-deadline.locked { border-left-color: var(--f1-red); }
+        .pred-deadline.locked { border-color: var(--f1-red-dim); }
         .pred-deadline.locked b { color: var(--f1-red); }
         /* 리더보드 */
         .lb-table td { font-variant-numeric: var(--num); }
@@ -561,7 +576,6 @@
         @media (max-width: 640px) {
             body { padding: var(--s4) var(--s3) var(--s7); }
             .card { padding: var(--s4); border-radius: var(--r2); }
-            .tagline { margin-left: 0; }
             .cd-timer { font-size: 34px; }
             .news-thumb { width: 92px; height: 54px; }
             .grid-layout { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--s3); }
@@ -573,27 +587,18 @@
 
 <div class="container">
     <header>
-        <div class="brand">
-            <!-- 이모지 🏎️ 대신 인라인 SVG — OS마다 다르게 렌더되지 않고 색을 물려받는다 -->
-            <svg class="brand-mark" viewBox="0 0 32 32" fill="none" aria-hidden="true">
-                <rect x="1.5" y="1.5" width="29" height="29" rx="7" stroke="currentColor" stroke-width="2"/>
-                <path d="M8 21.5 13.5 10h3.2l-5.5 11.5H8Z" fill="currentColor"/>
-                <path d="M15.5 21.5 21 10h3.2l-5.5 11.5h-3.2Z" fill="currentColor" opacity=".55"/>
-            </svg>
-            <h1>F1 <span class="accent">라이브 패독</span></h1>
-        </div>
-        <p class="tagline" id="tagline">실시간 데이터 스트리밍 파이프라인 &amp; 통합 대시보드</p>
+        <h1><a class="brand" href="#" onclick="goTab('tab-home'); return false;"><i>F1</i>라이브 패독</a></h1>
 
         <nav class="nav-tabs" aria-label="주요 메뉴">
-            <button class="tab-btn active" onclick="switchTab('tab-home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-6h4v6"/></svg>홈</button>
-            <button class="tab-btn" onclick="switchTab('tab-news')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h13v14H5a1 1 0 0 1-1-1V5Z"/><path d="M17 8h3v9a2 2 0 0 1-2 2"/><path d="M7 8h7M7 12h7M7 16h4"/></svg>뉴스 &amp; 영상</button>
-            <button class="tab-btn" onclick="switchTab('tab-results')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>경기 결과</button>
-            <button class="tab-btn" onclick="switchTab('tab-drivers')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/><path d="M12 14v3M9 20h6"/></svg>드라이버 순위</button>
-            <button class="tab-btn" onclick="switchTab('tab-constructors')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V7l7-4v18M10 21h11V11l-11-4"/><path d="M14 11v2M14 16v2M18 11v2M18 16v2M6 11v2M6 16v2"/></svg>컨스트럭터 순위</button>
-            <button class="tab-btn" onclick="switchTab('tab-lineup')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><path d="M16 5.5a3.2 3.2 0 0 1 0 5M18 20a6 6 0 0 0-3-5.2"/></svg>선수 라인업</button>
-            <button class="tab-btn" onclick="switchTab('tab-schedule')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>경기 일정</button>
-            <button class="tab-btn" onclick="switchTab('tab-live')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h14v10H5"/><path d="M5 9h4.7M9.7 4v10M14.3 4v10M19 9h-4.7"/></svg>타이밍 보드</button>
-            <button class="tab-btn" onclick="switchTab('tab-community')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10Z"/></svg>커뮤니티</button>
+            <button class="tab-btn active" onclick="switchTab('tab-home')">홈</button>
+            <button class="tab-btn" onclick="switchTab('tab-news')">뉴스 &amp; 영상</button>
+            <button class="tab-btn" onclick="switchTab('tab-results')">경기 결과</button>
+            <button class="tab-btn" onclick="switchTab('tab-drivers')">드라이버 순위</button>
+            <button class="tab-btn" onclick="switchTab('tab-constructors')">컨스트럭터 순위</button>
+            <button class="tab-btn" onclick="switchTab('tab-lineup')">선수 라인업</button>
+            <button class="tab-btn" onclick="switchTab('tab-schedule')">경기 일정</button>
+            <button class="tab-btn" onclick="switchTab('tab-live')">타이밍 보드</button>
+            <button class="tab-btn" onclick="switchTab('tab-community')">커뮤니티</button>
         </nav>
     </header>
 
@@ -1020,7 +1025,7 @@
             <img class="drv-photo" src="${esc(d.image_url || '/static/images/default.svg')}" alt=""
                  onerror="this.onerror=null; this.src='/static/images/default.svg';">
             <div class="drv-id">
-                ${team ? `<div class="drv-team">${team}</div>` : ''}
+                ${team ? `<div class="drv-team">${d.team ? teamBadge(d.team) : ''}<span>${team}</span></div>` : ''}
                 <div class="drv-name">${esc(name)}</div>
                 ${sub ? `<div class="drv-en">${esc(sub)}</div>` : ''}
                 ${facts.length ? `<div class="drv-facts">${facts.join('')}</div>` : ''}
@@ -1239,7 +1244,8 @@
                      onerror="this.onerror=null; this.src='/static/images/default.svg';">
                 <span><b>${esc(ko.driver(d.name))}</b><small>#${Number(d.number)} · ${Number(d.points)} pts</small></span>
             </button>`).join('');
-        return `<div class="card drv-hero" style="--team:${teamColor(en)}">
+        return `<div class="card drv-hero">
+            ${teamBadge(en, 'lg', t.logo)}
             <div class="drv-id">
                 ${line ? `<div class="drv-team">${line}</div>` : ''}
                 <div class="drv-name">${esc(name)}</div>
@@ -1448,6 +1454,7 @@
         el.innerHTML = rows.map(r => `
             <div class="home-stand-row ${r.id ? 'clickable' : ''}" style="--team:${teamColor(r.team)}" ${isD ? drvClick(r.id) : teamClick(r.id)}>
                 <span class="rank-badge">${r.rank}</span>
+                ${isD ? faceImg(r.image_url, 'avatar home-stand-mark') : `<span class="home-stand-mark">${teamBadge(r.team, '', r.logo)}</span>`}
                 <div class="home-stand-name">${isD
                     ? `${esc(ko.driver(r.name))}<small>${esc(ko.team(r.team))}</small>`
                     : esc(ko.team(r.team))}</div>
@@ -1471,6 +1478,39 @@
         return '#5a5a66';
     }
 
+    // 팀 표식: 로고 파일이 있으면 로고(순위 API 가 주소를 준다), 없으면 팀 컬러 사각형. 큰 자리만 약자 타일.
+    const TEAM_CODES = [
+        ['red bull', 'RBR'], ['racing bulls', 'RB'], ['alphatauri', 'AT'], ['toro rosso', 'STR'],
+        ['alfa romeo', 'ALF'], ['sauber', 'SAU'], ['mercedes', 'MER'], ['ferrari', 'FER'], ['mclaren', 'MCL'],
+        ['williams', 'WIL'], ['aston', 'AMR'], ['alpine', 'ALP'], ['haas', 'HAA'], ['audi', 'AUD'],
+        ['cadillac', 'CAD'], ['renault', 'REN'], ['racing point', 'RPM'], ['force india', 'SFI'],
+        ['lotus', 'LOT'], ['rb', 'RB'],
+    ];
+    function teamCode(name) {
+        const s = (name || '').toLowerCase();
+        for (const [key, code] of TEAM_CODES) if (s.includes(key)) return code;
+        return (name || '').replace(/[^A-Za-z]/g, '').slice(0, 3).toUpperCase() || '–';
+    }
+    // 바탕색이 밝으면 검은 글자, 어두우면 흰 글자
+    function inkOn(hex) {
+        const n = parseInt(hex.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255;
+        return (r * 299 + g * 587 + b * 114) / 1000 > 150 ? '#0b0b0d' : '#fff';
+    }
+    function teamBadge(name, size = '', logo = '') {
+        const src = logo || (allTeams.find(t => t.team === name) || {}).logo;
+        if (src) return `<img class="team-logo ${size}" src="${esc(src)}" alt="" loading="lazy">`;
+        const color = teamColor(name);
+        if (size === 'lg') return `<span class="team-tile" style="--team:${color}; --badge-ink:${inkOn(color)}" aria-hidden="true">${esc(teamCode(name))}</span>`;
+        const slot = allTeams.some(t => t.logo) ? 'slot' : '';
+        return `<span class="team-mark ${size} ${slot}" style="--team:${color}" aria-hidden="true"></span>`;
+    }
+    // 드라이버 얼굴 사진. 지금 그리드에 없는 드라이버(지난 시즌 결과 등)는 기본 그림.
+    const DEFAULT_FACE = '/static/images/default.svg';
+    function faceOf(id) { return (allDrivers.find(d => d.id === id) || {}).image_url || DEFAULT_FACE; }
+    function faceImg(src, cls = 'avatar') {
+        return `<img class="${cls}" src="${esc(src || DEFAULT_FACE)}" alt="" loading="lazy" onerror="this.onerror=null; this.src='${DEFAULT_FACE}';">`;
+    }
+
     // 순위표의 우승·포디움 칸. null 은 '0회'가 아니라 '아직 집계 못 함' → '–'
     function statCell(n) {
         if (n === null || n === undefined) return '<td class="stat-col zero" title="아직 집계되지 않았습니다">–</td>';
@@ -1480,16 +1520,20 @@
     async function loadDriverStandings() {
         try {
             const response = await fetch('/api/standings/drivers');
-            const drivers = await response.json();
-            allDrivers = drivers;
+            allDrivers = await response.json();
             renderHomeStandings();
+            renderDriverStandings();
+        } catch (e) { console.error("드라이버 순위 및 라인업 로드 실패", e); }
+    }
+
+    function renderDriverStandings() {
             const tableBody = document.getElementById('driver-table');
             const lineupGrid = document.getElementById('lineup-grid');
 
             tableBody.innerHTML = '';
             lineupGrid.innerHTML = '';
 
-            drivers.forEach(d => {
+            allDrivers.forEach(d => {
                 const color = teamColor(d.team);          // 색은 영문 팀명으로 찾는다
                 const name = esc(ko.driver(d.name)), team = esc(ko.team(d.team));
                 // 누르면 드라이버 상세 페이지로. (예전엔 이름·소개글을 onclick 문자열에 끼워 넣어
@@ -1501,8 +1545,8 @@
                     <tr style="--team:${color}" ${open}>
                         <td><span class="rank-badge">${d.rank}</span></td>
                         <td class="drv-num stand-num">#${d.number}</td>
-                        <td style="font-weight:700;">${name}<span class="stand-team-sub">${team}</span></td>
-                        <td class="stand-team"><span class="team-cell">${team}</span></td>
+                        <td style="font-weight:700;"><div class="who">${faceImg(d.image_url)}<div>${name}<span class="stand-team-sub">${team}</span></div></div></td>
+                        <td class="stand-team"><span class="team-cell">${teamBadge(d.team)}${team}</span></td>
                         ${statCell(d.wins)}${statCell(d.podiums)}
                         <td class="points">${d.points}<small>pts</small></td>
                     </tr>`;
@@ -1513,14 +1557,13 @@
                         <img src="${esc(d.image_url)}" alt="${name}" loading="lazy"
                              onerror="this.onerror=null; this.src='/static/images/default.svg';">
                         <div class="dc-name">${name}</div>
-                        <div class="dc-meta">${team} · #${d.number}</div>
+                        <div class="dc-meta">${teamBadge(d.team, 'sm')}<span>${team} · #${d.number}</span></div>
                         <div class="dc-foot">
                             <div class="dc-pts">${d.points}<span>pts</span></div>
                             <div class="dc-car">${esc(d.car_model)}</div>
                         </div>
                     </div>`;
             });
-        } catch (e) { console.error("드라이버 순위 및 라인업 로드 실패", e); }
     }
 
     async function loadConstructorStandings() {
@@ -1529,13 +1572,19 @@
             const teams = await response.json();
             allTeams = teams;
             renderHomeStandings();
+            // 로고 파일이 있는 팀이 있으면, 그 전에 사각형으로 그려 둔 화면을 로고로 다시 그린다
+            if (teams.some(t => t.logo)) {
+                if (allDrivers.length) renderDriverStandings();
+                if (SEASON) loadHomeGp();
+                if (curGp && document.querySelector('#results-body .gp-title')) renderGp();
+            }
             const tableBody = document.getElementById('constructor-table');
             tableBody.innerHTML = '';
             teams.forEach(t => {
                 tableBody.innerHTML += `
                     <tr style="--team:${teamColor(t.team)}" ${teamClick(t.id) || 'class="no-link"'}>
                         <td><span class="rank-badge">${t.rank}</span></td>
-                        <td style="font-weight:700;"><span class="team-cell">${esc(ko.team(t.team))}</span></td>
+                        <td style="font-weight:700;"><span class="team-cell">${teamBadge(t.team, '', t.logo)}${esc(ko.team(t.team))}</span></td>
                         ${statCell(t.wins)}${statCell(t.podiums)}
                         <td class="points">${t.points}<small>pts</small></td>
                     </tr>`;
@@ -2424,10 +2473,15 @@
         const done = rows.filter(isClassified);
         const podium = done.slice(0, 3).map((r, i) => {
             const id = idOf(r);
-            return `<div class="podium-card ${id ? 'clickable' : ''}" style="--team:${teamColor(r.team)}" ${drvClick(id)}>
-                <span class="pos-badge p${i + 1}">${i + 1}</span>
-                <div class="podium-text"><b>${name(r)}</b><small>${esc(ko.team(r.team))}</small></div>
-                <span class="podium-time">${esc(r.time || '')}</span>
+            return `<div class="podium-row p${i + 1} ${id ? 'clickable' : ''}" ${drvClick(id)}>
+                <span class="podium-pos">${i + 1}</span>
+                ${faceImg(faceOf(id), 'podium-photo')}
+                <div class="podium-text">
+                    <b>${name(r)}</b>
+                    <small>${teamBadge(r.team)}${esc(ko.team(r.team))}</small>
+                    <span class="podium-time only-m">${esc(r.time || '')}</span>
+                </div>
+                <span class="podium-time m-hide">${esc(r.time || '')}</span>
             </div>`;
         }).join('');
 
@@ -2461,7 +2515,7 @@
             fact('날씨', w.rain ? '비' : '건조',
                  [w.air !== null ? `기온 ${Math.round(w.air)}°` : '', w.track !== null ? `노면 ${Math.round(w.track)}°` : ''].filter(Boolean).join(' · '));
         }
-        return (podium ? `<div class="podium">${podium}</div>` : '') + `<div class="fact-grid">${facts.join('')}</div>`;
+        return `<div class="result-top ${podium ? 'has-podium' : ''}">${podium ? `<div class="podium">${podium}</div>` : ''}<div class="fact-grid">${facts.join('')}</div></div>`;
     }
 
     // 타이어 전략 차트 (레이스, OpenF1 스틴트가 있을 때만). 드라이버는 결과 순서대로.
@@ -2573,7 +2627,7 @@
             <tr ${drvClick(idOf(r)) || 'class="no-link"'}>
                 <td><span class="rank-badge">${esc(String(r.pos))}</span></td>
                 <td style="font-weight:bold;">${esc(ko.driver(r.driver))} <span style="color:#777; font-weight:normal;">#${esc(String(r.num))}</span></td>
-                <td>${esc(ko.team(r.team))}</td>${cells(r)}
+                <td><span class="team-cell">${teamBadge(r.team, 'sm')}${esc(ko.team(r.team))}</span></td>${cells(r)}
             </tr>`).join('') + '</tbody></table></div>';
     }
 
@@ -2596,7 +2650,6 @@
         const y = s.year ? s.year + ' ' : '';
         const word = s.final ? '최종 순위' : '순위';
         const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
-        set('tagline', `실시간 데이터 스트리밍 파이프라인 & ${y}통합 대시보드`);
         set('h-drivers', `${y}드라이버 챔피언십 ${word}`);
         set('h-constructors', `${y}컨스트럭터 팀 ${word}`);
         set('h-lineup', `${y}그리드 드라이버 라인업`);
@@ -2636,7 +2689,8 @@
                         <div class="champ-meta">${esc(ko.team(c.team))} · ${c.points} pts</div>
                     </div>
                 </div>` + (t ? `
-                <div class="champ ${t.id ? 'clickable' : ''}" style="--team:${teamColor(t.team)}" ${teamClick(t.id)}>
+                <div class="champ ${t.id ? 'clickable' : ''}" ${teamClick(t.id)}>
+                    ${teamBadge(t.team, 'lg', t.logo)}
                     <div class="champ-text">
                         <div class="champ-label">컨스트럭터 챔피언</div>
                         <div class="champ-name">${esc(ko.team(t.team))}</div>

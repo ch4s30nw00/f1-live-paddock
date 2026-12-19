@@ -62,6 +62,7 @@ class DriverStanding(BaseModel):
 
 class ConstructorStanding(BaseModel):
     id: Optional[str] = None      # Jolpica constructorId — 팀 페이지 주소에 쓴다
+    logo: Optional[str] = None    # 로고 파일 주소. 파일이 없으면 None(화면이 약자로 표시)
     rank: int
     team: str
     points: int
@@ -154,6 +155,7 @@ class ChampionDriver(BaseModel):
 
 class ChampionTeam(BaseModel):
     id: Optional[str] = None
+    logo: Optional[str] = None
     team: str
     points: int
 

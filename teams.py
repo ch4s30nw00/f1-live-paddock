@@ -14,6 +14,7 @@
 server.py 는 이 모듈의 router 를 등록만 한다.
 """
 import concurrent.futures
+import os
 
 from fastapi import APIRouter
 
@@ -27,6 +28,23 @@ router = APIRouter()
 FIRST_TITLE_YEAR = 1958      # 컨스트럭터 챔피언십이 시작된 해
 PAGE = 100                   # Jolpica 가 한 번에 주는 최대 건수
 MAX_PAGES = 5                # 한 시즌 한 팀의 결과가 이보다 많을 일은 없다(무한 루프 방지)
+
+
+# ---- 팀 로고 -------------------------------------------------------------------
+# static/images/teams/<팀 id>.svg (또는 webp·png) 파일이 있으면 화면이 그 로고를 원래 색 그대로 보여 주고,
+# 없으면 팀 컬러 사각형으로 표시한다. 넣는 법과 들어 있는 파일의 출처는 그 폴더의 README.md 에 있다.
+LOGO_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", "images", "teams")
+LOGO_EXTS = ("svg", "webp", "png")
+
+
+def team_logo(team_id):
+    """팀 로고 파일의 주소. 파일이 없으면 None."""
+    if not _ID_RE.match(team_id or ""):
+        return None
+    for ext in LOGO_EXTS:
+        if os.path.isfile(os.path.join(LOGO_DIR, f"{team_id}.{ext}")):
+            return f"/static/images/teams/{team_id}.{ext}"
+    return None
 
 
 # ---- 통산: 기본 정보 + 합계 + 참가 시즌 ---------------------------------------
@@ -241,6 +259,7 @@ def api_team(team_id: str):
 
     out = dict(career)
     grid = _grid_info(team_id)
+    out["logo"] = team_logo(team_id)
     out["on_grid"] = bool(grid)
     out["standing"] = grid["standing"] if grid else None
     out["drivers"] = grid["drivers"] if grid else []
