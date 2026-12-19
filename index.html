@@ -110,7 +110,9 @@
 
         /* ---------- 테이블 공통 ---------- */
         table { width: 100%; border-collapse: collapse; }
-        th, td { padding: var(--s3) var(--s2); text-align: left; }
+        /* word-break: keep-all — 한글은 기본적으로 글자 단위로 줄이 바뀌어서, 좁은 칸에서
+           '막스 베르스타펜'이 한 글자씩 세로로 쪼개진다. 띄어쓰기에서만 바뀌게 한다. */
+        th, td { padding: var(--s3) var(--s2); text-align: left; word-break: keep-all; }
         th {
             background: transparent; color: var(--text-3);
             font-size: var(--fs-xs); font-weight: 600; text-transform: uppercase;
@@ -361,6 +363,40 @@
         .cd-timer { font-size: 46px; font-weight: 800; letter-spacing: -1px; color: var(--text); font-variant-numeric: var(--num); line-height: 1.1; }
         .cd-when { color: var(--text-3); font-size: var(--fs-md); margin-top: var(--s4); font-variant-numeric: var(--num); }
         .cd-when a { color: var(--f1-red); font-weight: 600; text-decoration: none; }
+        /* ---------- 홈 대시보드 ---------- */
+        .home-grid { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--s5); align-items: start; }
+        @media (max-width: 900px) { .home-grid { grid-template-columns: minmax(0, 1fr); gap: 0; } }
+        .more-link { margin-left: auto; background: none; border: none; color: var(--text-2); font-family: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer; padding: var(--s1) var(--s2); border-radius: var(--r1); transition: .15s var(--ease); white-space: nowrap; }
+        .more-link:hover { color: var(--text); background: var(--surface-3); }
+        .more-link::after { content: " ›"; }
+        .season-strip { display: flex; align-items: center; gap: var(--s2) var(--s5); flex-wrap: wrap; padding: var(--s4) var(--s5); margin-bottom: var(--s5); background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--gold); border-radius: var(--r3); }
+        .season-strip b { color: var(--text); font-size: var(--fs-lg); letter-spacing: -.2px; }
+        .season-strip span { color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); }
+        .season-strip span i { font-style: normal; color: var(--gold); font-weight: 600; }
+        .season-strip .more-link { color: var(--text); background: var(--surface-3); padding: var(--s2) var(--s3); }
+        .home-cd { text-align: center; padding: var(--s5) var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); }
+        .home-cd .cd-session { margin-bottom: var(--s3); }
+        .home-cd .cd-timer { font-size: 30px; }
+        .home-cd .cd-when { margin-top: var(--s3); }
+        .seg-toggle { display: inline-flex; gap: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--rf); padding: 3px; margin-bottom: var(--s3); }
+        .seg-toggle button { background: none; border: none; color: var(--text-2); font-family: inherit; font-size: var(--fs-sm); font-weight: 600; padding: var(--s1) var(--s3); border-radius: var(--rf); cursor: pointer; }
+        .seg-toggle button.active { background: var(--f1-red); color: #fff; }
+        .home-stand-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+        .home-stand-row:last-child { border-bottom: none; }
+        .home-stand-row:nth-child(1) .rank-badge { background: var(--f1-red); color: #fff; }
+        .home-stand-row::before { content: ""; order: 1; width: 3px; align-self: stretch; border-radius: 2px; background: var(--team); }
+        .home-stand-row .rank-badge { order: 0; }
+        .home-stand-name { order: 2; flex: 1; min-width: 0; font-weight: 600; line-height: 1.3; }
+        .home-stand-name small { display: block; color: var(--text-3); font-weight: 400; font-size: var(--fs-sm); }
+        .home-stand-row .points { order: 3; }
+        .home-gp-sub { color: var(--text-3); font-size: var(--fs-md); margin: -8px 0 var(--s3); }
+        /* 세션 결과표는 열이 많다 → 칸을 줄바꿈하지 않고, 좁으면 표만 가로로 민다 */
+        .table-scroll { overflow-x: auto; }
+        .res-table th, .res-table td { white-space: nowrap; }
+        /* 홈의 영상은 한 줄에 딱 맞게 — auto-fill 로 두면 폭에 따라 한 개만 다음 줄로 떨어진다 */
+        .video-grid.home-videos { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+        @media (max-width: 900px) { .video-grid.home-videos { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
         /* 오프시즌 카드 — 시즌이 끝나면 일정 탭 위에 챔피언과 다음 시즌 개막전을 보여준다 */
         .champ-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s4); }
         .champ { display: flex; align-items: center; gap: var(--s4); padding: var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--team); border-radius: var(--r2); min-width: 0; }
@@ -419,7 +455,8 @@
         <p class="tagline" id="tagline">실시간 데이터 스트리밍 파이프라인 &amp; 통합 대시보드</p>
 
         <nav class="nav-tabs" aria-label="주요 메뉴">
-            <button class="tab-btn active" onclick="switchTab('tab-news')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h13v14H5a1 1 0 0 1-1-1V5Z"/><path d="M17 8h3v9a2 2 0 0 1-2 2"/><path d="M7 8h7M7 12h7M7 16h4"/></svg>뉴스 &amp; 영상</button>
+            <button class="tab-btn active" onclick="switchTab('tab-home')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11 12 4l8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-6h4v6"/></svg>홈</button>
+            <button class="tab-btn" onclick="switchTab('tab-news')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h13v14H5a1 1 0 0 1-1-1V5Z"/><path d="M17 8h3v9a2 2 0 0 1-2 2"/><path d="M7 8h7M7 12h7M7 16h4"/></svg>뉴스 &amp; 영상</button>
             <button class="tab-btn" onclick="switchTab('tab-results')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>경기 결과</button>
             <button class="tab-btn" onclick="switchTab('tab-drivers')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4h10v5a5 5 0 0 1-10 0V4Z"/><path d="M7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1-3 3"/><path d="M12 14v3M9 20h6"/></svg>드라이버 순위</button>
             <button class="tab-btn" onclick="switchTab('tab-constructors')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21V7l7-4v18M10 21h11V11l-11-4"/><path d="M14 11v2M14 16v2M18 11v2M18 16v2M6 11v2M6 16v2"/></svg>컨스트럭터 순위</button>
@@ -429,6 +466,45 @@
             <button class="tab-btn" onclick="switchTab('tab-community')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 15a2 2 0 0 1-2 2H8l-4 4V5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v10Z"/></svg>커뮤니티</button>
         </nav>
     </header>
+
+    <div id="tab-home" class="tab-content active">
+        <!-- 오프시즌에만 보이는 띠: 지난 시즌 챔피언 + 다음 시즌 개막전 -->
+        <div id="home-season" class="season-strip" style="display:none;"></div>
+        <div class="home-grid">
+            <div class="home-main">
+                <div class="card">
+                    <h2><span id="home-gp-title">최근 그랑프리</span><button class="more-link" id="home-gp-more" style="display:none;">전체 결과</button></h2>
+                    <div id="home-gp"><p class="muted">불러오는 중...</p></div>
+                </div>
+                <div class="card">
+                    <h2>최신 뉴스<button class="more-link" onclick="goTab('tab-news')">더 보기</button></h2>
+                    <div id="home-news"><p class="muted">불러오는 중...</p></div>
+                </div>
+            </div>
+            <div class="home-side">
+                <div class="card">
+                    <h2>다음 세션<button class="more-link" onclick="goTab('tab-schedule')">일정</button></h2>
+                    <div class="home-cd">
+                        <div id="home-cd-session" class="cd-session">일정 불러오는 중...</div>
+                        <div id="home-cd-timer" class="cd-timer">--:--:--</div>
+                        <div id="home-cd-when" class="cd-when"></div>
+                    </div>
+                </div>
+                <div class="card">
+                    <h2><span id="home-stand-title">챔피언십 순위</span><button class="more-link" id="home-stand-more">전체 순위</button></h2>
+                    <div class="seg-toggle" role="tablist">
+                        <button id="home-stand-d" class="active" onclick="setHomeStand('drivers')">드라이버</button>
+                        <button id="home-stand-c" onclick="setHomeStand('constructors')">컨스트럭터</button>
+                    </div>
+                    <div id="home-standings"><p class="muted">불러오는 중...</p></div>
+                </div>
+            </div>
+        </div>
+        <div class="card">
+            <h2>최신 영상<button class="more-link" onclick="goTab('tab-news')">더 보기</button></h2>
+            <div id="home-videos" class="video-grid home-videos"><p class="muted">불러오는 중...</p></div>
+        </div>
+    </div>
 
     <div id="tab-live" class="tab-content">
             <div class="card">
@@ -558,7 +634,7 @@
         </div>
     </div>
 
-    <div id="tab-news" class="tab-content active">
+    <div id="tab-news" class="tab-content">
         <div class="card">
             <h2>F1 공식 최신 뉴스</h2>
             <p style="color:#999; font-size:13px; margin:4px 0 12px 0;">formula1.com 공식 뉴스 — 제목을 누르면 원문 기사로 이동합니다.</p>
@@ -603,8 +679,22 @@
     </div>
 </div>
 
+<script src="/static/ko.js"></script>
 <script>
+    // 한국어 표기 사전(static/ko.js). 로드에 실패해도 화면이 죽지 않게 영문 그대로 내보내는 대체품을 둔다.
+    if (!window.ko) {
+        const same = x => x || '';
+        window.ko = { driver: same, team: same, gp: same, circuit: same, country: same, session: same, label: same };
+    }
+
     let newsLoaded = false;
+    // 버튼이 아닌 곳(홈의 '더 보기' 등)에서 탭을 여는 용도 — 해당 탭 버튼을 대신 눌러 준다
+    function goTab(tabId) {
+        const btn = [...document.querySelectorAll('.tab-btn')]
+            .find(b => (b.getAttribute('onclick') || '').includes(`'${tabId}'`));
+        if (btn) { btn.click(); window.scrollTo(0, 0); }
+    }
+
     function switchTab(tabId) {
         document.querySelectorAll('.tab-content').forEach(el => el.classList.remove('active'));
         document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
@@ -626,43 +716,64 @@
 
     function esc(s) { return (s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
 
+    // 뉴스·영상은 한 번 받아서 뉴스 탭(전체)과 홈(앞의 몇 개)에 같이 그린다
+    const HOME_NEWS = 4, HOME_VIDEOS = 4;
+
+    function newsItemHtml(n) {
+        const d = new Date(n.date);
+        const ds = isNaN(d) ? '' : d.toLocaleDateString('ko-KR', { month: '2-digit', day: '2-digit' });
+        const small = (n.image || '').replace(/\/w_\d+\//, '/w_320/');  // F1 CDN 썸네일 축소
+        const thumb = n.image
+            ? `<img class="news-thumb" src="${esc(small)}" loading="lazy" onerror="this.style.display='none'">`
+            : '';
+        return `<a class="news-item" href="${esc(n.link)}" target="_blank" rel="noopener">
+            ${thumb}
+            <div class="news-text">
+                <span class="news-title">${esc(n.title)}</span>
+                <span class="news-date">${ds}</span>
+            </div>
+        </a>`;
+    }
+
+    function videoCardHtml(v) {
+        return `<a class="video-card" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">
+            <div class="video-thumb">
+                <img src="https://i.ytimg.com/vi/${esc(v.id)}/hqdefault.jpg" loading="lazy" alt="">
+            </div>
+            <div class="video-title">${esc(v.title)}</div>
+        </a>`;
+    }
+
     async function loadNews() {
-        const el = document.getElementById('news-list');
+        const full = document.getElementById('news-list'), home = document.getElementById('home-news');
+        const fail = msg => { full.innerHTML = home.innerHTML = `<p style="color:#888;">${msg}</p>`; };
         try {
             const items = await (await fetch('/api/news')).json();
-            el.innerHTML = items.length ? items.map(n => {
-                const d = new Date(n.date);
-                const ds = isNaN(d) ? '' : d.toLocaleDateString('ko-KR', { month: '2-digit', day: '2-digit' });
-                const small = (n.image || '').replace(/\/w_\d+\//, '/w_320/');  // F1 CDN 썸네일 축소
-                const thumb = n.image
-                    ? `<img class="news-thumb" src="${esc(small)}" loading="lazy" onerror="this.style.display='none'">`
-                    : '';
-                return `<a class="news-item" href="${esc(n.link)}" target="_blank" rel="noopener">
-                    ${thumb}
-                    <div class="news-text">
-                        <span class="news-title">${esc(n.title)}</span>
-                        <span class="news-date">${ds}</span>
-                    </div>
-                </a>`;
-            }).join('') : '<p style="color:#888;">뉴스를 불러오지 못했습니다.</p>';
-        } catch (e) { el.innerHTML = '<p style="color:#888;">뉴스 로드 실패</p>'; }
+            if (!items.length) return fail('뉴스를 불러오지 못했습니다.');
+            full.innerHTML = items.map(newsItemHtml).join('');
+            home.innerHTML = items.slice(0, HOME_NEWS).map(newsItemHtml).join('');
+        } catch (e) { fail('뉴스 로드 실패'); }
     }
 
     async function loadVideos() {
-        const el = document.getElementById('video-grid');
+        const full = document.getElementById('video-grid'), home = document.getElementById('home-videos');
+        const fail = msg => { full.innerHTML = home.innerHTML = `<p style="color:#888;">${msg}</p>`; };
         try {
             const vids = await (await fetch('/api/videos')).json();
-            el.innerHTML = vids.length ? vids.map(v => `
-                <a class="video-card" href="https://www.youtube.com/watch?v=${esc(v.id)}" target="_blank" rel="noopener">
-                    <div class="video-thumb">
-                        <img src="https://i.ytimg.com/vi/${esc(v.id)}/hqdefault.jpg" loading="lazy" alt="">
-                    </div>
-                    <div class="video-title">${esc(v.title)}</div>
-                </a>`).join('') : '<p style="color:#888;">영상을 불러오지 못했습니다.</p>';
-        } catch (e) { el.innerHTML = '<p style="color:#888;">영상 로드 실패</p>'; }
+            if (!vids.length) return fail('영상을 불러오지 못했습니다.');
+            full.innerHTML = vids.map(videoCardHtml).join('');
+            home.innerHTML = vids.slice(0, HOME_VIDEOS).map(videoCardHtml).join('');
+        } catch (e) { fail('영상 로드 실패'); }
     }
 
-    // 드라이버 상세 프로필 모달 열기
+    // 드라이버 상세 프로필 모달 열기 (순위표·라인업 카드에서 카 넘버로 호출)
+    function openProfile(number) {
+        const d = allDrivers.find(x => x.number === number);
+        if (!d) return;
+        openProfileByData(ko.driver(d.name), ko.team(d.team), d.number, d.image_url,
+                          d.car_model, d.career_bio, d.points);
+    }
+
     function openProfileByData(name, team, number, img, car, career, points) {
         document.getElementById('modal-img').src = img;
         document.getElementById('modal-name').innerText = name;
@@ -680,6 +791,34 @@
     }
 
     let allDrivers = [];
+    let allTeams = [];
+
+    // 홈: 챔피언십 순위 상위 5 (드라이버/컨스트럭터 전환)
+    const HOME_STAND = 5;
+    let homeStandMode = 'drivers';
+
+    function setHomeStand(mode) {
+        homeStandMode = mode;
+        document.getElementById('home-stand-d').classList.toggle('active', mode === 'drivers');
+        document.getElementById('home-stand-c').classList.toggle('active', mode === 'constructors');
+        renderHomeStandings();
+    }
+
+    function renderHomeStandings() {
+        const el = document.getElementById('home-standings');
+        const isD = homeStandMode === 'drivers';
+        document.getElementById('home-stand-more').onclick = () => goTab(isD ? 'tab-drivers' : 'tab-constructors');
+        const rows = (isD ? allDrivers : allTeams).slice(0, HOME_STAND);
+        if (!rows.length) { el.innerHTML = '<p class="muted">순위를 불러오지 못했습니다.</p>'; return; }
+        el.innerHTML = rows.map(r => `
+            <div class="home-stand-row" style="--team:${teamColor(r.team)}">
+                <span class="rank-badge">${r.rank}</span>
+                <div class="home-stand-name">${isD
+                    ? `${esc(ko.driver(r.name))}<small>${esc(ko.team(r.team))}</small>`
+                    : esc(ko.team(r.team))}</div>
+                <span class="points">${r.points}<small>pts</small></span>
+            </div>`).join('');
+    }
 
     /* 팀 컬러 — 타이밍 보드는 OpenF1이 색을 주지만 순위·라인업은 팀 '이름'만 온다.
        이름으로 색을 찾아 카드 띠와 표의 팀 컬러 바에 쓴다.
@@ -702,6 +841,7 @@
             const response = await fetch('/api/standings/drivers');
             const drivers = await response.json();
             allDrivers = drivers;
+            renderHomeStandings();
             const tableBody = document.getElementById('driver-table');
             const lineupGrid = document.getElementById('lineup-grid');
 
@@ -709,27 +849,29 @@
             lineupGrid.innerHTML = '';
 
             drivers.forEach(d => {
-                const cleanCareer = d.career_bio.replace(/'/g, "\\'");
-                const color = teamColor(d.team);
-                const open = `openProfileByData('${d.name}', '${d.team}', '${d.number}', '${d.image_url}', '${d.car_model}', '${cleanCareer}', '${d.points}')`;
+                const color = teamColor(d.team);          // 색은 영문 팀명으로 찾는다
+                const name = esc(ko.driver(d.name)), team = esc(ko.team(d.team));
+                // 예전엔 이름·소개글을 onclick 문자열에 그대로 끼워 넣어 작은따옴표 하나로 깨졌다.
+                // 번호만 넘기고 내용은 allDrivers 에서 찾는다.
+                const open = `openProfile(${Number(d.number)})`;
 
                 // 순위표 탭 테이블 행 (클릭 시 프로필 모달)
                 tableBody.innerHTML += `
                     <tr style="--team:${color}" onclick="${open}">
                         <td><span class="rank-badge">${d.rank}</span></td>
                         <td class="drv-num">#${d.number}</td>
-                        <td style="font-weight:700;">${esc(d.name)}</td>
-                        <td><span class="team-cell">${esc(d.team)}</span></td>
+                        <td style="font-weight:700;">${name}</td>
+                        <td><span class="team-cell">${team}</span></td>
                         <td class="points">${d.points}<small>pts</small></td>
                     </tr>`;
 
                 // 라인업 탭 카드 — 상단 팀 컬러 띠 + 이름/소속/포인트 위계
                 lineupGrid.innerHTML += `
                     <div class="driver-card" style="--team:${color}" onclick="${open}">
-                        <img src="${d.image_url}" alt="${esc(d.name)}" loading="lazy"
+                        <img src="${esc(d.image_url)}" alt="${name}" loading="lazy"
                              onerror="this.onerror=null; this.src='/static/images/default.svg';">
-                        <div class="dc-name">${esc(d.name)}</div>
-                        <div class="dc-meta">${esc(d.team)} · #${d.number}</div>
+                        <div class="dc-name">${name}</div>
+                        <div class="dc-meta">${team} · #${d.number}</div>
                         <div class="dc-foot">
                             <div class="dc-pts">${d.points}<span>pts</span></div>
                             <div class="dc-car">${esc(d.car_model)}</div>
@@ -743,13 +885,15 @@
         try {
             const response = await fetch('/api/standings/constructors');
             const teams = await response.json();
+            allTeams = teams;
+            renderHomeStandings();
             const tableBody = document.getElementById('constructor-table');
             tableBody.innerHTML = '';
             teams.forEach(t => {
                 tableBody.innerHTML += `
                     <tr style="--team:${teamColor(t.team)}">
                         <td><span class="rank-badge">${t.rank}</span></td>
-                        <td style="font-weight:700;"><span class="team-cell">${esc(t.team)}</span></td>
+                        <td style="font-weight:700;"><span class="team-cell">${esc(ko.team(t.team))}</span></td>
                         <td class="points">${t.points}<small>pts</small></td>
                     </tr>`;
             });
@@ -1104,7 +1248,7 @@
         tel.cache = {}; tel.hoverIdx = null;
         const order = data.frames[data.frames.length - 1].cars.map(c => c.num);   // 최종 순위순
         const opt = n => { const d = (data.drivers || {})[String(n)] || {};
-            return `<option value="${n}">${esc(d.acronym || n)} · ${esc(d.team || '')}</option>`; };
+            return `<option value="${n}">${esc(d.acronym || n)} · ${esc(ko.team(d.team || ''))}</option>`; };
         const selA = document.getElementById('tel-a'), selB = document.getElementById('tel-b');
         selA.innerHTML = order.map(opt).join('');
         selB.innerHTML = order.map(opt).join('');
@@ -1288,9 +1432,9 @@
             radioStop();
             radioMarkersRender();      // 타임라인에 팀 라디오 마커 표시
             telInit(data);             // 텔레메트리 비교 차트 준비
-            document.getElementById('live-title').innerHTML = '다시보기 · ' + esc(data.session || '');
+            document.getElementById('live-title').innerHTML = '다시보기 · ' + esc(ko.label(data.session || ''));
             const st = document.getElementById('ws-status');
-            st.innerHTML = '<span class="dot dot-blue"></span>다시보기 재생 중 · ' + esc(data.session || '');
+            st.innerHTML = '<span class="dot dot-blue"></span>다시보기 재생 중 · ' + esc(ko.label(data.session || ''));
             st.style.color = '#ffcc00';
             playerRenderFrame();
             playerPlay();
@@ -1308,9 +1452,9 @@
         const dd = document.getElementById('replay-select');
         if (dd) dd.value = '__live__';
         document.getElementById('player-bar').style.display = 'none';   // 라이브엔 스크럽 없음
-        document.getElementById('live-title').innerHTML = '<span class="dot dot-live"></span>라이브 · ' + esc(liveSession);
+        document.getElementById('live-title').innerHTML = '<span class="dot dot-live"></span>라이브 · ' + esc(ko.label(liveSession));
         const st = document.getElementById('ws-status');
-        st.innerHTML = '<span class="dot dot-live"></span>LIVE · ' + esc(liveSession);
+        st.innerHTML = '<span class="dot dot-live"></span>LIVE · ' + esc(ko.label(liveSession));
         st.style.color = '#ff2d2d';
     }
 
@@ -1369,13 +1513,13 @@
         const sel = document.getElementById('replay-select');
         if (!sel) return;
         const liveOpt = liveAvailable
-            ? `<option value="__live__">● 라이브 · ${liveSession}</option>` : '';
+            ? `<option value="__live__">● 라이브 · ${esc(ko.label(liveSession))}</option>` : '';
         if (!recordings.length && !liveOpt) {
             sel.innerHTML = '<option disabled selected>다시보기 준비 중 (녹화 없음)</option>';
             return;
         }
         sel.innerHTML = liveOpt + recordings.map((r, i) =>
-            `<option value="${r.key}">최근경기 ${i + 1} · ${r.session} (${fmtClock(r.duration)})</option>`
+            `<option value="${esc(String(r.key))}">최근경기 ${i + 1} · ${esc(ko.label(r.session))} (${fmtClock(r.duration)})</option>`
         ).join('');
         if (uiSel) sel.value = uiSel;
     }
@@ -1430,10 +1574,60 @@
     const SESS_LABEL = { fp1: 'FP1', fp2: 'FP2', fp3: 'FP3', sprint_quali: '스프린트 퀄리',
                          sprint: '스프린트', qualifying: '퀄리파잉', race: '레이스' };
 
-    function initResults() {
+    function renderYearChips() {
         document.getElementById('year-row').innerHTML = RES_YEARS.map(y =>
             `<button class="year-chip ${y === resYear ? 'active' : ''}" onclick="pickYear(${y})">${y}</button>`).join('');
+    }
+
+    function initResults() {
+        renderYearChips();
         loadYearRaces();
+    }
+
+    // 홈: 가장 최근에 끝난 그랑프리의 결과 상위 10
+    const HOME_GP_ROWS = 10;
+
+    async function loadHomeGp() {
+        const el = document.getElementById('home-gp');
+        const year = (SEASON && SEASON.year) || new Date().getFullYear();
+        try {
+            if (!resCache[year] || !resCache[year].length) {
+                resCache[year] = await (await fetch('/api/results/' + year)).json();
+            }
+            const today = new Date().toISOString().slice(0, 10);
+            const done = resCache[year].filter(r => r.date && r.date <= today).reverse();   // 최신순
+            // 방금 끝난 주말은 결과가 아직 안 올라왔을 수 있다 → 그 앞 라운드까지 본다
+            for (const r of done.slice(0, 2)) {
+                const ck = year + '_' + r.round;
+                const d = gpCache[ck] || await (await fetch(`/api/results/${year}/${r.round}`)).json();
+                const avail = SESS_ORDER.filter(k => ((d.sessions || {})[k] || []).length);
+                if (!avail.length) continue;
+                if (d.sessions.race) gpCache[ck] = d;
+                const key = avail.includes('race') ? 'race' : avail[avail.length - 1];
+                document.getElementById('home-gp-title').textContent = `R${d.round} · ${ko.gp(d.name)}`;
+                const more = document.getElementById('home-gp-more');
+                more.style.display = '';
+                more.onclick = () => openGpFromHome(year, d.round);
+                el.innerHTML = `<p class="home-gp-sub">${esc(ko.circuit(d.circuit))} · ${SESS_LABEL[key]} 결과 상위 ${HOME_GP_ROWS}</p>
+                    ${sessionTable(key, d.sessions[key].slice(0, HOME_GP_ROWS))}`;
+                return;
+            }
+            el.innerHTML = '<p class="muted">아직 등록된 결과가 없습니다.</p>';
+        } catch (e) {
+            console.error("홈 최근 그랑프리 로드 실패", e);
+            el.innerHTML = '<p class="muted">결과를 불러오지 못했습니다.</p>';
+        }
+    }
+
+    // 홈에서 '전체 결과' → 결과 탭으로 가서 그 그랑프리를 바로 연다.
+    // initResults() 를 거치지 않는 이유: 그쪽은 시즌 목록을 비동기로 그리는데, 그게
+    // 뒤늦게 끝나면 방금 연 그랑프리 화면을 목록으로 덮어쓴다.
+    async function openGpFromHome(year, round) {
+        resYear = year;
+        resultsLoaded = true;
+        renderYearChips();
+        goTab('tab-results');
+        await openGp(round);
     }
 
     function pickYear(y) {
@@ -1464,7 +1658,7 @@
             const ds = new Date(r.date + 'T12:00:00Z').toLocaleDateString('ko-KR', { month: '2-digit', day: '2-digit' });
             return `<div class="gp-row ${started ? '' : 'gp-future'}" ${started ? `onclick="openGp(${r.round})"` : ''}>
                 <span class="gp-round">R${r.round}</span>
-                <div class="gp-name"><b>${esc(r.name)}</b> <span>· ${esc(r.circuit)}</span>${r.has_sprint ? '<span class="sprint-badge">스프린트</span>' : ''}</div>
+                <div class="gp-name"><b>${esc(ko.gp(r.name))}</b> <span>· ${esc(ko.circuit(r.circuit))}</span>${r.has_sprint ? '<span class="sprint-badge">스프린트</span>' : ''}</div>
                 <span class="gp-date">${ds}${started ? '' : ' · 예정'}</span>
             </div>`;
         }).join('');
@@ -1497,7 +1691,7 @@
         const avail = SESS_ORDER.filter(k => (d.sessions[k] || []).length);
         document.getElementById('results-body').innerHTML = `
             <button class="back-btn" onclick="renderRaces()">← ${resYear} 시즌 목록</button>
-            <h3 class="gp-title">R${d.round} · ${esc(d.name)}<span>${esc(d.circuit)}</span></h3>
+            <h3 class="gp-title">R${d.round} · ${esc(ko.gp(d.name))}<span>${esc(ko.circuit(d.circuit))}</span></h3>
             <div class="session-chips">${avail.map(k =>
                 `<button class="sess-chip ${k === curSess ? 'active' : ''}" onclick="pickSess('${k}')">${SESS_LABEL[k]}</button>`).join('')}</div>
             ${sessionTable(curSess, d.sessions[curSess])}`;
@@ -1517,12 +1711,12 @@
             head = '<th>P</th><th>드라이버</th><th>팀</th><th>베스트 랩</th><th>갭</th><th>랩수</th>';
             cells = r => `<td>${r.time || r.status || '-'}</td><td>${r.gap || '-'}</td><td>${r.laps ?? '-'}</td>`;
         }
-        return `<table><thead><tr>${head}</tr></thead><tbody>` + rows.map(r => `
+        return `<div class="table-scroll"><table class="res-table"><thead><tr>${head}</tr></thead><tbody>` + rows.map(r => `
             <tr>
                 <td><span class="rank-badge">${r.pos}</span></td>
-                <td style="font-weight:bold;">${esc(r.driver)} <span style="color:#777; font-weight:normal;">#${r.num}</span></td>
-                <td>${esc(r.team)}</td>${cells(r)}
-            </tr>`).join('') + '</tbody></table>';
+                <td style="font-weight:bold;">${esc(ko.driver(r.driver))} <span style="color:#777; font-weight:normal;">#${r.num}</span></td>
+                <td>${esc(ko.team(r.team))}</td>${cells(r)}
+            </tr>`).join('') + '</tbody></table></div>';
     }
 
     // 시즌 정보 — 화면의 연도·'최종 순위' 표기·오프시즌 카드는 전부 여기서 나온다.
@@ -1534,8 +1728,9 @@
             const res = await fetch('/api/season');
             if (!res.ok) return;
             SEASON = await res.json();
-        } catch (e) { console.error("시즌 정보 로드 실패", e); return; }
-        applySeason();
+        } catch (e) { console.error("시즌 정보 로드 실패", e); }
+        if (SEASON) applySeason();
+        loadHomeGp();          // 시즌 연도가 정해진 뒤에 최근 그랑프리를 찾는다(실패했으면 달력 연도로)
     }
 
     function applySeason() {
@@ -1558,7 +1753,9 @@
             else initResults();
         }
 
+        set('home-stand-title', `${y}챔피언십 ${word}`);
         renderOffseason();
+        renderHomeSeason();
         if (lastSchedule) renderSchedule(lastSchedule);   // '예정된 세션 없음' 문구를 시즌에 맞게
     }
 
@@ -1574,18 +1771,18 @@
             const c = s.champion, t = s.constructor_champion;
             body = `<div class="champ-wrap">
                 <div class="champ" style="--team:${teamColor(c.team)}">
-                    <img src="${esc(c.image_url)}" alt="${esc(c.name)}"
+                    <img src="${esc(c.image_url)}" alt="${esc(ko.driver(c.name))}"
                          onerror="this.onerror=null; this.src='/static/images/default.svg';">
                     <div class="champ-text">
                         <div class="champ-label">드라이버 챔피언</div>
-                        <div class="champ-name">${esc(c.name)}</div>
-                        <div class="champ-meta">${esc(c.team)} · ${c.points} pts</div>
+                        <div class="champ-name">${esc(ko.driver(c.name))}</div>
+                        <div class="champ-meta">${esc(ko.team(c.team))} · ${c.points} pts</div>
                     </div>
                 </div>` + (t ? `
                 <div class="champ" style="--team:${teamColor(t.team)}">
                     <div class="champ-text">
                         <div class="champ-label">컨스트럭터 챔피언</div>
-                        <div class="champ-name">${esc(t.team)}</div>
+                        <div class="champ-name">${esc(ko.team(t.team))}</div>
                         <div class="champ-meta">${t.points} pts</div>
                     </div>
                 </div>` : '') + `</div>`;
@@ -1596,8 +1793,30 @@
 
         const o = s.opener;
         document.getElementById('offseason-note').innerHTML = o
-            ? `<b>${s.next_season} 시즌 개막전</b> · ${esc(o.country)} (${esc(o.circuit)}) · ${fmtWhen(o.start)}`
+            ? `<b>${s.next_season} 시즌 개막전</b> · ${esc(ko.country(o.country))} (${esc(ko.circuit(o.circuit))}) · ${fmtWhen(o.start)}`
             : `${s.next_season} 시즌 일정은 아직 발표되지 않았습니다.`;
+    }
+
+    // 홈 맨 위 띠 — 오프시즌에만: 지난 시즌 챔피언과 다음 시즌 개막전을 한 줄로
+    function renderHomeSeason() {
+        const s = SEASON, el = document.getElementById('home-season');
+        if (!s || !s.offseason) { el.style.display = 'none'; return; }
+        const parts = [`<b>${s.year} 시즌 종료</b>`];
+        if (s.final && s.champion) {
+            parts.push(`<span><i>드라이버 챔피언</i> ${esc(ko.driver(s.champion.name))}</span>`);
+            if (s.constructor_champion) {
+                parts.push(`<span><i>컨스트럭터 챔피언</i> ${esc(ko.team(s.constructor_champion.team))}</span>`);
+            }
+        } else {
+            parts.push('<span>최종 순위 집계 중</span>');
+        }
+        if (s.opener) {
+            const when = new Date(s.opener.start).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
+            parts.push(`<span><i>${s.next_season} 개막전</i> ${esc(ko.country(s.opener.country))} · ${when}</span>`);
+        }
+        parts.push(`<button class="more-link" onclick="goTab('tab-schedule')">${s.next_season} 일정</button>`);
+        el.innerHTML = parts.join('');
+        el.style.display = '';
     }
 
     // 오프시즌에 예측 게임이 비어 있는 이유를 알려주는 문구 (시즌 중이면 빈 문자열)
@@ -1626,6 +1845,17 @@
 
     let lastSchedule = null;   // 시즌 정보가 나중에 도착하면 같은 데이터로 다시 그린다
 
+    // 일정 탭의 카운트다운 내용을 홈의 '다음 세션' 카드에 그대로 비춘다(계산은 한 곳에서만)
+    function mirrorCountdown() {
+        const copy = (from, to) => {
+            const a = document.getElementById(from), b = document.getElementById(to);
+            if (a && b) { b.innerHTML = a.innerHTML; b.style.color = a.style.color; }
+        };
+        copy('cd-session', 'home-cd-session');
+        copy('cd-timer', 'home-cd-timer');
+        copy('cd-when', 'home-cd-when');
+    }
+
     function renderSchedule(data) {
         lastSchedule = data;
         // (1) 다가오는 세션 목록
@@ -1633,7 +1863,7 @@
         const upcoming = data.upcoming || [];
         list.innerHTML = upcoming.length ? upcoming.map((s, i) => `
             <div class="sched-row ${i === 0 ? 'is-next' : ''}">
-                <div class="sched-name"><b>${s.country}</b> <span>· ${s.name}</span></div>
+                <div class="sched-name"><b>${esc(ko.country(s.country))}</b> <span>· ${esc(ko.session(s.name))}</span></div>
                 <div class="sched-when">${fmtWhen(s.start)}</div>
             </div>`).join('') : '<p style="color:#666;">예정된 세션이 없습니다.</p>';
 
@@ -1648,9 +1878,10 @@
             cdSession.innerText = off ? `${SEASON.year} 시즌 종료` : '예정된 세션 없음';
             cdTimer.innerText = '--:--:--';
             cdWhen.innerText = off ? `${SEASON.next_season} 시즌 일정이 발표되면 카운트다운이 시작됩니다` : '';
+            mirrorCountdown();
             return;
         }
-        cdSession.innerText = `${next.country} · ${next.name}`;
+        cdSession.innerText = `${ko.country(next.country)} · ${ko.session(next.name)}`;
         const target = new Date(next.start).getTime();
         const endT = new Date(next.end).getTime();
 
@@ -1677,8 +1908,9 @@
                 String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0') + ':' + String(s).padStart(2, '0');
             cdWhen.innerText = fmtWhen(next.start) + ' 시작';
         }
-        tick();
-        countdownTimer = setInterval(tick, 1000);
+        const tickAll = () => { tick(); mirrorCountdown(); };
+        tickAll();
+        countdownTimer = setInterval(tickAll, 1000);
     }
 
     // 커뮤니티: 로그인 상태 + 게시판
@@ -1760,17 +1992,17 @@
         const me = await (await fetch('/api/me')).json();
         const driverList = allDrivers.map(d => d.name);
 
-        let html = `<p class="prediction-subtitle">${nextRace.name} (${nextRace.circuit}) 우승자 예측</p>`;
+        let html = `<p class="prediction-subtitle">${esc(ko.label(nextRace.name))} (${esc(ko.circuit(nextRace.circuit))}) 우승자 예측</p>`;
         html += '<div class="prediction-table">';
 
-        for (const driver of driverList) {
+        for (const [idx, driver] of driverList.entries()) {
             const pred = predictions.find(p => p.driver === driver);
             const votes = pred ? pred.votes : 0;
             const isMyVote = myVote === driver;
             html += `<div class="prediction-row ${isMyVote ? 'my-vote' : ''}">
-                <span class="prediction-driver">${esc(driver)}</span>
+                <span class="prediction-driver">${esc(ko.driver(driver))}</span>
                 <span class="prediction-votes">${votes} 표</span>
-                ${me.logged_in ? `<button class="btn-vote ${isMyVote ? 'active' : ''}" onclick="submitVote('${esc(driver)}')">
+                ${me.logged_in ? `<button class="btn-vote ${isMyVote ? 'active' : ''}" onclick="submitVote(${idx})">
                     ${isMyVote ? '✓ 선택됨' : '투표'}
                 </button>` : ''}
             </div>`;
@@ -1784,8 +2016,11 @@
         el.innerHTML = html;
     }
 
-    async function submitVote(driverName) {
-        if (!nextRace) return;
+    async function submitVote(idx) {
+        // 버튼은 순번만 넘긴다(이름을 onclick 문자열에 넣으면 작은따옴표에서 깨진다).
+        // 서버가 받는 키는 영문 이름 그대로다.
+        const driverName = (allDrivers[idx] || {}).name;
+        if (!nextRace || !driverName) return;
         try {
             const res = await fetch(`/api/predictions/${nextRace.year}/${nextRace.round}`, {
                 method: 'POST',
@@ -1946,7 +2181,7 @@
         setInterval(loadSchedule, 60000);       // 1분마다 일정 갱신(카운트다운·다음 세션)
         loadRecordings();                       // 녹화 목록 로드 → 드롭다운 채우고 최신 경기 재생
         connectWS();                            // 라이브 웹소켓 접속 (세션 중이면 라이브 자동 진입)
-        newsLoaded = true; loadNews(); loadVideos();   // 뉴스 탭이 첫 화면이므로 바로 로드
+        newsLoaded = true; loadNews(); loadVideos();   // 첫 화면(홈)이 뉴스·영상 앞부분을 보여주므로 바로 로드
 
         // 로그인 리다이렉트(?tab=community) / 에러(?login_error=) 처리
         const params = new URLSearchParams(location.search);
