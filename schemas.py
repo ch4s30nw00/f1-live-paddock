@@ -99,3 +99,36 @@ class RecordingMeta(BaseModel):
     session: str = ""
     frames: int = 0
     duration: float = 0.0
+
+
+class ChampionDriver(BaseModel):
+    name: str
+    team: str
+    number: int
+    points: int
+    image_url: str
+
+
+class ChampionTeam(BaseModel):
+    team: str
+    points: int
+
+
+class SeasonOpener(BaseModel):
+    country: str
+    circuit: str
+    start: str
+
+
+class SeasonInfo(BaseModel):
+    """지금 화면이 어느 시즌을 보여주고 있는지 (프런트의 제목·오프시즌 화면용)."""
+    year: Optional[int] = None            # 순위 시즌. 한 번도 동기화 못 했으면 None
+    round: Optional[int] = None           # 순위에 반영된 마지막 라운드
+    total_rounds: Optional[int] = None
+    offseason: bool = False               # 시즌이 끝났고 다음 시즌은 아직 시작 전
+    final: bool = False                   # 순위가 최종 확정됐는지 (오프시즌 + 전 라운드 반영)
+    champion: Optional[ChampionDriver] = None           # final 일 때만
+    constructor_champion: Optional[ChampionTeam] = None  # final 일 때만
+    next_season: Optional[int] = None     # offseason 일 때만
+    opener: Optional[SeasonOpener] = None  # 다음 시즌 첫 레이스(일정이 나왔을 때만)
+    result_years: list[int] = []          # 결과 탭 연도 목록(최신순)

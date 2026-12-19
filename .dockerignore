@@ -13,6 +13,7 @@ oauth_config.json
 f1_database.db
 live_replay.json
 schedule_2026.json
+schedule_cache.json
 telemetry_9462.json
 recordings/
 results_cache/

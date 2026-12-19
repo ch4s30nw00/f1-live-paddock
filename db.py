@@ -51,3 +51,20 @@ def get_conn():
         raise
     finally:
         conn.close()
+
+
+# ---- app_meta: 앱 상태 key-value (표는 migrations v3 가 만든다) ----
+def meta_all(conn):
+    """app_meta 전체를 dict 로. 값은 전부 문자열이다."""
+    return {r["key"]: r["value"] for r in conn.execute("SELECT key, value FROM app_meta")}
+
+
+def meta_set(conn, key, value):
+    """값을 적는다. None 이면 그 키를 지운다(모르는 값을 옛 값으로 남겨두지 않기 위해)."""
+    if value is None:
+        conn.execute("DELETE FROM app_meta WHERE key = ?", (key,))
+    else:
+        conn.execute("""
+            INSERT INTO app_meta (key, value) VALUES (?, ?)
+            ON CONFLICT(key) DO UPDATE SET value = excluded.value
+        """, (key, str(value)))

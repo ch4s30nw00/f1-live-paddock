@@ -65,10 +65,15 @@ def backfill_race(session_key, country):
 def main():
     now = datetime.now(timezone.utc)
 
-    print("OpenF1에서 완료된 2026 레이스 검색 중...")
-    races = api("sessions", year=2026, session_name="Race")
-    completed = [s for s in races
-                 if s.get("date_end") and datetime.fromisoformat(s["date_end"]) < now]
+    # 올해 완료된 레이스를 찾고, 시즌 초라 N_RACES 개가 안 되면 작년 것으로 채운다
+    completed = []
+    for year in (now.year, now.year - 1):
+        print(f"OpenF1에서 완료된 {year} 레이스 검색 중...")
+        races = api("sessions", year=year, session_name="Race")
+        completed += [s for s in races
+                      if s.get("date_end") and datetime.fromisoformat(s["date_end"]) < now]
+        if len(completed) >= N_RACES:
+            break
     completed.sort(key=lambda s: s["date_start"])
     picks = completed[-N_RACES:]     # 최근 N개 (과거 -> 최신)
     names = ", ".join(p.get("country_name", "?") for p in picks)

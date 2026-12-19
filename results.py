@@ -22,6 +22,7 @@ from openf1 import _get, _epoch, _utcnow
 router = APIRouter()
 
 JOLPICA = "https://api.jolpi.ca/ergast/f1"
+FIRST_RESULTS_YEAR = 2022      # 결과 탭이 다루는 가장 이른 시즌
 RESULTS_DIR = "results_cache"
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
@@ -78,6 +79,36 @@ def _fetch_year_races(year):
         "date": r.get("date", ""),
         "has_sprint": bool(r.get("Sprint")),
     } for r in races]
+
+
+# ---- 시즌 총 라운드 수 (순위가 '최종'인지 판정하는 데 쓴다) ----
+_round_count_cache = {}   # year -> (조회시각, 라운드 수)
+ROUND_COUNT_TTL = 24 * 3600
+
+
+def season_round_count(year):
+    """그 시즌이 총 몇 라운드인지. 알 수 없으면 None.
+
+    순위 동기화(15분 주기)가 부르므로 하루에 한 번만 실제로 조회한다. 파일 캐시
+    (races_YYYY.json)를 그대로 믿지 않는 이유: 지난 시즌 캐시는 영구라서, 캐시된 뒤
+    레이스가 취소되면 '총 24라운드'로 굳어 버리고 23라운드로 끝난 시즌이 영영
+    '진행 중'으로 판정된다.
+    """
+    now = _time.time()
+    hit = _round_count_cache.get(year)
+    if hit and now - hit[0] < ROUND_COUNT_TTL:
+        return hit[1]
+    try:
+        races = _fetch_year_races(year)
+        if races:
+            _res_cache_write(f"races_{year}.json", races)
+    except Exception as e:
+        print(f"{year} 라운드 수 조회 실패, 캐시로 대체: {e}")
+        races = _res_cache_read(f"races_{year}.json")
+    count = max((r["round"] for r in races), default=None) if races else None
+    if count is not None:
+        _round_count_cache[year] = (now, count)
+    return count
 
 
 @router.get("/api/results/{year}")

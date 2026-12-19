@@ -121,10 +121,26 @@ def _v2_predictions_race_index(cur):
     ON predictions(year, round, predicted_winner)""")
 
 
+def _v3_app_meta(cur):
+    """앱 상태를 담는 key-value 표.
+
+    drivers/constructors 는 "어느 시즌의 몇 라운드까지 반영된 순위인지"를 스스로
+    알지 못한다(순위 캐시일 뿐이라 연도 컬럼이 없다). 예전에는 코드에 2026 이 박혀
+    있어서 문제가 안 됐지만, 시즌이 바뀌면 화면 제목·오프시즌 판정·결과 탭 연도
+    목록이 전부 이 값을 필요로 한다. 순위를 동기화할 때 같은 트랜잭션에서 함께 적는다.
+    """
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS app_meta (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+    )""")
+
+
 # (버전, 설명, 실행함수) — 순서대로 적용된다. 기존 항목 수정 금지, 추가만.
 MIGRATIONS = [
     (1, "기준선: 순위·게시판·사용자·예측 표 + 세션 표 도입", _v1_baseline),
     (2, "predictions 레이스별 집계용 커버링 인덱스", _v2_predictions_race_index),
+    (3, "app_meta: 순위가 어느 시즌·라운드 것인지 기록", _v3_app_meta),
 ]
 
 def latest_version():

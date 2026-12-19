@@ -1,0 +1,26 @@
+{
+  "2026": [
+    {"number": 1, "image": "/static/images/norris.webp", "car": "McLaren MCL38", "bio": "👑 현재 2026 챔피언십 1위 질주 중! 맥라렌의 새로운 시대"},
+    {"number": 3, "image": "/static/images/verstappen.webp", "car": "Red Bull Racing RB22", "bio": "World Champion 3회 / 현재 역전 추격 중"},
+    {"number": 6, "image": "/static/images/hadjar.webp", "car": "Red Bull Racing RB22", "bio": "레드불 시트를 꿰찬 막강한 잠재력의 신성 레이서"},
+    {"number": 16, "image": "/static/images/leclerc.webp", "car": "Ferrari SF-26", "bio": "모나코의 왕자이자 해밀턴과 함께하는 페라리 에이스"},
+    {"number": 44, "image": "/static/images/hamilton.webp", "car": "Ferrari SF-26", "bio": "스쿠데리아 페라리로 이적한 7회 챔피언 레전드"},
+    {"number": 81, "image": "/static/images/piastri.webp", "car": "McLaren MCL38", "bio": "무서운 성장세로 챔피언십을 위협하는 맥라렌의 특급 영건"},
+    {"number": 63, "image": "/static/images/russell.webp", "car": "Mercedes-AMG F1 W17", "bio": "메르세데스의 새로운 퍼스트 드라이버, 실버 애로우의 스피드 마스터"},
+    {"number": 12, "image": "/static/images/antonelli.webp", "car": "Mercedes-AMG F1 W17", "bio": "이탈리아의 초신성 루키, 실버 애로우의 미래를 짊어진 주역"},
+    {"number": 23, "image": "/static/images/albon.webp", "car": "Williams FW48", "bio": "윌리엄스의 중심을 잡아주는 든든한 에이스 드라이버"},
+    {"number": 55, "image": "/static/images/sainz.webp", "car": "Williams FW48", "bio": "윌리엄스로 둥지를 튼 부드러운 운영의 마술사, 스페인 스피드스터"},
+    {"number": 14, "image": "/static/images/alonso.webp", "car": "Aston Martin AMR26", "bio": "패독의 살아있는 전설이자 아스톤 마틴의 노련한 심장"},
+    {"number": 18, "image": "/static/images/stroll.webp", "car": "Aston Martin AMR26", "bio": "아스톤 마틴과 오랜 시간 함께해 온 그리드의 베테랑"},
+    {"number": 31, "image": "/static/images/ocon.webp", "car": "Haas VF-26", "bio": "하스 F1 팀으로 이적하여 새로운 도약을 노리는 프랑스 드라이버"},
+    {"number": 87, "image": "/static/images/bearman.webp", "car": "Haas VF-26", "bio": "페라리 주니어 출신, 하스에서 본격적인 풀 시즌을 시작하는 영건"},
+    {"number": 10, "image": "/static/images/gasly.webp", "car": "Alpine A226", "bio": "알핀의 에이스이자 승부사, 프랑스의 스피드 자존심"},
+    {"number": 43, "image": "/static/images/colapinto.webp", "car": "Alpine A226", "bio": "알핀 시트를 확보하며 그리드에 안착한 아르헨티나의 신성"},
+    {"number": 30, "image": "/static/images/lawson.webp", "car": "RB VCARB 02", "bio": "RB의 정식 시트를 께찬 뉴질랜드 출신의 무서운 실력파 레이서"},
+    {"number": 41, "image": "/static/images/lindblad.webp", "car": "RB VCARB 02", "bio": "RB 레이싱 가문에 합류한 주목받는 특급 루키 드라이버"},
+    {"number": 27, "image": "/static/images/hulkenberg.webp", "car": "Audi F1-26", "bio": "새롭게 합류한 아우디 F1 프로젝트의 든든한 선봉장"},
+    {"number": 5, "image": "/static/images/bortoleto.webp", "car": "Audi F1-26", "bio": "아우디의 미래를 책임질 브라질 출신의 2026 기대주 초신성"},
+    {"number": 77, "image": "/static/images/bottas.webp", "car": "Cadillac F1 Team", "bio": "새로운 캐딜락 팀의 중심을 잡아줄 노련한 베테랑 레이서"},
+    {"number": 11, "image": "/static/images/perez.webp", "car": "Cadillac F1 Team", "bio": "캐딜락 F1 팀으로 이적하여 새로운 도전을 시작하는 멕시칸 미니스터"}
+  ]
+}

@@ -1,3 +1,4 @@
+import os
 import sys
 import json
 import asyncio
@@ -6,9 +7,11 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from db import get_conn
+from db import get_conn, meta_all, meta_set
 from migrations import run_migrations
-from schemas import DriverStanding, ConstructorStanding, RecordingMeta
+from openf1 import _get, _utcnow, _stamp, _epoch   # OpenF1 호출·시간 헬퍼(공용)
+from results import JOLPICA, FIRST_RESULTS_YEAR, season_round_count
+from schemas import DriverStanding, ConstructorStanding, RecordingMeta, SeasonInfo
 
 # Windows 콘솔(cp949)이 못 찍는 문자가 로그에 섞여도 태스크가 죽지 않게 한다
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -21,21 +24,72 @@ app = FastAPI()
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 
+# ============================================================================
+# 시즌
+#   "지금이 몇 년 시즌인가"를 코드에 박아두지 않는다. 예전에는 2026 이 순위 URL·
+#   일정 조회·화면 제목에 전부 하드코딩돼 있어서, 시즌이 끝나면 일정이 비고
+#   새 시즌이 시작돼도 작년 순위를 계속 받아왔다.
+#
+#   기준은 '달력'이 아니라 '데이터'다:
+#     - 순위 시즌 = 순위 데이터가 실제로 있는 가장 최근 시즌 (app_meta 에 기록)
+#       → 1~3월처럼 새해인데 아직 1라운드 전이면 작년 최종 순위를 그대로 보여준다.
+#     - 오프시즌 = 다음 세션이 없거나, 다음 세션이 순위 시즌과 다른 해의 것일 때.
+# ============================================================================
+def _stored_season(conn):
+    """app_meta 에 적힌 순위 시즌 정보 → (year, round, total_rounds). 모르면 None."""
+    meta = meta_all(conn)
+
+    def num(key):
+        try:
+            return int(meta[key])
+        except (KeyError, ValueError):
+            return None
+
+    return num("standings_year"), num("standings_round"), num("season_rounds")
+
+
 # 데이터베이스 초기화: 스키마 마이그레이션 + 참조 데이터 적재 + 첫 순위 동기화
 def init_db():
     with get_conn() as conn:
         run_migrations(conn)          # 사용자 데이터가 든 표는 버전 순서대로 이관한다
-        _load_driver_profiles(conn.cursor())
+        year = _stored_season(conn)[0] or _utcnow().year
+        _load_driver_profiles(conn.cursor(), year)
 
     sync_standings()
 
 
-def _load_driver_profiles(cursor):
-    """드라이버 프로필 적재.
+# 드라이버 프로필 원본. 실행 위치(CWD)와 무관하게 찾도록 모듈 기준 절대경로로 둔다.
+PROFILES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                             "data", "driver_profiles.json")
 
-    이 표만 마이그레이션이 아니라 부팅할 때마다 통째로 다시 만든다. 사용자가 쓴 게
-    아니라 '코드가 원본인 참조 데이터'라서 버려도 잃을 게 없고, 아래 목록을 고치면
-    다음 재시작에 바로 반영되기 때문이다. (옛 이름 기반 PK 스키마도 여기서 정리된다.)
+
+def _profiles_for(year):
+    """year 시즌에 쓸 프로필 → (실제로 고른 시즌, 목록).
+
+    파일은 {"2026": [...], "2027": [...]} 처럼 시즌별로 나뉘어 있다. 해당 시즌이
+    아직 없으면 그 이전 시즌 중 가장 최근 것을 쓴다 — 새 시즌 데이터를 채우기 전에도
+    사진과 소개가 통째로 비지 않게 하기 위해서다(차량 모델명만 한 해 묵는다).
+    """
+    try:
+        with open(PROFILES_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, json.JSONDecodeError) as e:
+        print(f"드라이버 프로필 파일 로드 실패: {e}")
+        return None, []
+    seasons = sorted(int(k) for k in data if k.isdigit())
+    if not seasons:
+        return None, []
+    older = [y for y in seasons if y <= year]
+    pick = older[-1] if older else seasons[0]
+    return pick, data[str(pick)]
+
+
+def _load_driver_profiles(cursor, year):
+    """드라이버 프로필 적재 (원본: data/driver_profiles.json).
+
+    이 표만 마이그레이션이 아니라 부팅할 때마다(그리고 순위 시즌이 바뀔 때) 통째로
+    다시 만든다. 사용자가 쓴 게 아니라 '파일이 원본인 참조 데이터'라서 버려도 잃을 게
+    없고, 파일을 고치면 다음 재시작에 바로 반영되기 때문이다.
 
     drivers 를 참조하는 FK는 일부러 걸지 않는다. drivers 는 15분마다 통째로
     DELETE 후 재삽입되는 '캐시'라서, FK를 걸면
@@ -52,59 +106,64 @@ def _load_driver_profiles(cursor):
         career_bio TEXT NOT NULL
     )""")
 
-    # driver_number는 외부 API의 공식 카 넘버와 일치해야 한다
-    profiles = [
-        # 챔피언십 컨텐더
-        (1, "/static/images/norris.webp", "McLaren MCL38", "👑 현재 2026 챔피언십 1위 질주 중! 맥라렌의 새로운 시대"),
-        (3, "/static/images/verstappen.webp", "Red Bull Racing RB22", "World Champion 3회 / 현재 역전 추격 중"),
-        (6, "/static/images/hadjar.webp", "Red Bull Racing RB22", "레드불 시트를 꿰찬 막강한 잠재력의 신성 레이서"),
-        (16, "/static/images/leclerc.webp", "Ferrari SF-26", "모나코의 왕자이자 해밀턴과 함께하는 페라리 에이스"),
-        (44, "/static/images/hamilton.webp", "Ferrari SF-26", "스쿠데리아 페라리로 이적한 7회 챔피언 레전드"),
-        (81, "/static/images/piastri.webp", "McLaren MCL38", "무서운 성장세로 챔피언십을 위협하는 맥라렌의 특급 영건"),
+    picked, profiles = _profiles_for(year)
+    # number 는 외부 API의 공식 카 넘버와 일치해야 한다
+    cursor.executemany(
+        "INSERT OR REPLACE INTO driver_profiles VALUES (?, ?, ?, ?)",
+        [(p["number"], p["image"], p["car"], p["bio"]) for p in profiles])
+    print(f"driver_profiles 참조 데이터 {len(profiles)}건 적재 "
+          f"({year} 시즌용, 원본 {picked if picked else '없음'})")
 
-        # 나머지 그리드 드라이버
-        (63, "/static/images/russell.webp", "Mercedes-AMG F1 W17", "메르세데스의 새로운 퍼스트 드라이버, 실버 애로우의 스피드 마스터"),
-        (12, "/static/images/antonelli.webp", "Mercedes-AMG F1 W17", "이탈리아의 초신성 루키, 실버 애로우의 미래를 짊어진 주역"),
-        (23, "/static/images/albon.webp", "Williams FW48", "윌리엄스의 중심을 잡아주는 든든한 에이스 드라이버"),
-        (55, "/static/images/sainz.webp", "Williams FW48", "윌리엄스로 둥지를 튼 부드러운 운영의 마술사, 스페인 스피드스터"),
-        (14, "/static/images/alonso.webp", "Aston Martin AMR26", "패독의 살아있는 전설이자 아스톤 마틴의 노련한 심장"),
-        (18, "/static/images/stroll.webp", "Aston Martin AMR26", "아스톤 마틴과 오랜 시간 함께해 온 그리드의 베테랑"),
-        (31, "/static/images/ocon.webp", "Haas VF-26", "하스 F1 팀으로 이적하여 새로운 도약을 노리는 프랑스 드라이버"),
-        (87, "/static/images/bearman.webp", "Haas VF-26", "페라리 주니어 출신, 하스에서 본격적인 풀 시즌을 시작하는 영건"),
-        (10, "/static/images/gasly.webp", "Alpine A226", "알핀의 에이스이자 승부사, 프랑스의 스피드 자존심"),
-        (43, "/static/images/colapinto.webp", "Alpine A226", "알핀 시트를 확보하며 그리드에 안착한 아르헨티나의 신성"),
-        (30, "/static/images/lawson.webp", "RB VCARB 02", "RB의 정식 시트를 께찬 뉴질랜드 출신의 무서운 실력파 레이서"),
-        (41, "/static/images/lindblad.webp", "RB VCARB 02", "RB 레이싱 가문에 합류한 주목받는 특급 루키 드라이버"),
-        (27, "/static/images/hulkenberg.webp", "Audi F1-26", "새롭게 합류한 아우디 F1 프로젝트의 든든한 선봉장"),
-        (5, "/static/images/bortoleto.webp", "Audi F1-26", "아우디의 미래를 책임질 브라질 출신의 2026 기대주 초신성"),
-        (77, "/static/images/bottas.webp", "Cadillac F1 Team", "새로운 캐딜락 팀의 중심을 잡아줄 노련한 베테랑 레이서"),
-        (11, "/static/images/perez.webp", "Cadillac F1 Team", "캐딜락 F1 팀으로 이적하여 새로운 도전을 시작하는 멕시칸 미니스터")
-    ]
-    cursor.executemany("INSERT INTO driver_profiles VALUES (?, ?, ?, ?)", profiles)
-    print(f"driver_profiles 참조 데이터 {len(profiles)}건 적재")
+
+def _fetch_driver_standings(year):
+    """year 시즌 드라이버 순위(Jolpica).
+
+    반환: {"season", "round", "DriverStandings": [...]} / 아직 결과가 없는 시즌이면 None.
+    API 실패(네트워크·비정상 응답)는 예외로 올린다 — '결과 없음'과 구분해야
+    호출측이 작년 순위로 잘못 되돌아가지 않는다.
+    """
+    r = requests.get(f"{JOLPICA}/{year}/driverStandings.json?limit=100", timeout=8)
+    r.raise_for_status()
+    lists = r.json()["MRData"]["StandingsTable"]["StandingsLists"]
+    if not lists or not lists[0].get("DriverStandings"):
+        return None
+    return lists[0]
 
 
 # 드라이버/컨스트럭터 순위를 Jolpica에서 받아 DB에 반영 (시작 시 + 주기적)
-def sync_standings():
+def sync_standings(now=None):
+    """순위 데이터가 있는 가장 최근 시즌을 DB에 반영한다.
+
+    올해 시즌을 먼저 보고, 아직 1라운드 전이라 비어 있으면 작년(최종 순위)으로 간다.
+    올해 조회가 '실패'한 경우에는 작년으로 가지 않고 기존 데이터를 유지한다 — 시즌
+    중에 일시적 오류로 작년 순위가 덮어써지면 안 되기 때문이다.
+    """
+    now = now or _utcnow()
     try:
-        url = "https://api.jolpi.ca/ergast/f1/2026/driverStandings.json"
-        response = requests.get(url, timeout=8)
-        if response.status_code != 200:
-            print("순위 API 응답 실패, 기존 데이터 유지")
+        year = standings = None
+        for y in (now.year, now.year - 1):
+            standings = _fetch_driver_standings(y)
+            if standings:
+                year = y
+                break
+        if not standings:
+            print("순위 데이터가 있는 시즌이 없음, 기존 데이터 유지")
             return False
 
-        data = response.json()
-        standings_list = data["MRData"]["StandingsTable"]["StandingsLists"][0]["DriverStandings"]
-        if not standings_list:
-            return False
+        total_rounds = season_round_count(year)       # 모르면 None
+        try:
+            done_round = int(standings.get("round"))
+        except (TypeError, ValueError):
+            done_round = None
 
         with get_conn() as conn:
             cursor = conn.cursor()
+            prev_year = _stored_season(conn)[0]
             # drivers 가 constructors 를 참조하므로 자식(drivers)을 먼저 지운다
             cursor.execute("DELETE FROM drivers")
             cursor.execute("DELETE FROM constructors")
 
-            for item in standings_list:
+            for item in standings["DriverStandings"]:
                 points = int(item["points"])
                 driver_info = item["Driver"]
                 d_number = int(driver_info.get("permanentNumber", 0))
@@ -122,7 +181,14 @@ def sync_standings():
                 """, (c_id, c_name, points))
                 cursor.execute("INSERT INTO drivers VALUES (?, ?, ?, ?)", (d_number, d_name, c_id, points))
 
-        print("순위 동기화 완료 (Jolpica)")
+            # 이 순위가 어느 시즌·몇 라운드 것인지 같은 트랜잭션에 적는다
+            meta_set(conn, "standings_year", year)
+            meta_set(conn, "standings_round", done_round)
+            meta_set(conn, "season_rounds", total_rounds)
+            if year != prev_year:                     # 시즌이 바뀌면 프로필도 그 시즌 것으로
+                _load_driver_profiles(cursor, year)
+
+        print(f"순위 동기화 완료 (Jolpica {year} 시즌, R{done_round}/{total_rounds or '?'})")
         return True
     except Exception as e:
         print(f"순위 동기화 실패: {e}, 기존 데이터 유지")
@@ -161,6 +227,8 @@ def get_driver_standings():
     # 잡아먹고, 같은 루프에서 도는 라이브 타이밍 웹소켓 방송이 함께 끊긴다.
     # 평범한 def 로 선언하면 FastAPI 가 스레드풀에서 실행해 준다. (아래 동일)
     with get_conn() as conn:
+        year = _stored_season(conn)[0]
+        label = f"{year} 시즌" if year else "이번 시즌"
         rows = conn.execute("""
             SELECT
                 d.driver_number,
@@ -168,13 +236,13 @@ def get_driver_standings():
                 c.team_name AS team_name,
                 d.points,
                 COALESCE(p.image_url, '/static/images/default.svg') AS image_url,
-                COALESCE(p.car_model, '2026 규정 머신') AS car_model,
-                COALESCE(p.career_bio, '2026 시즌 활약 중인 그리드 레이서') AS career_bio
+                COALESCE(p.car_model, ?) AS car_model,
+                COALESCE(p.career_bio, ?) AS career_bio
             FROM drivers d
             JOIN constructors c ON d.team_id = c.team_id
             LEFT JOIN driver_profiles p ON d.driver_number = p.driver_number
             ORDER BY d.points DESC
-        """).fetchall()
+        """, (f"{label} 머신", f"{label} 그리드 드라이버")).fetchall()
 
     return [
         {
@@ -203,15 +271,12 @@ def get_constructor_standings():
 #     → 세션 종료 후 OpenF1 백필로 다시보기 생성(최근 3개 보관)
 #     → 세션 없으면 폴백 리플레이
 # ============================================================================
-import os
 import re
 import time as _time
 import traceback
 import xml.etree.ElementTree as ET
 import concurrent.futures
 from datetime import timedelta
-
-from openf1 import _get, _utcnow, _stamp, _epoch   # OpenF1 호출·시간 헬퍼(공용)
 
 REC_DIR = "recordings"          # 녹화 저장 폴더
 
@@ -672,13 +737,20 @@ async def ws_f1(websocket: WebSocket):
 
 
 # ============================================================================
-# 2026 시즌 일정 API (일정 탭 카운트다운용) — 시작 시 1회 로드 + 파일 캐시
-#     라이브 세션 중엔 OpenF1이 401로 막히므로, 성공 시 파일로 캐시해두고
+# 시즌 일정 (일정 탭 카운트다운 · 피드 수신 시간창 · 오프시즌 판정)
+#   - 올해 일정을 받고, 올해 남은 세션이 없으면 내년 일정까지 이어 붙인다.
+#     → 시즌이 끝나도 "다음 세션"이 비지 않고 내년 개막까지 카운트다운된다.
+#   - 시작 시 1회 + 6시간마다 다시 받는다(서버를 안 껐다 켜도 새 일정이 들어온다).
+#   - 라이브 세션 중엔 OpenF1이 401로 막히므로, 성공할 때마다 파일로 캐시해두고
 #     실패하면 캐시를 쓴다 → 라이브 중 재시작해도 일정 탭이 안 깨진다.
 # ============================================================================
-SCHED_CACHE = "schedule_2026.json"
-try:
-    SCHEDULE = sorted(
+SCHED_CACHE = "schedule_cache.json"
+SCHEDULE_REFRESH_SEC = 6 * 3600
+
+
+def _fetch_sessions(year):
+    """OpenF1 에서 year 시즌 세션 목록(시작 시각순)."""
+    return sorted(
         [
             {
                 "session_key": s["session_key"],
@@ -687,26 +759,146 @@ try:
                 "circuit": s.get("circuit_short_name", ""),
                 "start": s.get("date_start"),
                 "end": s.get("date_end"),
+                "year": year,
             }
-            for s in _get("sessions", {"year": 2026})
+            for s in _get("sessions", {"year": year})
             if s.get("date_start") and s.get("date_end")
         ],
         key=lambda x: x["start"],
     )
-    if not SCHEDULE:
-        raise RuntimeError("빈 응답")
-    with open(SCHED_CACHE, "w", encoding="utf-8") as f:
-        json.dump(SCHEDULE, f, ensure_ascii=False)
-    print(f"2026 일정 로드 완료: {len(SCHEDULE)} 세션 (캐시 저장)")
-except Exception as e:
-    # OpenF1 접근 실패(라이브 세션 차단 등) → 이전에 저장해 둔 캐시 사용
+
+
+def _fetch_schedule(now=None):
+    """올해 일정 + (올해 남은 세션이 없으면) 내년 일정. 올해 조회 실패는 예외."""
+    now = now or _utcnow()
+    ts = now.timestamp()
+    sched = _fetch_sessions(now.year)
+    if not any(_epoch(s["end"]) >= ts for s in sched):
+        try:
+            sched += _fetch_sessions(now.year + 1)
+        except Exception as e:      # 내년 일정은 '있으면 좋은 것' — 실패해도 올해 것은 쓴다
+            print(f"{now.year + 1} 일정 조회 실패(올해 일정만 사용): {e}")
+    return sched
+
+
+def _save_schedule_cache(sched):
     try:
-        with open(SCHED_CACHE, "r", encoding="utf-8") as f:
-            SCHEDULE = json.load(f)
-        print(f"OpenF1 일정 접근 실패 → 캐시 사용 ({len(SCHEDULE)} 세션): {e}")
-    except Exception:
-        SCHEDULE = []
-        print(f"일정 로드 실패 (캐시도 없음): {e}")
+        with open(SCHED_CACHE, "w", encoding="utf-8") as f:
+            json.dump(sched, f, ensure_ascii=False)
+    except OSError as e:
+        print(f"일정 캐시 저장 실패: {e}")
+
+
+def _load_schedule():
+    """시작 시 일정 로드. 실패하면 이전에 저장해 둔 캐시, 그것도 없으면 빈 목록."""
+    try:
+        sched = _fetch_schedule()
+        if not sched:
+            raise RuntimeError("빈 응답")
+        _save_schedule_cache(sched)
+        print(f"일정 로드 완료: {len(sched)} 세션 (캐시 저장)")
+        return sched
+    except Exception as e:
+        # OpenF1 접근 실패(라이브 세션 차단 등) → 이전에 저장해 둔 캐시 사용
+        try:
+            with open(SCHED_CACHE, "r", encoding="utf-8") as f:
+                sched = json.load(f)
+            print(f"OpenF1 일정 접근 실패 → 캐시 사용 ({len(sched)} 세션): {e}")
+            return sched
+        except Exception:
+            print(f"일정 로드 실패 (캐시도 없음): {e}")
+            return []
+
+
+SCHEDULE = _load_schedule()
+
+
+async def _schedule_refresher():
+    """6시간마다 일정을 다시 받는다. 실패하면 기존 일정을 그대로 둔다."""
+    global SCHEDULE
+    while True:
+        await asyncio.sleep(SCHEDULE_REFRESH_SEC)
+        try:
+            sched = await asyncio.to_thread(_fetch_schedule)
+            if sched:
+                SCHEDULE = sched
+                _save_schedule_cache(sched)
+        except Exception as e:
+            print(f"일정 갱신 실패, 기존 일정 유지: {e}")
+
+
+@app.on_event("startup")
+async def _start_schedule_refresher():
+    asyncio.create_task(_schedule_refresher())
+
+
+def _sched_year(s):
+    """세션이 속한 시즌. 옛 캐시 파일에는 year 가 없어 시작 시각에서 읽는다."""
+    return s.get("year") or int(s["start"][:4])
+
+
+def _season_info(now=None):
+    """순위 시즌(DB)과 일정을 합쳐 '지금 어느 시즌의 어떤 시점인지'를 정리한다."""
+    now = now or _utcnow()
+    ts = now.timestamp()
+    upcoming = [s for s in SCHEDULE if _epoch(s["end"]) >= ts]
+    nxt = upcoming[0] if upcoming else None
+
+    with get_conn() as conn:
+        year, rnd, total = _stored_season(conn)
+        # 오프시즌: 순위 시즌의 세션이 더 남아 있지 않다.
+        #   - 다음 세션이 아예 없거나(내년 일정 미발표)
+        #   - 다음 세션이 다른 해의 것(내년 개막 대기, 또는 새해인데 1라운드 전)
+        # 일정을 아예 못 받은 경우(SCHEDULE 비어 있음)는 '모름'이라 오프시즌으로 보지 않는다.
+        # 시즌 중에 일정 조회가 실패했다고 선두를 챔피언으로 내걸면 안 된다.
+        offseason = bool(year and SCHEDULE and (nxt is None or _sched_year(nxt) != year))
+        # 최종 확정: 마지막 레이스 직후 몇 시간은 순위가 아직 한 라운드 뒤처져 있다.
+        # 그 사이엔 '종료'지만 '확정'은 아니다. 총 라운드 수를 모르면 종료만으로 본다.
+        final = offseason and (total is None or (rnd or 0) >= total)
+
+        champion = team = None
+        if final:
+            d = conn.execute("""
+                SELECT d.driver_number, d.driver_name, c.team_name, d.points,
+                       COALESCE(p.image_url, '/static/images/default.svg') AS image_url
+                FROM drivers d
+                JOIN constructors c ON d.team_id = c.team_id
+                LEFT JOIN driver_profiles p ON d.driver_number = p.driver_number
+                ORDER BY d.points DESC LIMIT 1
+            """).fetchone()
+            if d:
+                champion = {"name": d["driver_name"], "team": d["team_name"],
+                            "number": d["driver_number"], "points": d["points"],
+                            "image_url": d["image_url"]}
+            c = conn.execute(
+                "SELECT team_name, points FROM constructors ORDER BY points DESC LIMIT 1"
+            ).fetchone()
+            if c:
+                team = {"team": c["team_name"], "points": c["points"]}
+
+    next_season = opener = None
+    if offseason:
+        next_season = _sched_year(nxt) if nxt else year + 1
+        race = next((s for s in upcoming
+                     if _sched_year(s) == next_season and s["name"] == "Race"), None)
+        if race:
+            opener = {"country": race["country"], "circuit": race["circuit"],
+                      "start": race["start"]}
+
+    top = year or now.year
+    return {
+        "year": year, "round": rnd, "total_rounds": total,
+        "offseason": offseason, "final": final,
+        "champion": champion, "constructor_champion": team,
+        "next_season": next_season, "opener": opener,
+        "result_years": list(range(top, FIRST_RESULTS_YEAR - 1, -1)),
+    }
+
+
+# def 인 이유는 위 순위 API와 같다(DB 호출이 블로킹 → 스레드풀에서 실행).
+@app.get("/api/season", response_model=SeasonInfo)
+def get_season():
+    return _season_info()
 
 
 # 녹화 파일은 한 개가 20MB쯤 된다. 목록을 보여주려고 매번 통째로 파싱하면

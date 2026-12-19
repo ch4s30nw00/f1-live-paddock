@@ -361,6 +361,15 @@
         .cd-timer { font-size: 46px; font-weight: 800; letter-spacing: -1px; color: var(--text); font-variant-numeric: var(--num); line-height: 1.1; }
         .cd-when { color: var(--text-3); font-size: var(--fs-md); margin-top: var(--s4); font-variant-numeric: var(--num); }
         .cd-when a { color: var(--f1-red); font-weight: 600; text-decoration: none; }
+        /* 오프시즌 카드 — 시즌이 끝나면 일정 탭 위에 챔피언과 다음 시즌 개막전을 보여준다 */
+        .champ-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s4); }
+        .champ { display: flex; align-items: center; gap: var(--s4); padding: var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--team); border-radius: var(--r2); min-width: 0; }
+        .champ img { width: 72px; height: 72px; flex: 0 0 auto; border-radius: var(--r2); object-fit: cover; background: var(--surface-3); }
+        .champ-text { min-width: 0; }
+        .champ-label { color: var(--gold); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .7px; text-transform: uppercase; }
+        .champ-name { font-size: var(--fs-xl); font-weight: 800; letter-spacing: -.3px; line-height: 1.25; overflow-wrap: anywhere; }
+        .champ-meta { color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); }
+        .offseason-note { margin: var(--s4) 0 0; }
         .sched-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); transition: background .12s; }
         .sched-row:hover { background: var(--surface-2); }
         .sched-row:last-child { border-bottom: none; }
@@ -407,7 +416,7 @@
             </svg>
             <h1>F1 <span class="accent">라이브 패독</span></h1>
         </div>
-        <p class="tagline">실시간 데이터 스트리밍 파이프라인 &amp; 2026 통합 대시보드</p>
+        <p class="tagline" id="tagline">실시간 데이터 스트리밍 파이프라인 &amp; 통합 대시보드</p>
 
         <nav class="nav-tabs" aria-label="주요 메뉴">
             <button class="tab-btn active" onclick="switchTab('tab-news')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5h13v14H5a1 1 0 0 1-1-1V5Z"/><path d="M17 8h3v9a2 2 0 0 1-2 2"/><path d="M7 8h7M7 12h7M7 16h4"/></svg>뉴스 &amp; 영상</button>
@@ -504,7 +513,7 @@
 
     <div id="tab-drivers" class="tab-content">
         <div class="card">
-            <h2>2026 드라이버 챔피언십 순위 (선수 클릭 시 상세 프로필 팝업)</h2>
+            <h2 id="h-drivers">드라이버 챔피언십 순위 (선수 클릭 시 상세 프로필 팝업)</h2>
             <table>
                 <thead><tr><th>순위</th><th>번호</th><th>이름</th><th>팀</th><th>포인트</th></tr></thead>
                 <tbody id="driver-table"></tbody>
@@ -514,7 +523,7 @@
 
     <div id="tab-constructors" class="tab-content">
         <div class="card">
-            <h2>2026 컨스트럭터 팀 순위</h2>
+            <h2 id="h-constructors">컨스트럭터 팀 순위</h2>
             <table>
                 <thead><tr><th>순위</th><th>팀 이름</th><th>챔피언십 포인트</th></tr></thead>
                 <tbody id="constructor-table"></tbody>
@@ -524,12 +533,17 @@
 
     <div id="tab-lineup" class="tab-content">
         <div class="card">
-            <h2>2026 그리드 드라이버 라인업</h2>
+            <h2 id="h-lineup">그리드 드라이버 라인업</h2>
             <div class="grid-layout" id="lineup-grid"></div>
         </div>
     </div>
 
     <div id="tab-schedule" class="tab-content">
+        <div class="card" id="offseason-card" style="display:none;">
+            <h2 id="offseason-title">시즌 종료</h2>
+            <div id="offseason-body"></div>
+            <p class="muted offseason-note" id="offseason-note"></p>
+        </div>
         <div class="card">
             <h2>다음 세션 카운트다운</h2>
             <div class="countdown-box">
@@ -539,7 +553,7 @@
             </div>
         </div>
         <div class="card">
-            <h2>다가오는 세션 (2026 시즌)</h2>
+            <h2 id="h-upcoming">다가오는 세션</h2>
             <div id="schedule-list"><p style="color:#666;">불러오는 중...</p></div>
         </div>
     </div>
@@ -582,7 +596,7 @@
         <div class="profile-info">
             <p><strong>소속 팀:</strong> <span id="modal-team">--</span></p>
             <p><strong>드라이버 넘버:</strong> <span id="modal-number">--</span></p>
-            <p><strong>현재 챔피언십 포인트:</strong> <span id="modal-points" style="color: #ffcc00; font-weight: bold;">-- pts</span></p>
+            <p><strong id="modal-points-label">현재 챔피언십 포인트:</strong> <span id="modal-points" style="color: #ffcc00; font-weight: bold;">-- pts</span></p>
             <p><strong>주행 머신 모델:</strong> <span id="modal-car">--</span></p>
             <p><strong>요약 커리어:</strong> <span id="modal-career">--</span></p>
         </div>
@@ -1405,11 +1419,13 @@
 
     // 경기 결과 탭: 연도 선택 → GP 목록 → 세션별 결과
     let resultsLoaded = false;
-    let resYear = 2026;
+    // 연도 목록은 /api/season 이 준다(applySeason). 아래는 그 전에 잠깐 쓰는 기본값.
+    let RES_YEARS = [];
+    for (let y = new Date().getFullYear(); y >= 2022; y--) RES_YEARS.push(y);
+    let resYear = RES_YEARS[0];
     let curGp = null, curSess = null;
     const resCache = {};   // year -> GP 목록
     const gpCache = {};    // "year_round" -> 상세(완료된 주말만)
-    const RES_YEARS = [2026, 2025, 2024, 2023, 2022];
     const SESS_ORDER = ['fp1', 'fp2', 'fp3', 'sprint_quali', 'sprint', 'qualifying', 'race'];
     const SESS_LABEL = { fp1: 'FP1', fp2: 'FP2', fp3: 'FP3', sprint_quali: '스프린트 퀄리',
                          sprint: '스프린트', qualifying: '퀄리파잉', race: '레이스' };
@@ -1509,6 +1525,87 @@
             </tr>`).join('') + '</tbody></table>';
     }
 
+    // 시즌 정보 — 화면의 연도·'최종 순위' 표기·오프시즌 카드는 전부 여기서 나온다.
+    // (예전엔 2026 이 HTML과 JS에 박혀 있어 시즌이 바뀌면 손으로 고쳐야 했다)
+    let SEASON = null;
+
+    async function loadSeason() {
+        try {
+            const res = await fetch('/api/season');
+            if (!res.ok) return;
+            SEASON = await res.json();
+        } catch (e) { console.error("시즌 정보 로드 실패", e); return; }
+        applySeason();
+    }
+
+    function applySeason() {
+        const s = SEASON;
+        const y = s.year ? s.year + ' ' : '';
+        const word = s.final ? '최종 순위' : '순위';
+        const set = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+        set('tagline', `실시간 데이터 스트리밍 파이프라인 & ${y}통합 대시보드`);
+        set('h-drivers', `${y}드라이버 챔피언십 ${word} (선수 클릭 시 상세 프로필 팝업)`);
+        set('h-constructors', `${y}컨스트럭터 팀 ${word}`);
+        set('h-lineup', `${y}그리드 드라이버 라인업`);
+        const schedYear = s.offseason ? s.next_season : s.year;
+        set('h-upcoming', schedYear ? `다가오는 세션 (${schedYear} 시즌)` : '다가오는 세션');
+        set('modal-points-label', s.final ? '최종 챔피언십 포인트:' : '현재 챔피언십 포인트:');
+
+        // 결과 탭 연도 — 사용자가 아직 탭을 열지 않았을 때만 기본 선택을 바꾼다
+        if (s.result_years && s.result_years.length) {
+            RES_YEARS = s.result_years;
+            if (!resultsLoaded) resYear = RES_YEARS[0];
+            else initResults();
+        }
+
+        renderOffseason();
+        if (lastSchedule) renderSchedule(lastSchedule);   // '예정된 세션 없음' 문구를 시즌에 맞게
+    }
+
+    function renderOffseason() {
+        const s = SEASON;
+        const card = document.getElementById('offseason-card');
+        if (!s || !s.offseason) { card.style.display = 'none'; return; }
+        card.style.display = '';
+        document.getElementById('offseason-title').textContent = `${s.year} 시즌 종료`;
+
+        let body = '';
+        if (s.final && s.champion) {
+            const c = s.champion, t = s.constructor_champion;
+            body = `<div class="champ-wrap">
+                <div class="champ" style="--team:${teamColor(c.team)}">
+                    <img src="${esc(c.image_url)}" alt="${esc(c.name)}"
+                         onerror="this.onerror=null; this.src='/static/images/default.svg';">
+                    <div class="champ-text">
+                        <div class="champ-label">드라이버 챔피언</div>
+                        <div class="champ-name">${esc(c.name)}</div>
+                        <div class="champ-meta">${esc(c.team)} · ${c.points} pts</div>
+                    </div>
+                </div>` + (t ? `
+                <div class="champ" style="--team:${teamColor(t.team)}">
+                    <div class="champ-text">
+                        <div class="champ-label">컨스트럭터 챔피언</div>
+                        <div class="champ-name">${esc(t.team)}</div>
+                        <div class="champ-meta">${t.points} pts</div>
+                    </div>
+                </div>` : '') + `</div>`;
+        } else {
+            body = '<p class="muted">마지막 레이스 결과를 반영해 최종 순위를 집계하는 중입니다.</p>';
+        }
+        document.getElementById('offseason-body').innerHTML = body;
+
+        const o = s.opener;
+        document.getElementById('offseason-note').innerHTML = o
+            ? `<b>${s.next_season} 시즌 개막전</b> · ${esc(o.country)} (${esc(o.circuit)}) · ${fmtWhen(o.start)}`
+            : `${s.next_season} 시즌 일정은 아직 발표되지 않았습니다.`;
+    }
+
+    // 오프시즌에 예측 게임이 비어 있는 이유를 알려주는 문구 (시즌 중이면 빈 문자열)
+    function offseasonPredictionMsg() {
+        if (!SEASON || !SEASON.offseason) return '';
+        return `${SEASON.year} 시즌이 끝났습니다. ${SEASON.next_season} 시즌 개막전 라운드가 확정되면 예측이 열립니다.`;
+    }
+
     // 일정 탭: 다음 세션 카운트다운 + 다가오는 세션 목록
     let countdownTimer = null;
 
@@ -1527,7 +1624,10 @@
         } catch (e) { console.error("일정 로드 실패", e); }
     }
 
+    let lastSchedule = null;   // 시즌 정보가 나중에 도착하면 같은 데이터로 다시 그린다
+
     function renderSchedule(data) {
+        lastSchedule = data;
         // (1) 다가오는 세션 목록
         const list = document.getElementById('schedule-list');
         const upcoming = data.upcoming || [];
@@ -1544,9 +1644,10 @@
         const cdTimer = document.getElementById('cd-timer');
         const cdWhen = document.getElementById('cd-when');
         if (!next) {
-            cdSession.innerText = '예정된 세션 없음';
+            const off = SEASON && SEASON.offseason;
+            cdSession.innerText = off ? `${SEASON.year} 시즌 종료` : '예정된 세션 없음';
             cdTimer.innerText = '--:--:--';
-            cdWhen.innerText = '';
+            cdWhen.innerText = off ? `${SEASON.next_season} 시즌 일정이 발표되면 카운트다운이 시작됩니다` : '';
             return;
         }
         cdSession.innerText = `${next.country} · ${next.name}`;
@@ -1600,7 +1701,7 @@
             const schedData = await schedRes.json();
             const races = schedData.upcoming.filter(s => s.name === 'Race');
             if (!races.length) {
-                el.innerHTML = '<p style="color:#888;">다음 레이스가 없습니다.</p>';
+                el.innerHTML = `<p style="color:#888;">${offseasonPredictionMsg() || '다음 레이스가 없습니다.'}</p>`;
                 return;
             }
 
@@ -1619,7 +1720,7 @@
                 console.warn("시즌 레이스 목록 로드 실패:", e);
             }
             if (!round) {
-                el.innerHTML = '<p style="color:#888;">다음 레이스 정보를 불러오지 못했습니다.</p>';
+                el.innerHTML = `<p style="color:#888;">${offseasonPredictionMsg() || '다음 레이스 정보를 불러오지 못했습니다.'}</p>`;
                 return;
             }
 
@@ -1838,6 +1939,7 @@
 
     window.onload = () => {
         tmapInit();                             // 서킷 맵 캔버스 준비
+        loadSeason();                           // 시즌 연도·오프시즌 여부 (제목과 일정 탭이 쓴다)
         loadDriverStandings();
         loadConstructorStandings();
         loadSchedule();
