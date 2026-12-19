@@ -2,7 +2,9 @@
 
   레이스·퀄리파잉·스프린트 = Jolpica/Ergast (전 시즌 지원)
   FP1·2·3 + 스프린트 퀄리파잉 = OpenF1 session_result (2023 시즌부터 존재)
+  레이스 부가 정보(race_extra) = 피트스톱(Jolpica) + 타이어 스틴트·날씨(OpenF1, 2023~)
   끝난 그랑프리는 results_cache/ 에 영구 캐시 → 과거 시즌은 API 재호출 없음
+  (응답 구조가 바뀌면 GP_SCHEMA 를 올린다 → 예전 캐시는 열어 볼 때 다시 받는다)
 
 OpenF1 접근(_get)과 시간 헬퍼(_epoch/_utcnow)는 라이브 엔진과 공유하는데, 공용 모듈
 openf1.py 에서 가져온다(server 를 역참조하지 않아 순환 import가 없다).
@@ -181,27 +183,96 @@ def _drv_name(r):
     return f'{d.get("givenName", "")} {d.get("familyName", "")}'.strip()
 
 
+def _driver_id(r):
+    return (r.get("Driver") or {}).get("driverId")
+
+
 def _rows_race(results):
-    return [{
-        "pos": r.get("positionText") or r.get("position", ""),
-        "num": r.get("number", ""),
-        "driver": _drv_name(r),
-        "team": r.get("Constructor", {}).get("name", ""),
-        "grid": r.get("grid", ""),
-        "laps": r.get("laps", ""),
-        "time": (r.get("Time") or {}).get("time") or r.get("status", ""),
-        "points": r.get("points", "0"),
-    } for r in results]
+    rows = []
+    for r in results:
+        fl = r.get("FastestLap") or {}
+        rank = fl.get("rank")
+        rows.append({
+            "pos": r.get("positionText") or r.get("position", ""),
+            "num": r.get("number", ""),
+            "id": _driver_id(r),                 # 드라이버 상세 페이지로 가는 열쇠
+            "code": (r.get("Driver") or {}).get("code", ""),
+            "driver": _drv_name(r),
+            "team": r.get("Constructor", {}).get("name", ""),
+            "grid": r.get("grid", ""),
+            "laps": r.get("laps", ""),
+            "time": (r.get("Time") or {}).get("time") or r.get("status", ""),
+            "status": r.get("status", ""),
+            "points": r.get("points", "0"),
+            # 본인 베스트 랩. fl_rank 1 이 그 레이스의 패스티스트 랩
+            "fl_rank": int(rank) if str(rank or "").isdigit() else None,
+            "fl_lap": fl.get("lap", ""),
+            "fl_time": (fl.get("Time") or {}).get("time", ""),
+        })
+    return rows
 
 
 def _rows_quali(results):
     return [{
         "pos": r.get("position", ""),
         "num": r.get("number", ""),
+        "id": _driver_id(r),
         "driver": _drv_name(r),
         "team": r.get("Constructor", {}).get("name", ""),
         "q1": r.get("Q1", ""), "q2": r.get("Q2", ""), "q3": r.get("Q3", ""),
     } for r in results]
+
+
+# ---- 레이스 부가 정보: 피트스톱 (Jolpica, 2011~) ----
+PIT_PAGE = 100
+PIT_MAX = 300            # 한 레이스에 이보다 많을 일은 없다(무한 루프 방지)
+
+
+def _fetch_pitstops(year, rnd):
+    """{driverId: [{"lap": 14, "duration": "21.464"}, ...]} — duration 은 피트레인 통과 시간."""
+    out, offset = {}, 0
+    while offset < PIT_MAX:
+        d = _jolpi(f"{year}/{rnd}/pitstops.json?limit={PIT_PAGE}&offset={offset}")
+        races = d["RaceTable"]["Races"]
+        stops = races[0].get("PitStops", []) if races else []
+        for p in stops:
+            lap = p.get("lap", "")
+            out.setdefault(p.get("driverId", ""), []).append(
+                {"lap": int(lap) if str(lap).isdigit() else None, "duration": p.get("duration", "")})
+        offset += PIT_PAGE
+        total = d.get("total", "0")
+        if not stops or offset >= (int(total) if str(total).isdigit() else 0):
+            break
+    out.pop("", None)
+    return out
+
+
+# ---- 레이스 부가 정보: 타이어 스틴트 · 날씨 (OpenF1, 2023~) ----
+def _stints_by_driver(rows):
+    """OpenF1 stints → {카 넘버(문자열): [{"compound", "from", "to", "age"}, ...]} (스틴트 순)."""
+    out = {}
+    for x in sorted(rows, key=lambda x: (x.get("driver_number") or 0, x.get("stint_number") or 0)):
+        n, a, b = x.get("driver_number"), x.get("lap_start"), x.get("lap_end")
+        if n is None or not isinstance(a, int) or not isinstance(b, int) or b < a:
+            continue                              # 랩 범위가 없는 스틴트는 그릴 수 없다
+        out.setdefault(str(n), []).append({
+            "compound": (x.get("compound") or "UNKNOWN").upper(),
+            "from": a, "to": b,
+            "age": x.get("tyre_age_at_start") or 0,   # 0 = 새 타이어
+        })
+    return out
+
+
+def _weather_summary(rows):
+    """OpenF1 weather(분 단위 표본) → 평균 기온·노면 온도와 비 여부. 표본이 없으면 None."""
+    def avg(key):
+        vals = [r[key] for r in rows if isinstance(r.get(key), (int, float))]
+        return round(sum(vals) / len(vals), 1) if vals else None
+
+    if not rows:
+        return None
+    return {"air": avg("air_temperature"), "track": avg("track_temperature"),
+            "rain": any((r.get("rainfall") or 0) > 0 for r in rows)}
 
 
 # ---- OpenF1: FP1·2·3 + 스프린트 퀄리파잉 결과 (2023+) ----
@@ -216,11 +287,10 @@ def _openf1_meetings(year):
     return _openf1_meet_cache[year]
 
 
-def _openf1_practice_results(year, race_date):
-    """레이스 날짜로 OpenF1 미팅을 찾아 FP·스프린트퀄리 결과를 가져온다."""
-    out = {}
-    if year < 2023 or not race_date:          # OpenF1 데이터는 2023 시즌부터
-        return out
+def _openf1_meeting_key(year, race_date):
+    """레이스 날짜로 OpenF1 미팅을 찾는다(없으면 None). OpenF1 데이터는 2023 시즌부터."""
+    if year < 2023 or not race_date:
+        return None
     target = datetime.fromisoformat(race_date).replace(tzinfo=timezone.utc).timestamp()
     best = None
     for m in _openf1_meetings(year):
@@ -230,18 +300,36 @@ def _openf1_practice_results(year, race_date):
             continue
         if diff < 5 * 86400 and (best is None or diff < best[0]):
             best = (diff, m)
-    if not best:
-        return out
-    mk = best[1]["meeting_key"]
+    return best[1]["meeting_key"] if best else None
 
-    name_map = {"Practice 1": "fp1", "Practice 2": "fp2", "Practice 3": "fp3",
-                "Sprint Shootout": "sprint_quali",      # 2023 명칭
-                "Sprint Qualifying": "sprint_quali"}    # 2024+ 명칭
+
+_OPENF1_SESSIONS = {"Practice 1": "fp1", "Practice 2": "fp2", "Practice 3": "fp3",
+                    "Sprint Shootout": "sprint_quali",      # 2023 명칭
+                    "Sprint Qualifying": "sprint_quali",    # 2024+ 명칭
+                    "Race": "race"}
+_PRACTICE_KEYS = ("fp1", "fp2", "fp3", "sprint_quali")
+
+
+def _openf1_session_keys(mk):
+    """미팅의 세션 → {"fp1": session_key, ..., "race": session_key}."""
     smap = {}
     for s in _get("sessions", {"meeting_key": mk}):
-        k = name_map.get(s.get("session_name", ""))
+        k = _OPENF1_SESSIONS.get(s.get("session_name", ""))
         if k:
             smap[k] = s["session_key"]
+    return smap
+
+
+def _openf1_practice_results(year, race_date, mk=None, smap=None):
+    """FP·스프린트퀄리 결과 {"fp1": rows, ...}. mk·smap 을 주면 다시 찾지 않는다."""
+    out = {}
+    if mk is None:
+        mk = _openf1_meeting_key(year, race_date)
+    if mk is None:
+        return out
+    if smap is None:
+        smap = _openf1_session_keys(mk)
+    smap = {k: v for k, v in smap.items() if k in _PRACTICE_KEYS}
     if not smap:
         return out
 
@@ -282,11 +370,23 @@ def _openf1_practice_results(year, race_date):
     return out
 
 
+def _openf1_race_extra(race_sk):
+    """레이스 세션의 타이어 스틴트와 날씨. 실패는 예외로 올린다(호출한 쪽이 '덜 받음'으로 표시)."""
+    _time.sleep(0.3)
+    stints = _stints_by_driver(_get("stints", {"session_key": race_sk}))
+    _time.sleep(0.3)
+    weather = _weather_summary(_get("weather", {"session_key": race_sk}))
+    return stints, weather
+
+
 # ---- 그랑프리 상세 (세션별 결과 묶음) ----
+GP_SCHEMA = 2            # 응답 구조 버전 (2: 드라이버 id·베스트 랩·race_extra 추가)
+
+
 def _fetch_gp_detail(year, rnd):
     races = _res_cache_read(f"races_{year}.json") or _fetch_year_races(year)
     meta = next((r for r in races if r["round"] == rnd), {})
-    detail = {"year": year, "round": rnd,
+    detail = {"v": GP_SCHEMA, "year": year, "round": rnd,
               "name": meta.get("name", ""), "circuit": meta.get("circuit", ""),
               "date": meta.get("date", ""), "sessions": {}}
 
@@ -301,30 +401,72 @@ def _fetch_gp_detail(year, rnd):
         if s and s[0].get("SprintResults"):
             detail["sessions"]["sprint"] = _rows_race(s[0]["SprintResults"])
 
+    # 레이스 부가 정보 — 하나라도 '실패'하면 partial 로 표시해 영구 캐시하지 않는다.
+    # (데이터가 원래 없는 것은 실패가 아니다: 2022 이전의 스틴트, 피트스톱 없는 레이스)
+    extra = {"pit": {}, "stints": {}, "weather": None}
+    partial = False
+    if detail["sessions"].get("race"):
+        try:
+            extra["pit"] = _fetch_pitstops(year, rnd)
+        except Exception as e:
+            partial = True
+            print(f"피트스톱 로드 실패({year} R{rnd}): {e}")
+
     try:
-        detail["sessions"].update(_openf1_practice_results(year, detail["date"]))
+        mk = _openf1_meeting_key(year, detail["date"])
+        smap = _openf1_session_keys(mk) if mk is not None else {}
+        detail["sessions"].update(_openf1_practice_results(year, detail["date"], mk, smap))
+        if smap.get("race") and detail["sessions"].get("race"):
+            try:
+                extra["stints"], extra["weather"] = _openf1_race_extra(smap["race"])
+            except Exception as e:
+                partial = True
+                print(f"스틴트·날씨 로드 실패({year} R{rnd}): {e}")
     except Exception as e:
         print(f"OpenF1 FP/SQ 결과 로드 실패({year} R{rnd}): {e}")
+
+    detail["race_extra"] = extra
+    if partial:
+        detail["partial"] = True
     return detail
 
 
 def _gp_complete(detail):
-    """레이스 결과가 있고 (2023+면) FP1도 확보됐을 때만 '완성'으로 보고 영구 캐시."""
+    """레이스 결과가 있고 (2023+면) FP1도 확보됐을 때만 '완성'."""
     ss = detail.get("sessions", {})
     return bool(ss.get("race")) and (detail["year"] < 2023 or bool(ss.get("fp1")))
+
+
+def _gp_cacheable(detail):
+    """영구 캐시해도 되는가: 완성됐고, 지금 구조이고, 부가 정보를 덜 받지 않았을 때."""
+    return (_gp_complete(detail) and detail.get("v") == GP_SCHEMA
+            and not detail.get("partial"))
+
+
+# 아직 영구 캐시할 수 없는 그랑프리(방금 끝난 주말, 부가 정보를 덜 받은 경우)는 열 때마다
+# 외부 API 를 10번쯤 부른다. 홈이 '최근 그랑프리'를 매번 여니, 잠깐은 방금 받은 것을 돌려준다.
+GP_RETRY_SEC = 120
+_gp_recent = {}          # (year, rnd) -> (받은 시각, detail)
 
 
 @router.get("/api/results/{year}/{rnd}")
 async def api_results_gp(year: int, rnd: int):
     cname = f"gp_{year}_{rnd}.json"
     cached = _res_cache_read(cname)
-    if cached and _gp_complete(cached):
+    if cached and _gp_cacheable(cached):
         return cached
+    recent = _gp_recent.get((year, rnd))
+    if recent and _time.time() - recent[0] < GP_RETRY_SEC:
+        return recent[1]
     try:
         detail = await asyncio.to_thread(_fetch_gp_detail, year, rnd)
     except Exception as e:
         print(f"GP 결과 로드 실패({year} R{rnd}): {e}")
+        # 예전 구조의 캐시라도 빈 화면보다 낫다(화면은 없는 항목을 건너뛴다)
         return cached or {"year": year, "round": rnd, "name": "", "sessions": {}}
-    if _gp_complete(detail):
+    if _gp_cacheable(detail):
         _res_cache_write(cname, detail)
+        _gp_recent.pop((year, rnd), None)
+    else:
+        _gp_recent[(year, rnd)] = (_time.time(), detail)
     return detail
