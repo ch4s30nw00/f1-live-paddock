@@ -526,6 +526,21 @@
         .btn-vote { padding: var(--s2) var(--s4); background: var(--surface-3); color: var(--text-2); border: 1px solid var(--border-2); border-radius: var(--r1); cursor: pointer; font-weight: 600; font-family: inherit; font-size: var(--fs-md); transition: .15s; white-space: nowrap; }
         .btn-vote:hover { background: var(--border-2); color: var(--text); }
         .btn-vote.active { background: var(--f1-red); color: #fff; border-color: var(--f1-red); }
+        /* 마감 안내 — 열려 있을 때는 남은 시간, 잠기면 빨간 띠 */
+        .pred-deadline { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); margin-bottom: var(--s4); padding: var(--s3) var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--border-2); border-radius: var(--r1); font-size: var(--fs-md); color: var(--text-2); }
+        .pred-deadline b { color: var(--text); font-variant-numeric: var(--num); }
+        .pred-deadline.locked { border-left-color: var(--f1-red); }
+        .pred-deadline.locked b { color: var(--f1-red); }
+        /* 리더보드 */
+        .lb-table td { font-variant-numeric: var(--num); }
+        /* 순위 배지: 공통 규칙은 '몇 번째 줄인가'로 칠하는데, 여기는 동점(1, 1, 3)과 맨 아래 붙는 내 줄이 있어 순위로 칠한다 */
+        .lb-table tbody tr .rank-badge { background: var(--surface-3); color: var(--text-2); }
+        .lb-table tbody tr .rank-badge.r1 { background: var(--f1-red); color: #fff; }
+        .lb-table tbody tr .rank-badge.r2, .lb-table tbody tr .rank-badge.r3 { background: var(--border-2); color: var(--text); }
+        .lb-table tr.lb-me td { background: rgba(255, 24, 1, .07); }
+        .lb-table tr.lb-gap td { padding: var(--s1) 0; color: var(--text-3); text-align: center; border-bottom: 1px solid var(--border); }
+        .lb-name { font-weight: 700; overflow-wrap: anywhere; }
+        @media (max-width: 640px) { .lb-played { display: none; } }   /* 좁은 화면: 이름이 쪼개지지 않게 참여 열을 접는다 */
 
         /* ---------- 반응형 ---------- */
         @media (max-width: 640px) {
@@ -763,6 +778,10 @@
         <div class="card">
             <h2>우승자 예측 게임</h2>
             <div id="prediction-section"><p style="color:#666;">불러오는 중...</p></div>
+        </div>
+        <div class="card">
+            <h2 id="h-leaderboard">예측 리더보드</h2>
+            <div id="leaderboard-section"><p class="muted">불러오는 중...</p></div>
         </div>
         <div class="card">
             <h2>게시글<span class="post-count" id="post-count"></span></h2>
@@ -2496,52 +2515,30 @@
         loadPosts();
     }
 
-    let nextRace = null;
+    let nextRace = null;       // 서버가 정한 '지금 예측을 받는 레이스' (마감 시각·잠김 여부 포함)
+    let predReloadTimer = null;
 
     async function loadPredictions() {
         const el = document.getElementById('prediction-section');
+        loadLeaderboard();
         try {
-            // 1. 다음 레이스 찾기
-            const schedRes = await fetch('/api/schedule');
-            const schedData = await schedRes.json();
-            const races = schedData.upcoming.filter(s => s.name === 'Race');
-            if (!races.length) {
-                el.innerHTML = `<p style="color:#888;">${offseasonPredictionMsg() || '다음 레이스가 없습니다.'}</p>`;
+            // 1. 지금 다루는 레이스 — 서버가 정한다(마감 판정도 서버가 한다)
+            nextRace = (await (await fetch('/api/predictions/open')).json()).race;
+            if (!nextRace) {
+                el.innerHTML = `<p style="color:#888;">${offseasonPredictionMsg() || '예측할 다음 레이스가 아직 없습니다.'}</p>`;
                 return;
             }
-
-            const nextRaceSession = races[0];
-            const raceDate = new Date(nextRaceSession.start);
-            const year = raceDate.getFullYear();
-
-            // 서버에 캐시된 시즌 레이스 목록에서 '레이스 날짜'로 라운드 찾기
-            let round = null, raceName = '';
-            const raceDay = nextRaceSession.start.slice(0, 10);   // "2026-07-05"
-            try {
-                const list = await (await fetch(`/api/results/${year}`)).json();
-                const hit = list.find(r => r.date === raceDay);
-                if (hit) { round = hit.round; raceName = hit.name; }
-            } catch (e) {
-                console.warn("시즌 레이스 목록 로드 실패:", e);
-            }
-            if (!round) {
-                el.innerHTML = `<p style="color:#888;">${offseasonPredictionMsg() || '다음 레이스 정보를 불러오지 못했습니다.'}</p>`;
-                return;
-            }
-
-            nextRace = { year, round, name: raceName || nextRaceSession.country, circuit: nextRaceSession.circuit };
+            const { year, round } = nextRace;
 
             // 2. 예측 현황 로드
-            const predRes = await fetch(`/api/predictions/${year}/${round}`);
-            const predictions = await predRes.json();
+            const predictions = await (await fetch(`/api/predictions/${year}/${round}`)).json();
 
             // 3. 내 예측 로드
             let myVote = null;
             try {
                 const myRes = await fetch('/api/my-predictions');
                 if (myRes.ok) {
-                    const myPreds = await myRes.json();
-                    const myPred = myPreds.find(p => p.year === year && p.round === round);
+                    const myPred = (await myRes.json()).find(p => p.year === year && p.round === round);
                     if (myPred) myVote = myPred.driver;
                 }
             } catch (e) {
@@ -2549,10 +2546,25 @@
             }
 
             await renderPredictions(predictions, myVote);
+
+            // 마감 시각이 지나면 스스로 잠긴 화면으로 바꾼다(setTimeout 한계 때문에 하루 안쪽일 때만).
+            // 남은 시간은 서버가 준 값을 쓴다 — 기기 시계가 틀려도 잠김 여부가 어긋나지 않게.
+            clearTimeout(predReloadTimer);
+            const left = nextRace.seconds_left * 1000;
+            if (!nextRace.locked && left < 86400000) predReloadTimer = setTimeout(loadPredictions, left + 1500);
         } catch (e) {
             console.error("예측 로드 실패:", e);
             el.innerHTML = '<p style="color:#888;">예측 로드 실패</p>';
         }
+    }
+
+    // "2일 3시간", "5시간 12분", "8분"
+    function timeLeft(ms) {
+        const m = Math.max(0, Math.floor(ms / 60000));
+        const d = Math.floor(m / 1440), h = Math.floor(m % 1440 / 60), mi = m % 60;
+        if (d) return `${d}일 ${h}시간`;
+        if (h) return `${h}시간 ${mi}분`;
+        return `${mi}분`;
     }
 
     async function renderPredictions(predictions, myVote) {
@@ -2564,8 +2576,13 @@
 
         const me = await (await fetch('/api/me')).json();
         const driverList = allDrivers.map(d => d.name);
+        const locked = nextRace.locked;       // 잠김 여부는 서버가 정한다
+        const canVote = me.logged_in && !locked;
 
-        let html = `<p class="prediction-subtitle">${esc(ko.label(nextRace.name))} (${esc(ko.circuit(nextRace.circuit))}) 우승자 예측</p>`;
+        let html = `<p class="prediction-subtitle">R${Number(nextRace.round)} · ${esc(ko.gp(nextRace.name))} (${esc(ko.circuit(nextRace.circuit))}) 우승자 예측</p>`;
+        html += locked
+            ? `<div class="pred-deadline locked"><b>예측 마감</b><span>레이스가 시작되어 더 이상 바꿀 수 없습니다. 레이스가 끝나면 자동으로 채점됩니다.</span></div>`
+            : `<div class="pred-deadline"><span>마감 <b>${fmtWhen(nextRace.deadline)}</b> (레이스 시작)</span><span>${timeLeft(nextRace.seconds_left * 1000)} 남음</span></div>`;
         html += '<div class="prediction-table">';
 
         for (const [idx, driver] of driverList.entries()) {
@@ -2573,16 +2590,16 @@
             const votes = pred ? pred.votes : 0;
             const isMyVote = myVote === driver;
             html += `<div class="prediction-row ${isMyVote ? 'my-vote' : ''}">
-                <span class="prediction-driver">${esc(ko.driver(driver))}</span>
+                <span class="prediction-driver">${esc(ko.driver(driver))}${isMyVote && !canVote ? '<span class="mini-tag gold">내 예측</span>' : ''}</span>
                 <span class="prediction-votes">${votes} 표</span>
-                ${me.logged_in ? `<button class="btn-vote ${isMyVote ? 'active' : ''}" onclick="submitVote(${idx})">
+                ${canVote ? `<button class="btn-vote ${isMyVote ? 'active' : ''}" onclick="submitVote(${idx})">
                     ${isMyVote ? '✓ 선택됨' : '투표'}
                 </button>` : ''}
             </div>`;
         }
 
         html += '</div>';
-        if (!me.logged_in) {
+        if (!me.logged_in && !locked) {
             html += '<p style="color:#888; font-size:13px; margin-top:10px;">로그인 후 우승자를 예측할 수 있습니다.</p>';
         }
 
@@ -2604,12 +2621,53 @@
                 loadPredictions();  // 새로고침
             } else if (res.status === 401) {
                 alert('로그인이 필요합니다.');
+            } else if (res.status === 409) {
+                alert('예측이 마감되었습니다. 레이스가 시작된 뒤에는 바꿀 수 없습니다.');
+                loadPredictions();  // 잠긴 화면으로
+            } else if (res.status === 404) {
+                alert('이 레이스는 아직 예측을 받을 수 없습니다.');
             } else {
                 alert('예측 저장 실패');
             }
         } catch (e) {
             console.error("예측 저장 실패:", e);
             alert('예측 저장 중 오류가 발생했습니다.');
+        }
+    }
+
+    // ===== 예측 리더보드 =====
+    let lbYear = null;         // 사용자가 고른 시즌. null 이면 서버 기본값
+
+    function pickLbYear(y) { lbYear = y; loadLeaderboard(); }
+
+    async function loadLeaderboard() {
+        const el = document.getElementById('leaderboard-section');
+        try {
+            const d = await (await fetch('/api/predictions/leaderboard' + (lbYear ? '?year=' + lbYear : ''))).json();
+            document.getElementById('h-leaderboard').textContent = d.year && d.rows.length ? `${d.year} 예측 리더보드` : '예측 리더보드';
+            const rule = `<p class="muted" style="margin:0 0 var(--s4);">우승자를 맞히면 <b>${Number(d.win_points)}점</b>, 고른 드라이버가 2·3위면 <b>${Number(d.podium_points)}점</b>. 레이스가 끝나면 자동으로 채점됩니다.</p>`;
+            if (!d.rows.length) {
+                el.innerHTML = rule + '<p class="muted">아직 채점된 예측이 없습니다. 예측한 레이스가 끝나면 여기에 순위가 나옵니다.</p>';
+                return;
+            }
+            const years = d.years.length > 1 ? `<div class="year-row">${d.years.map(y =>
+                `<button class="year-chip ${y === d.year ? 'active' : ''}" onclick="pickLbYear(${Number(y)})">${Number(y)}</button>`).join('')}</div>` : '';
+            // 이름은 사용자가 정한 값이라 반드시 esc() 를 거친다
+            const row = r => `<tr class="no-link ${r.me ? 'lb-me' : ''}">
+                <td><span class="rank-badge ${r.rank <= 3 ? 'r' + Number(r.rank) : ''}">${Number(r.rank)}</span></td>
+                <td class="lb-name">${esc(r.name)}${r.me ? '<span class="mini-tag gold">나</span>' : ''}</td>
+                ${statCell(r.hits)}${statCell(r.podiums)}<td class="stat-col lb-played">${Number(r.played)}</td>
+                <td class="points">${Number(r.points)}<small>pts</small></td>
+            </tr>`;
+            const mineBelow = d.me && !d.rows.some(r => r.me)
+                ? `<tr class="no-link lb-gap"><td colspan="6">⋯</td></tr>${row(d.me)}` : '';
+            el.innerHTML = rule + years + `<table class="lb-table">
+                <thead><tr><th>순위</th><th>이름</th><th class="stat-col">적중</th><th class="stat-col">포디움</th><th class="stat-col lb-played">참여</th><th>점수</th></tr></thead>
+                <tbody>${d.rows.map(row).join('')}${mineBelow}</tbody>
+            </table>` + (d.players > d.rows.length ? `<p class="muted" style="margin-top:var(--s3);">참여 ${Number(d.players)}명 중 상위 ${d.rows.length}명</p>` : '');
+        } catch (e) {
+            console.error("리더보드 로드 실패:", e);
+            el.innerHTML = '<p class="muted">리더보드를 불러오지 못했습니다.</p>';
         }
     }
 

@@ -127,8 +127,74 @@ def _fetch_year_races(year):
         "circuit": r["Circuit"]["circuitName"],
         "country": r["Circuit"]["Location"].get("country", ""),
         "date": r.get("date", ""),
+        "time": r.get("time", ""),                # 레이스 시작(UTC) "15:00:00Z" — 예측 마감에 쓴다
         "has_sprint": bool(r.get("Sprint")),
     } for r in races]
+
+
+# ---- 시즌 달력(라운드 → 레이스 시작 시각) — 예측 게임의 마감 판정용 ----
+_calendar_cache = {}      # year -> (조회시각, 레이스 목록)
+CALENDAR_TTL = 3600       # 시작 시각이 바뀌거나 레이스가 취소될 수 있어 한 시간마다 다시 받는다
+RACE_WINDOW_SEC = 3 * 3600   # 레이스 시작 뒤 이 시간까지는 '이번 레이스'로 본다(그 뒤엔 다음 레이스로)
+
+
+def race_calendar(year):
+    """year 시즌 레이스 목록. 모르면 빈 목록.
+
+    예측을 저장할 때마다 부르므로 메모리에 한 시간 붙잡아 둔다. 조회가 실패하면 파일
+    캐시로 대신하고, 그 결과도 같은 시간 동안 붙잡는다(실패할 때마다 다시 나가지 않게).
+    """
+    now = _time.time()
+    hit = _calendar_cache.get(year)
+    if hit and now - hit[0] < CALENDAR_TTL:
+        return hit[1]
+    name = f"races_{year}.json"
+    try:
+        races = _fetch_year_races(year)
+        if races:
+            _res_cache_write(name, races)
+    except Exception as e:
+        print(f"{year} 시즌 달력 조회 실패, 캐시로 대체: {e}")
+        races = _res_cache_read(name) or []
+    _calendar_cache[year] = (now, races)
+    return races
+
+
+def _race_start(race):
+    """레이스 시작 시각(UTC). 시각을 모르면 그날 0시 — 마감을 늦게 잡는 것보다 일찍 잡는 쪽이 안전하다."""
+    try:
+        clock = (race.get("time") or "00:00:00Z").rstrip("Z")
+        return datetime.fromisoformat(f"{race['date']}T{clock}").replace(tzinfo=timezone.utc)
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def race_start(year, rnd):
+    """(year, rnd) 레이스의 시작 시각. 달력에 없는 레이스면 None."""
+    for race in race_calendar(year):
+        if race.get("round") == rnd:
+            return _race_start(race)
+    return None
+
+
+def open_race(now=None):
+    """지금 예측 게임이 다루는 레이스: 아직 안 끝난(시작 후 3시간이 안 지난) 첫 레이스.
+
+    반환: {"year", "round", "name", "circuit", "country", "deadline", "locked", "seconds_left"}
+    / 없으면 None (오프시즌에 다음 시즌 달력이 아직 안 나왔으면 None)
+    seconds_left 를 따로 주는 이유: 화면이 기기 시계로 남은 시간을 계산하면, 시계가 틀린
+    기기에서는 열려 있는 예측이 마감된 것처럼(또는 그 반대로) 보인다.
+    """
+    now = now or _utcnow()
+    for year in (now.year, now.year + 1):
+        for race in sorted(race_calendar(year), key=lambda x: x.get("round") or 0):
+            start = _race_start(race)
+            if start and (now - start).total_seconds() < RACE_WINDOW_SEC:
+                return {"year": year, "round": race["round"], "name": race.get("name", ""),
+                        "circuit": race.get("circuit", ""), "country": race.get("country", ""),
+                        "deadline": start.isoformat(), "locked": now >= start,
+                        "seconds_left": max(0, int((start - now).total_seconds()))}
+    return None
 
 
 # ---- 시즌 총 라운드 수 (순위가 '최종'인지 판정하는 데 쓴다) ----
@@ -182,10 +248,25 @@ def _count_podiums(by_pos):
     return {"drivers": drivers, "teams": teams}
 
 
+def _podium_rounds(by_pos):
+    """{순위(1~3): Races} → {"라운드": [1위, 2위, 3위 이름]} — 예측 채점용 (순수 함수).
+
+    이름은 순위표(drivers.driver_name)와 같은 방식으로 만든다. 예측이 그 이름으로 저장돼 있다.
+    """
+    rounds = {}
+    for pos in (1, 2, 3):
+        for race in by_pos.get(pos, []):
+            results = race.get("Results") or []
+            if results and race.get("round"):
+                rounds.setdefault(str(race["round"]), [None, None, None])[pos - 1] = _drv_name(results[0])
+    return rounds
+
+
 def season_podiums(year, rnd):
     """year 시즌 rnd 라운드까지의 우승·포디움 횟수. 알 수 없으면 None.
 
-    반환: {"drivers": {driverId: {"wins", "podiums"}}, "teams": {constructorId: {...}}}
+    반환: {"drivers": {driverId: {"wins", "podiums"}}, "teams": {constructorId: {...}},
+           "rounds": {"1": [1위, 2위, 3위 이름], ...}}   ← rounds 는 예측 채점용
     (포디움이 없는 드라이버·팀은 빠져 있다 → 호출측이 0으로 읽는다)
 
     순위 응답에는 우승 횟수만 있어 1·2·3위 결과를 따로 받아 센다(3번 호출). 순위
@@ -195,7 +276,7 @@ def season_podiums(year, rnd):
     """
     name = f"podiums_{year}.json"
     hit = _res_cache_read(name)
-    if isinstance(hit, dict) and hit.get("round") == rnd and "drivers" in hit and "teams" in hit:
+    if isinstance(hit, dict) and hit.get("round") == rnd and all(k in hit for k in ("drivers", "teams", "rounds")):
         return hit
     try:
         by_pos = {pos: _jolpi(f"{year}/results/{pos}.json?limit=100")["RaceTable"]["Races"]
@@ -203,7 +284,7 @@ def season_podiums(year, rnd):
     except Exception as e:
         print(f"{year} 포디움 집계 실패(화면은 '–'로 표시): {e}")
         return None
-    data = {"round": rnd, **_count_podiums(by_pos)}
+    data = {"round": rnd, **_count_podiums(by_pos), "rounds": _podium_rounds(by_pos)}
     _res_cache_write(name, data)
     return data
 

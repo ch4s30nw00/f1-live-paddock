@@ -16,13 +16,15 @@ import secrets
 import requests
 from urllib.parse import urlencode
 from datetime import datetime, timezone, timedelta
+from typing import Optional
 
 from fastapi import APIRouter, Request
 from fastapi.responses import RedirectResponse, JSONResponse
 
-from db import get_conn
+from db import get_conn, stored_season
+from results import race_start, open_race
 from schemas import (PostBody, PredictionBody, PostOut, MeOut,
-                     PredictionTally, MyPrediction)
+                     PredictionTally, MyPrediction, OpenRaceOut, Leaderboard)
 
 router = APIRouter()
 
@@ -298,12 +300,32 @@ def get_predictions(year: int, round: int):
     return [{"driver": r["predicted_winner"], "votes": r["count"]} for r in rows]
 
 
+# 예측 점수: 우승자를 맞히면 WIN_POINTS, 고른 드라이버가 2·3위면 PODIUM_POINTS
+WIN_POINTS = 10
+PODIUM_POINTS = 3
+LEADERBOARD_SIZE = 20
+
+
+@router.get("/api/predictions/open", response_model=OpenRaceOut)
+def get_open_race():
+    """지금 예측을 받는(또는 막 마감된) 레이스. 화면이 직접 일정에서 고르지 않게 서버가 정한다."""
+    return {"race": open_race(_now())}
+
+
 def _save_prediction(sid, year, round, driver_name):
     u = _user_by_sid(sid)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
     if not driver_name:
         return JSONResponse({"error": "empty"}, status_code=400)
+    # 마감: 레이스가 시작하면 예측을 넣지도 바꾸지도 못한다. 화면에서 버튼을 숨기는 것만으로는
+    # 부족하다 — 결과를 보고 나서 API를 직접 불러 '맞힌 예측'을 만들 수 있다.
+    # 달력에 없는 레이스(없는 라운드, 달력을 못 받은 시즌)는 마감을 판정할 수 없으므로 받지 않는다.
+    start = race_start(year, round)
+    if start is None:
+        return JSONResponse({"error": "unknown_race"}, status_code=404)
+    if _now() >= start:
+        return JSONResponse({"error": "locked", "deadline": start.isoformat()}, status_code=409)
     now = _now().isoformat()
     with get_conn() as conn:
         # 예전에는 아무 문자열이나 저장돼서, 프런트가 렌더링할 때 조용히 버리는
@@ -335,10 +357,79 @@ def get_my_predictions(request: Request):
         return JSONResponse({"error": "login_required"}, status_code=401)
     with get_conn() as conn:
         rows = conn.execute("""
-            SELECT year, round, predicted_winner, updated_at
+            SELECT year, round, predicted_winner, updated_at, points
             FROM predictions
             WHERE user_id = ?
             ORDER BY year DESC, round DESC
         """, (u["id"],)).fetchall()
-    return [{"year": r["year"], "round": r["round"],
-             "driver": r["predicted_winner"], "updated_at": r["updated_at"]} for r in rows]
+    return [{"year": r["year"], "round": r["round"], "driver": r["predicted_winner"],
+             "updated_at": r["updated_at"], "points": r["points"]} for r in rows]
+
+
+def score_predictions(year, rounds):
+    """끝난 레이스의 예측을 채점해 predictions.points 에 적는다. 반환: 점수가 바뀐 예측 수.
+
+    rounds: {"라운드": [1위, 2위, 3위 이름]} (results.season_podiums 의 rounds)
+    순위 동기화가 돌 때마다 시즌 전체를 다시 채점한다 — 레이스 뒤 실격·페널티로 결과가
+    바뀌면 점수도 따라 바뀌어야 하고, 예측 수가 적어 다시 계산해도 부담이 없다.
+    """
+    changed = 0
+    with get_conn() as conn:
+        for rnd, podium in rounds.items():
+            first, second, third = (list(podium) + [None, None, None])[:3]
+            if not first:                    # 우승자를 모르면 그 라운드는 채점하지 않는다
+                continue
+            cur = conn.execute("""
+                UPDATE predictions SET points = CASE
+                    WHEN predicted_winner = ? THEN ?
+                    WHEN predicted_winner IN (?, ?) THEN ?
+                    ELSE 0 END
+                WHERE year = ? AND round = ? AND points IS NOT (CASE
+                    WHEN predicted_winner = ? THEN ?
+                    WHEN predicted_winner IN (?, ?) THEN ?
+                    ELSE 0 END)
+            """, (first, WIN_POINTS, second or "", third or "", PODIUM_POINTS, year, int(rnd),
+                  first, WIN_POINTS, second or "", third or "", PODIUM_POINTS))
+            changed += cur.rowcount
+    return changed
+
+
+def _leaderboard(sid, year):
+    u = _user_by_sid(sid)
+    with get_conn() as conn:
+        years = [r["year"] for r in conn.execute(
+            "SELECT DISTINCT year FROM predictions WHERE points IS NOT NULL ORDER BY year DESC")]
+        if year not in years:
+            # 기본: 지금 순위 시즌에 채점된 예측이 있으면 그 시즌, 없으면 가장 최근 시즌
+            season = stored_season(conn)[0]
+            year = season if season in years else (years[0] if years else season)
+        rows = conn.execute("""
+            SELECT u.id, u.name,
+                   SUM(p.points) AS points,
+                   SUM(p.points = ?) AS hits,
+                   SUM(p.points = ?) AS podiums,
+                   COUNT(*) AS played
+            FROM predictions p JOIN users u ON u.id = p.user_id
+            WHERE p.year = ? AND p.points IS NOT NULL
+            GROUP BY u.id
+            ORDER BY points DESC, hits DESC, played ASC, u.id ASC
+        """, (WIN_POINTS, PODIUM_POINTS, year)).fetchall()
+
+    board, mine, rank = [], None, 0
+    for i, r in enumerate(rows):
+        if i == 0 or r["points"] != rows[i - 1]["points"]:
+            rank = i + 1                     # 점수가 같으면 같은 순위(1, 1, 3 …)
+        row = {"rank": rank, "name": r["name"], "points": r["points"], "hits": r["hits"],
+               "podiums": r["podiums"], "played": r["played"], "me": bool(u and r["id"] == u["id"])}
+        if row["me"]:
+            mine = row
+        if i < LEADERBOARD_SIZE:
+            board.append(row)
+    return {"year": year, "years": years, "win_points": WIN_POINTS, "podium_points": PODIUM_POINTS,
+            "players": len(rows), "rows": board, "me": mine}
+
+
+@router.get("/api/predictions/leaderboard", response_model=Leaderboard)
+def get_leaderboard(request: Request, year: Optional[int] = None):
+    """시즌별 예측 리더보드. 로그인하지 않아도 볼 수 있다."""
+    return _leaderboard(request.cookies.get("session_id"), year)

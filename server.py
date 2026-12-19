@@ -273,6 +273,15 @@ def sync_standings(now=None):
                 _load_driver_profiles(cursor, year)
 
         print(f"순위 동기화 완료 (Jolpica {year} 시즌, R{done_round}/{total_rounds or '?'})")
+        # 끝난 레이스의 예측 채점. 순위 반영과는 별개라 실패해도 동기화는 성공으로 둔다
+        if podium and podium.get("rounds"):
+            try:
+                from community import score_predictions
+                changed = score_predictions(year, podium["rounds"])
+                if changed:
+                    print(f"예측 채점: {changed}건 반영")
+            except Exception as e:
+                print(f"예측 채점 실패(다음 동기화에서 다시 시도): {e}")
         return True
     except Exception as e:
         print(f"순위 동기화 실패: {e}, 기존 데이터 유지")

@@ -100,3 +100,32 @@ def seed_drivers(*names):
         for i, name in enumerate(names, start=1):
             conn.execute("INSERT OR REPLACE INTO drivers (driver_number, driver_name, team_id, points) "
                          "VALUES (?, ?, 'T', 0)", (i, name))
+
+
+@pytest.fixture
+def race_open(monkeypatch):
+    """예측 API가 보는 달력을 고정한다: 2026 시즌 1~3라운드, 시각은 테스트가 정한다.
+
+    R1 2026-03-08 04:00Z · R2 2026-03-15 07:00Z · R3 2026-03-29 05:00Z.
+    기본 '지금'은 개막 전(2026-03-01)이라 모든 라운드가 열려 있다. 반환한 함수로 시각을 옮긴다.
+    """
+    from datetime import datetime, timezone
+    import community
+    import results
+
+    calendar = {2026: [
+        {"round": 1, "name": "Australian Grand Prix", "circuit": "Albert Park Grand Prix Circuit",
+         "country": "Australia", "date": "2026-03-08", "time": "04:00:00Z"},
+        {"round": 2, "name": "Chinese Grand Prix", "circuit": "Shanghai International Circuit",
+         "country": "China", "date": "2026-03-15", "time": "07:00:00Z"},
+        {"round": 3, "name": "Japanese Grand Prix", "circuit": "Suzuka Circuit",
+         "country": "Japan", "date": "2026-03-29", "time": "05:00:00Z"},
+    ]}
+    monkeypatch.setattr(results, "race_calendar", lambda year: calendar.get(year, []))
+    clock = {"now": datetime(2026, 3, 1, tzinfo=timezone.utc)}
+    monkeypatch.setattr(community, "_now", lambda: clock["now"])
+
+    def set_now(text):
+        clock["now"] = datetime.fromisoformat(text).replace(tzinfo=timezone.utc)
+
+    return set_now

@@ -134,7 +134,7 @@ def test_남의글은_삭제_불가_403(app_client):
 
 
 # --- 예측 게임: 저장 & 업서트(재투표) ---------------------------------------
-def test_예측_저장하고_집계된다(app_client):
+def test_예측_저장하고_집계된다(app_client, race_open):
     client, server = app_client
     _, sid = make_user(server)
     seed_drivers("Lando Norris")
@@ -147,7 +147,7 @@ def test_예측_저장하고_집계된다(app_client):
     assert tally == [{"driver": "Lando Norris", "votes": 1}]
 
 
-def test_재투표는_새_행이_아니라_갱신(app_client):
+def test_재투표는_새_행이_아니라_갱신(app_client, race_open):
     """같은 레이스에 다시 투표하면 표가 늘지 않고 예측만 바뀌어야 한다 (UNIQUE 업서트)."""
     client, server = app_client
     _, sid = make_user(server)
@@ -267,7 +267,7 @@ def test_본문_길이는_1000자로_잘린다(app_client):
 
 
 # --- 예측: 실재하는 드라이버만 -----------------------------------------------
-def test_그리드에_없는_드라이버는_거부(app_client):
+def test_그리드에_없는_드라이버는_거부(app_client, race_open):
     """예전에는 아무 문자열이나 저장돼서, 프런트가 조용히 버리는 유령 표가 쌓였다."""
     client, server = app_client
     _, sid = make_user(server)
@@ -309,3 +309,225 @@ def test_로컬_http면_Secure_없음(app_client, monkeypatch):
     cookie = resp.headers["set-cookie"].lower()
     assert "secure" not in cookie
     assert "httponly" in cookie          # HttpOnly 는 http 에서도 유지된다
+
+
+# --- 예측 게임: 마감 잠금 ------------------------------------------------------
+def _login(client, server, name="테스터"):
+    uid, sid = make_user(server, name)
+    client.cookies.set("session_id", sid)
+    return uid
+
+
+def test_레이스가_시작하면_예측을_넣을_수_없다(app_client, race_open):
+    client, server = app_client
+    _login(client, server)
+    seed_drivers("Lando Norris", "Max Verstappen")
+
+    race_open("2026-03-08T03:59:59")                       # 시작 1초 전
+    assert client.post("/api/predictions/2026/1", json={"driver_name": "Lando Norris"}).status_code == 200
+
+    race_open("2026-03-08T04:00:00")                       # 시작 시각부터 잠긴다
+    r = client.post("/api/predictions/2026/1", json={"driver_name": "Max Verstappen"})
+    assert r.status_code == 409
+    assert r.json() == {"error": "locked", "deadline": "2026-03-08T04:00:00+00:00"}
+    # 마감 뒤에는 바꿀 수도 없다 — 처음 예측이 그대로 남는다
+    assert client.get("/api/predictions/2026/1").json() == [{"driver": "Lando Norris", "votes": 1}]
+
+    # 다음 라운드는 아직 열려 있다
+    assert client.post("/api/predictions/2026/2", json={"driver_name": "Max Verstappen"}).status_code == 200
+
+
+def test_달력에_없는_레이스는_예측을_받지_않는다(app_client, race_open):
+    """마감을 판정할 수 없는 레이스에 예측을 받으면, 결과를 보고 넣는 길이 열린다."""
+    client, server = app_client
+    _login(client, server)
+    seed_drivers("Lando Norris")
+    for path in ("/api/predictions/2026/99", "/api/predictions/1999/1"):
+        r = client.post(path, json={"driver_name": "Lando Norris"})
+        assert (r.status_code, r.json()) == (404, {"error": "unknown_race"})
+
+
+def test_열린_레이스는_서버가_정한다(app_client, race_open):
+    client, _ = app_client
+    race = client.get("/api/predictions/open").json()["race"]
+    assert (race["year"], race["round"], race["locked"]) == (2026, 1, False)
+    assert race["deadline"] == "2026-03-08T04:00:00+00:00" and race["name"] == "Australian Grand Prix"
+    assert race["seconds_left"] == 7 * 86400 + 4 * 3600      # 03-01 00:00 → 03-08 04:00 (서버 시계 기준)
+
+    race_open("2026-03-08T05:00:00")                       # 레이스 중: 같은 레이스, 잠김
+    race = client.get("/api/predictions/open").json()["race"]
+    assert (race["round"], race["locked"], race["seconds_left"]) == (1, True, 0)
+
+    race_open("2026-03-08T07:00:01")                       # 시작 3시간 뒤: 다음 레이스로
+    race = client.get("/api/predictions/open").json()["race"]
+    assert (race["round"], race["locked"]) == (2, False)
+
+    race_open("2026-12-19T00:00:00")                       # 시즌이 끝났고 다음 시즌 달력은 아직 없다
+    assert client.get("/api/predictions/open").json() == {"race": None}
+
+
+def test_레이스_시작_시각(monkeypatch):
+    import results
+    races = [{"round": 1, "date": "2026-03-08", "time": "04:00:00Z"},
+             {"round": 2, "date": "2026-03-15"},            # 시각을 모르면 그날 0시(일찍 잠그는 쪽)
+             {"round": 3, "date": ""}]
+    monkeypatch.setattr(results, "race_calendar", lambda year: races)
+    assert results.race_start(2026, 1).isoformat() == "2026-03-08T04:00:00+00:00"
+    assert results.race_start(2026, 2).isoformat() == "2026-03-15T00:00:00+00:00"
+    assert results.race_start(2026, 3) is None and results.race_start(2026, 9) is None
+
+
+def test_시즌_달력은_한_시간_붙잡고_실패하면_파일_캐시로(monkeypatch):
+    import results
+    results._calendar_cache.clear()
+    calls, files = [], {}
+    monkeypatch.setattr(results, "_res_cache_read", lambda name: files.get(name))
+    monkeypatch.setattr(results, "_res_cache_write", lambda name, data: files.__setitem__(name, data))
+
+    def fetch(year):
+        calls.append(year)
+        if year == 2027:
+            raise results.JolpicaBusy("429")
+        return [{"round": 1, "date": "2026-03-08", "time": "04:00:00Z"}]
+
+    monkeypatch.setattr(results, "_fetch_year_races", fetch)
+    assert results.race_calendar(2026)[0]["round"] == 1
+    assert results.race_calendar(2026) and calls == [2026]              # 두 번째는 메모리에서
+    files["races_2027.json"] = [{"round": 1, "date": "2027-03-14"}]
+    assert results.race_calendar(2027) == files["races_2027.json"]      # 실패 → 파일 캐시
+    assert results.race_calendar(2027) and calls == [2026, 2027]        # 실패도 다시 나가지 않는다
+    results._calendar_cache.clear()
+
+
+# --- 예측 게임: 채점과 리더보드 -------------------------------------------------
+def _predict(client, server, name, picks):
+    """name 사용자가 {라운드: 드라이버} 로 예측한다. user_id 반환."""
+    uid = _login(client, server, name)
+    for rnd, driver in picks.items():
+        assert client.post(f"/api/predictions/2026/{rnd}", json={"driver_name": driver}).status_code == 200
+    return uid
+
+
+ROUNDS = {"1": ["Lando Norris", "Max Verstappen", "George Russell"],
+          "2": ["Max Verstappen", "Lando Norris", "Oscar Piastri"]}
+
+
+def test_채점은_우승_10점_포디움_3점(app_client, race_open):
+    import community
+    client, server = app_client
+    seed_drivers("Lando Norris", "Max Verstappen", "George Russell", "Oscar Piastri", "Lewis Hamilton")
+    _predict(client, server, "가", {1: "Lando Norris", 2: "Lando Norris", 3: "Lando Norris"})
+    _predict(client, server, "나", {1: "Lewis Hamilton", 2: "Oscar Piastri"})
+
+    assert community.score_predictions(2026, ROUNDS) == 4          # 3라운드는 결과가 없어 채점 안 함
+    mine = {p["round"]: p["points"] for p in client.get("/api/my-predictions").json()}   # '나'로 로그인돼 있다
+    assert mine == {1: 0, 2: 3}
+
+    client.cookies.set("session_id", "session-1")                  # '가'의 기록
+    mine = {p["round"]: p["points"] for p in client.get("/api/my-predictions").json()}
+    assert mine == {1: 10, 2: 3, 3: None}                          # None = 채점 전
+
+    assert community.score_predictions(2026, ROUNDS) == 0          # 다시 채점해도 바뀌는 게 없다
+
+
+def test_결과가_바뀌면_다시_채점한다(app_client, race_open):
+    """레이스 뒤 실격으로 우승자가 바뀌면 점수도 따라 바뀐다."""
+    import community
+    client, server = app_client
+    seed_drivers("Lando Norris", "Max Verstappen")
+    _predict(client, server, "가", {1: "Max Verstappen"})
+    community.score_predictions(2026, {"1": ["Lando Norris", "Max Verstappen", None]})
+    assert client.get("/api/my-predictions").json()[0]["points"] == 3
+    assert community.score_predictions(2026, {"1": ["Max Verstappen", None, None]}) == 1
+    assert client.get("/api/my-predictions").json()[0]["points"] == 10
+
+
+def test_우승자를_모르는_라운드는_채점하지_않는다(app_client, race_open):
+    import community
+    client, server = app_client
+    seed_drivers("Lando Norris")
+    _predict(client, server, "가", {1: "Lando Norris"})
+    assert community.score_predictions(2026, {"1": [None, "Lando Norris", None]}) == 0
+    assert client.get("/api/my-predictions").json()[0]["points"] is None
+
+
+def test_리더보드(app_client, race_open):
+    import community
+    client, server = app_client
+    seed_drivers("Lando Norris", "Max Verstappen", "George Russell", "Oscar Piastri", "Lewis Hamilton")
+    _predict(client, server, "가", {1: "Lando Norris", 2: "Max Verstappen"})      # 10 + 10
+    _predict(client, server, "나", {1: "Max Verstappen", 2: "Max Verstappen"})    # 3 + 10
+    _predict(client, server, "다", {1: "Lando Norris", 2: "Oscar Piastri", 3: "Lando Norris"})   # 10 + 3, R3 채점 전
+    _predict(client, server, "라", {1: "Lewis Hamilton"})                         # 0
+    _predict(client, server, "마", {3: "Lando Norris"})                           # 채점된 예측 없음 → 빠진다
+    community.score_predictions(2026, ROUNDS)
+
+    client.cookies.set("session_id", "session-3")                                # '다'로 본다
+    body = client.get("/api/predictions/leaderboard").json()
+    assert (body["year"], body["years"], body["players"]) == (2026, [2026], 4)
+    assert (body["win_points"], body["podium_points"]) == (10, 3)
+    assert [(r["rank"], r["name"], r["points"], r["hits"], r["podiums"], r["played"], r["me"]) for r in body["rows"]] == [
+        (1, "가", 20, 2, 0, 2, False),
+        (2, "나", 13, 1, 1, 2, False),       # 점수가 같으면 같은 순위, 우승 적중이 많은 쪽이 위
+        (2, "다", 13, 1, 1, 2, True),
+        (4, "라", 0, 0, 0, 1, False),
+    ]
+    assert body["me"]["name"] == "다" and body["me"]["rank"] == 2
+
+    client.cookies.clear()                                                       # 로그인 없이도 볼 수 있다
+    body = client.get("/api/predictions/leaderboard").json()
+    assert len(body["rows"]) == 4 and body["me"] is None
+
+
+def test_리더보드는_상위권만_주고_내_줄은_따로(app_client, race_open, monkeypatch):
+    import community
+    monkeypatch.setattr(community, "LEADERBOARD_SIZE", 2)
+    client, server = app_client
+    seed_drivers("Lando Norris", "Max Verstappen", "Lewis Hamilton")
+    _predict(client, server, "가", {1: "Lando Norris"})
+    _predict(client, server, "나", {1: "Max Verstappen"})
+    _predict(client, server, "다", {1: "Lewis Hamilton"})
+    community.score_predictions(2026, ROUNDS)
+
+    body = client.get("/api/predictions/leaderboard").json()                     # '다'로 로그인돼 있다
+    assert [r["name"] for r in body["rows"]] == ["가", "나"] and body["players"] == 3
+    assert (body["me"]["rank"], body["me"]["points"]) == (3, 0)
+
+
+def test_채점된_예측이_없으면_빈_리더보드(app_client):
+    client, _ = app_client
+    body = client.get("/api/predictions/leaderboard").json()
+    assert body["rows"] == [] and body["years"] == [] and body["me"] is None
+
+
+def test_순위_동기화가_예측을_채점한다(app_client, race_open, monkeypatch):
+    client, server = app_client
+    seed_drivers("Kimi Antonelli")
+    _predict(client, server, "가", {1: "Kimi Antonelli"})
+
+    payload = {"MRData": {"StandingsTable": {"StandingsLists": [{"season": "2026", "round": "1", "DriverStandings": [
+        {"points": "25", "wins": "1", "Driver": {"driverId": "antonelli", "permanentNumber": "12",
+                                                 "givenName": "Kimi", "familyName": "Antonelli"},
+         "Constructors": [{"constructorId": "mercedes", "name": "Mercedes"}]}]}]}}}
+
+    class Resp:
+        status_code = 200
+        def raise_for_status(self): pass
+        def json(self): return payload
+
+    monkeypatch.setattr(server.requests, "get", lambda url, **kw: Resp())
+    monkeypatch.setattr(server, "season_round_count", lambda year: 23)
+    monkeypatch.setattr(server, "_fetch_constructor_standings", lambda year, rnd: None)
+    monkeypatch.setattr(server, "season_podiums", lambda year, rnd: {
+        "drivers": {}, "teams": {}, "rounds": {"1": ["Kimi Antonelli", None, None]}})
+    assert server.sync_standings() is True
+    assert client.get("/api/my-predictions").json()[0]["points"] == 10
+
+
+def test_라운드별_포디움_이름():
+    import results
+    race = lambda rnd, given, family: {"round": str(rnd), "Results": [{"Driver": {"givenName": given, "familyName": family}}]}
+    by_pos = {1: [race(1, "Lando", "Norris"), race(2, "Max", "Verstappen")],
+              2: [race(1, "Max", "Verstappen")], 3: []}
+    assert results._podium_rounds(by_pos) == {"1": ["Lando Norris", "Max Verstappen", None],
+                                              "2": ["Max Verstappen", None, None]}

@@ -161,6 +161,17 @@ def _v5_wins_podiums(cur):
                 cur.execute(f"ALTER TABLE {table} ADD COLUMN {name} INTEGER")
 
 
+def _v6_prediction_points(cur):
+    """predictions 에 채점 결과(points).
+
+    NULL = 아직 채점 전(레이스가 안 끝났거나 결과를 못 받음), 0 = 채점했고 빗나감.
+    리더보드를 매번 결과 캐시에서 다시 계산하지 않고 DB에 적어 두는 이유: 결과 캐시는
+    지워져도 되는 파일이지만 점수는 사용자 데이터라 캐시와 운명을 같이하면 안 된다.
+    """
+    if "points" not in _columns(cur, "predictions"):
+        cur.execute("ALTER TABLE predictions ADD COLUMN points INTEGER")
+
+
 # (버전, 설명, 실행함수) — 순서대로 적용된다. 기존 항목 수정 금지, 추가만.
 MIGRATIONS = [
     (1, "기준선: 순위·게시판·사용자·예측 표 + 세션 표 도입", _v1_baseline),
@@ -168,6 +179,7 @@ MIGRATIONS = [
     (3, "app_meta: 순위가 어느 시즌·라운드 것인지 기록", _v3_app_meta),
     (4, "drivers.driver_id: 드라이버 상세 조회용 Jolpica ID", _v4_driver_id),
     (5, "drivers/constructors 에 시즌 우승·포디움 횟수", _v5_wins_podiums),
+    (6, "predictions.points: 예측 채점 결과", _v6_prediction_points),
 ]
 
 def latest_version():

@@ -96,6 +96,42 @@ class MyPrediction(BaseModel):
     round: int
     driver: str
     updated_at: str
+    points: Optional[int] = None          # None = 아직 채점 전
+
+
+class OpenRace(BaseModel):
+    year: int
+    round: int
+    name: str
+    circuit: str
+    country: str
+    deadline: str                         # 레이스 시작(UTC ISO) — 이 시각부터 예측을 못 바꾼다
+    locked: bool
+    seconds_left: int = 0                 # 마감까지 남은 시간(서버 시계 기준). 잠겼으면 0
+
+
+class OpenRaceOut(BaseModel):
+    race: Optional[OpenRace] = None       # 다룰 레이스가 없으면(오프시즌) None
+
+
+class LeaderboardRow(BaseModel):
+    rank: int
+    name: str
+    points: int
+    hits: int                             # 우승자를 맞힌 횟수
+    podiums: int                          # 고른 드라이버가 2·3위였던 횟수
+    played: int                           # 채점된 예측 수
+    me: bool = False
+
+
+class Leaderboard(BaseModel):
+    year: Optional[int] = None
+    years: list[int] = []                 # 채점된 예측이 있는 시즌(최신순)
+    win_points: int
+    podium_points: int
+    players: int = 0                      # 그 시즌에 채점된 예측이 있는 사람 수
+    rows: list[LeaderboardRow] = []       # 상위권
+    me: Optional[LeaderboardRow] = None   # 로그인했고 채점된 예측이 있으면 내 줄(상위권 밖이어도)
 
 
 class RecordingMeta(BaseModel):

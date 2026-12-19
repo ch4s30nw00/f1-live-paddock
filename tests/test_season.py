@@ -582,7 +582,8 @@ def test_포디움_집계는_라운드가_바뀔_때만_조회한다(monkeypatch
 
 def test_포디움_집계_실패시_옛_라운드_값을_쓰지_않는다(monkeypatch):
     """순위(우승 수)는 새 라운드인데 포디움만 옛 값이면 모순이 생긴다 → 모름(None)으로."""
-    cache = {"podiums_2026.json": {"round": 1, "drivers": {"antonelli": {"wins": 1, "podiums": 1}}, "teams": {}}}
+    cache = {"podiums_2026.json": {"round": 1, "drivers": {"antonelli": {"wins": 1, "podiums": 1}}, "teams": {},
+                                   "rounds": {}}}
     monkeypatch.setattr(results, "_res_cache_read", lambda name: cache.get(name))
 
     def boom(path):
