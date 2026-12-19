@@ -327,6 +327,8 @@ def test_올해_세션이_남아있으면_내년은_조회하지_않는다(monke
     asked = []
 
     def fake_get(path, params=None, **kw):
+        if path != "sessions":            # 그랑프리 이름(meetings) 조회는 여기서 보지 않는다
+            return []
         asked.append(params["year"])
         return [_openf1_session("Race", "2026-12-06T13:00:00+00:00", "2026-12-06T15:00:00+00:00")]
 
@@ -338,6 +340,8 @@ def test_올해_세션이_남아있으면_내년은_조회하지_않는다(monke
 
 def test_올해_세션이_다_끝났으면_내년_일정을_이어붙인다(monkeypatch):
     def fake_get(path, params=None, **kw):
+        if path != "sessions":
+            return []
         if params["year"] == 2026:
             return [_openf1_session("Race", "2026-12-06T13:00:00+00:00", "2026-12-06T15:00:00+00:00")]
         return [_openf1_session("Day 1", "2027-02-24T04:00:00+00:00", "2027-02-24T12:00:00+00:00", key=2)]
@@ -351,6 +355,8 @@ def test_내년_일정_조회가_실패해도_올해_일정은_쓴다(monkeypatc
     def fake_get(path, params=None, **kw):
         if params["year"] == 2027:
             raise RuntimeError("429 rate-limited")
+        if path != "sessions":
+            return []
         return [_openf1_session("Race", "2026-12-06T13:00:00+00:00", "2026-12-06T15:00:00+00:00")]
 
     monkeypatch.setattr(server, "_get", fake_get)
@@ -397,3 +403,135 @@ def test_라운드_수_조회_실패시_파일캐시로_대체(monkeypatch):
     monkeypatch.setattr(results, "_res_cache_read", lambda name: [{"round": 24}])
     assert results.season_round_count(2026) == 24
     results._round_count_cache.clear()
+
+
+# --- 시즌 일정: 그랑프리별 묶음 (/api/calendar) --------------------------------
+def _ms(year, mk, meeting, name, start, end, country="Bahrain", circuit="Sakhir"):
+    """meeting_key·그랑프리 이름이 붙은 세션(새 일정 형식)."""
+    return {**_session(year, name, start, end, country, circuit), "meeting_key": mk, "meeting": meeting}
+
+
+CAL_2027 = [
+    _ms(2027, 1309, "Pre-Season Testing", "Day 1", "2027-02-24T04:00:00+00:00", "2027-02-24T12:00:00+00:00"),
+    _ms(2027, 1309, "Pre-Season Testing", "Day 2", "2027-02-25T04:00:00+00:00", "2027-02-25T12:00:00+00:00"),
+    _ms(2027, 1310, "Bahrain Grand Prix", "Practice 1", "2027-03-12T11:30:00+00:00", "2027-03-12T12:30:00+00:00"),
+    _ms(2027, 1310, "Bahrain Grand Prix", "Sprint Qualifying", "2027-03-12T15:30:00+00:00", "2027-03-12T16:14:00+00:00"),
+    _ms(2027, 1310, "Bahrain Grand Prix", "Sprint", "2027-03-13T12:00:00+00:00", "2027-03-13T13:00:00+00:00"),
+    _ms(2027, 1310, "Bahrain Grand Prix", "Qualifying", "2027-03-13T16:00:00+00:00", "2027-03-13T17:00:00+00:00"),
+    _ms(2027, 1310, "Bahrain Grand Prix", "Race", "2027-03-14T15:00:00+00:00", "2027-03-14T17:00:00+00:00"),
+    _ms(2027, 1311, "Saudi Arabian Grand Prix", "Practice 1", "2027-03-19T13:30:00+00:00", "2027-03-19T14:30:00+00:00",
+        "Saudi Arabia", "Jeddah"),
+    _ms(2027, 1311, "Saudi Arabian Grand Prix", "Race", "2027-03-21T17:00:00+00:00", "2027-03-21T19:00:00+00:00",
+        "Saudi Arabia", "Jeddah"),
+]
+
+
+def test_세션을_그랑프리_단위로_묶는다(monkeypatch):
+    monkeypatch.setattr(server, "SCHEDULE", CAL_2027)
+    monkeypatch.setattr(server, "cached_race_rounds", lambda year: {})
+    rounds = server._calendar_rounds(2027, _at("2026-12-19T00:00:00"))
+
+    assert [(r["round"], r["name"], r["testing"], len(r["sessions"])) for r in rounds] == [
+        (None, "Pre-Season Testing", True, 2),          # 테스트는 라운드 번호가 없다
+        (1, "Bahrain Grand Prix", False, 5),
+        (2, "Saudi Arabian Grand Prix", False, 2),
+    ]
+    bahrain = rounds[1]
+    assert bahrain["sprint"] is True and rounds[2]["sprint"] is False
+    assert (bahrain["start"], bahrain["end"]) == ("2027-03-12T11:30:00+00:00", "2027-03-14T17:00:00+00:00")
+    assert (bahrain["country"], bahrain["circuit"]) == ("Bahrain", "Sakhir")
+
+
+def test_일정_상태는_끝남_진행중_다음_예정(monkeypatch):
+    monkeypatch.setattr(server, "SCHEDULE", CAL_2027)
+    monkeypatch.setattr(server, "cached_race_rounds", lambda year: {})
+    status = lambda when: [r["status"] for r in server._calendar_rounds(2027, _at(when))]
+
+    assert status("2026-12-19T00:00:00") == ["next", "upcoming", "upcoming"]     # 개막 전
+    assert status("2027-03-01T00:00:00") == ["done", "next", "upcoming"]         # 테스트 뒤
+    assert status("2027-03-13T00:00:00") == ["done", "live", "upcoming"]         # 주말 진행 중(세션 사이 포함)
+    assert status("2027-03-15T00:00:00") == ["done", "done", "next"]
+    assert status("2027-12-31T00:00:00") == ["done", "done", "done"]
+
+
+def test_결과_라운드는_레이스_날짜로_맞춘다(monkeypatch):
+    """일정(OpenF1)의 순번을 결과(Jolpica) 라운드로 그대로 쓰지 않는다 — 출처가 다르다."""
+    monkeypatch.setattr(server, "SCHEDULE", CAL_2027)
+    monkeypatch.setattr(server, "cached_race_rounds", lambda year: {"2027-03-21": 3})
+    rounds = server._calendar_rounds(2027, _at("2027-12-31T00:00:00"))
+    assert [r["results_round"] for r in rounds] == [None, None, 3]   # 못 맞춘 그랑프리는 None(링크 없음)
+    assert rounds[2]["round"] == 2                                   # 화면 순번은 일정 기준 그대로
+
+
+def test_meeting_key가_없는_옛_캐시도_묶는다(monkeypatch):
+    """옛 일정 캐시에는 meeting_key 가 없다 → 서킷 이름과 날짜 간격으로 나눈다."""
+    old = [{k: v for k, v in s.items() if k not in ("meeting_key", "meeting")} for s in CAL_2027]
+    monkeypatch.setattr(server, "SCHEDULE", old)
+    monkeypatch.setattr(server, "cached_race_rounds", lambda year: {})
+    rounds = server._calendar_rounds(2027, _at("2026-12-19T00:00:00"))
+    # 테스트와 개막전이 같은 서킷(Sakhir)이지만 2주 떨어져 있어 다른 행사로 나뉜다
+    assert [(r["round"], r["testing"], r["name"]) for r in rounds] == [(None, True, ""), (1, False, ""), (2, False, "")]
+
+
+def test_api_calendar_기본_시즌과_연도_선택(app_client, monkeypatch):
+    client, _ = app_client
+    monkeypatch.setattr(server, "SCHEDULE", SEASON_2026 + CAL_2027)
+    monkeypatch.setattr(server, "cached_race_rounds", lambda year: {})
+
+    body = client.get("/api/calendar").json()
+    default = body["year"]
+    assert body["years"] == [2027, 2026]
+    assert default in (2026, 2027) and body["rounds"]
+
+    body = client.get("/api/calendar?year=2026").json()
+    assert body["year"] == 2026 and [r["country"] for r in body["rounds"]] == ["Qatar", "United Arab Emirates"]
+
+    # 일정에 없는 연도를 달라고 하면 기본 시즌으로
+    assert client.get("/api/calendar?year=1999").json()["year"] == default
+
+
+def test_기본_시즌은_남은_세션이_있는_시즌(monkeypatch):
+    monkeypatch.setattr(server, "SCHEDULE", SEASON_2026 + CAL_2027)
+    assert server._calendar_default_year(_at("2026-11-01T00:00:00")) == 2026     # 시즌 중
+    assert server._calendar_default_year(_at("2026-12-19T00:00:00")) == 2027     # 오프시즌 → 다음 시즌
+    assert server._calendar_default_year(_at("2028-01-01T00:00:00")) == 2027     # 전부 끝남 → 가장 최근
+
+
+def test_일정을_못_받았으면_빈_달력(app_client, monkeypatch):
+    client, _ = app_client
+    monkeypatch.setattr(server, "SCHEDULE", [])
+    assert client.get("/api/calendar").json() == {"year": None, "years": [], "rounds": []}
+
+
+def test_세션_목록에_그랑프리_이름을_붙이고_취소된_세션은_뺀다(monkeypatch):
+    def fake_get(path, params=None, **kw):
+        if path == "meetings":
+            return [{"meeting_key": 1310, "meeting_name": "Bahrain Grand Prix"}]
+        return [
+            {**_openf1_session("Race", "2027-03-14T15:00:00+00:00", "2027-03-14T17:00:00+00:00"), "meeting_key": 1310},
+            {**_openf1_session("Practice 2", "2027-03-12T15:00:00+00:00", "2027-03-12T16:00:00+00:00", key=2),
+             "meeting_key": 1310, "is_cancelled": True},
+        ]
+
+    monkeypatch.setattr(server, "_get", fake_get)
+    sessions = server._fetch_sessions(2027)
+    assert [(s["name"], s["meeting_key"], s["meeting"]) for s in sessions] == [("Race", 1310, "Bahrain Grand Prix")]
+
+
+def test_그랑프리_이름_조회가_실패해도_일정은_쓴다(monkeypatch):
+    def fake_get(path, params=None, **kw):
+        if path == "meetings":
+            raise RuntimeError("429 rate-limited")
+        return [{**_openf1_session("Race", "2027-03-14T15:00:00+00:00", "2027-03-14T17:00:00+00:00"), "meeting_key": 1310}]
+
+    monkeypatch.setattr(server, "_get", fake_get)
+    sessions = server._fetch_sessions(2027)
+    assert len(sessions) == 1 and sessions[0]["meeting"] == ""
+
+
+def test_캐시된_시즌_일정에서_레이스_날짜별_라운드(monkeypatch):
+    cache = {"races_2026.json": [{"round": 22, "date": "2026-11-29"}, {"round": 23, "date": "2026-12-06"},
+                                 {"round": 24}]}                       # 날짜 없는 항목은 건너뛴다
+    monkeypatch.setattr(results, "_res_cache_read", lambda name: cache.get(name))
+    assert results.cached_race_rounds(2026) == {"2026-11-29": 22, "2026-12-06": 23}
+    assert results.cached_race_rounds(2027) == {}

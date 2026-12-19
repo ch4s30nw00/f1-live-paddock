@@ -161,6 +161,17 @@ def season_round_count(year):
     return count
 
 
+def cached_race_rounds(year):
+    """{레이스 날짜("2026-12-06"): 라운드} — 파일 캐시만 본다(외부 호출 없음).
+
+    일정 화면이 끝난 그랑프리를 결과 탭으로 이을 때 쓴다. 일정(OpenF1)과 결과(Jolpica)는
+    출처가 달라 라운드 번호를 그대로 믿지 않고 레이스 날짜로 맞춘다.
+    """
+    races = _res_cache_read(f"races_{year}.json") or []
+    return {x["date"]: x["round"] for x in races
+            if isinstance(x, dict) and x.get("date") and x.get("round")}
+
+
 @router.get("/api/results/{year}")
 async def api_results_year(year: int):
     cname = f"races_{year}.json"

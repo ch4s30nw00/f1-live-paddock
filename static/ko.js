@@ -88,6 +88,7 @@
         'Monaco Grand Prix': '모나코 그랑프리',
         'Canadian Grand Prix': '캐나다 그랑프리',
         'Spanish Grand Prix': '스페인 그랑프리',
+        'Pre-Season Testing': '프리시즌 테스트',
         'Barcelona Grand Prix': '바르셀로나 그랑프리',
         'Austrian Grand Prix': '오스트리아 그랑프리',
         'British Grand Prix': '영국 그랑프리',

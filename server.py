@@ -10,8 +10,9 @@ from fastapi.staticfiles import StaticFiles
 from db import get_conn, meta_set, stored_season
 from migrations import run_migrations
 from openf1 import _get, _utcnow, _stamp, _epoch   # OpenF1 호출·시간 헬퍼(공용)
-from results import JOLPICA, FIRST_RESULTS_YEAR, season_round_count
-from schemas import DriverStanding, ConstructorStanding, RecordingMeta, SeasonInfo
+from results import JOLPICA, FIRST_RESULTS_YEAR, season_round_count, cached_race_rounds
+from typing import Optional
+from schemas import DriverStanding, ConstructorStanding, RecordingMeta, SeasonInfo, Calendar
 
 # Windows 콘솔(cp949)이 못 찍는 문자가 로그에 섞여도 태스크가 죽지 않게 한다
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
@@ -743,8 +744,25 @@ SCHED_CACHE = "schedule_cache.json"
 SCHEDULE_REFRESH_SEC = 6 * 3600
 
 
+def _meeting_names(year):
+    """{meeting_key: "Bahrain Grand Prix"} — 일정 화면의 카드 제목용. 실패하면 빈 dict.
+
+    세션 목록에는 그랑프리 이름이 없다. 이름은 '있으면 좋은 것'이라 실패해도 일정은 쓴다
+    (화면이 국가명으로 대신한다).
+    """
+    try:
+        return {m["meeting_key"]: m.get("meeting_name") or ""
+                for m in _get("meetings", {"year": year}) if m.get("meeting_key") is not None}
+    except Exception as e:
+        print(f"{year} 그랑프리 이름 조회 실패(국가명으로 대신): {e}")
+        return {}
+
+
 def _fetch_sessions(year):
-    """OpenF1 에서 year 시즌 세션 목록(시작 시각순)."""
+    """OpenF1 에서 year 시즌 세션 목록(시작 시각순). 취소된 세션은 뺀다."""
+    raw = [s for s in _get("sessions", {"year": year})
+           if s.get("date_start") and s.get("date_end") and not s.get("is_cancelled")]
+    names = _meeting_names(year) if raw else {}
     return sorted(
         [
             {
@@ -755,9 +773,10 @@ def _fetch_sessions(year):
                 "start": s.get("date_start"),
                 "end": s.get("date_end"),
                 "year": year,
+                "meeting_key": s.get("meeting_key"),          # 그랑프리 단위로 묶는 열쇠
+                "meeting": names.get(s.get("meeting_key"), ""),
             }
-            for s in _get("sessions", {"year": year})
-            if s.get("date_start") and s.get("date_end")
+            for s in raw
         ],
         key=lambda x: x["start"],
     )
@@ -1000,6 +1019,77 @@ async def get_schedule():
     if nxt and _epoch(nxt["start"]) - 120 <= now <= _epoch(nxt["end"]) + 900:
         live_now = nxt
     return {"next": nxt, "live_now": live_now, "upcoming": upcoming[:8]}
+
+
+# ---- 시즌 일정: 세션을 그랑프리(미팅) 단위로 묶은 것 — 일정 화면의 라운드 카드 ----
+MEETING_GAP_SEC = 5 * 86400     # 같은 서킷이라도 이만큼 떨어지면 다른 행사(테스트 2회, 테스트→개막전)
+
+
+def _calendar_default_year(now):
+    """보여줄 시즌: 남은 세션이 있으면 그 시즌, 없으면 일정에 있는 가장 최근 시즌."""
+    ts = now.timestamp()
+    nxt = next((s for s in SCHEDULE if _epoch(s["end"]) >= ts), None)
+    if nxt:
+        return _sched_year(nxt)
+    return max((_sched_year(s) for s in SCHEDULE), default=None)
+
+
+def _calendar_rounds(year, now=None):
+    """SCHEDULE 의 year 시즌 세션 → 그랑프리별 묶음(시작순)."""
+    ts = (now or _utcnow()).timestamp()
+    groups = []
+    for s in SCHEDULE:
+        if _sched_year(s) != year:
+            continue
+        # 옛 캐시 파일에는 meeting_key 가 없다 → 서킷 이름으로 대신한다
+        key = s.get("meeting_key") or s.get("circuit")
+        last = groups[-1] if groups else None
+        if last and last["key"] == key and _epoch(s["start"]) - _epoch(last["items"][-1]["start"]) < MEETING_GAP_SEC:
+            last["items"].append(s)
+        else:
+            groups.append({"key": key, "items": [s]})
+
+    race_rounds = cached_race_rounds(year)
+    rounds, seq, next_marked = [], 0, False
+    for g in groups:
+        items = g["items"]
+        first, last = items[0], items[-1]
+        race = next((x for x in items if x["name"] == "Race"), None)
+        testing = race is None                       # 레이스가 없는 행사 = 테스트
+        if not testing:
+            seq += 1
+        end = max(_epoch(x["end"]) for x in items)
+        if end < ts:
+            status = "done"
+        elif _epoch(first["start"]) <= ts:
+            status = "live"
+        else:
+            status = "upcoming" if next_marked else "next"
+        if status != "done":
+            next_marked = True                       # '다음'은 아직 안 끝난 첫 행사 하나뿐
+        rounds.append({
+            "round": None if testing else seq,
+            "results_round": race_rounds.get(race["start"][:10]) if race else None,
+            "name": next((x.get("meeting") for x in items if x.get("meeting")), ""),
+            "country": first.get("country", ""),
+            "circuit": first.get("circuit", ""),
+            "start": first["start"],
+            "end": max(items, key=lambda x: _epoch(x["end"]))["end"],
+            "sprint": any(x["name"].startswith("Sprint") for x in items),
+            "testing": testing,
+            "status": status,
+            "sessions": [{"name": x["name"], "start": x["start"], "end": x["end"]} for x in items],
+        })
+    return rounds
+
+
+@app.get("/api/calendar", response_model=Calendar)
+async def get_calendar(year: Optional[int] = None):
+    now = _utcnow()
+    years = sorted({_sched_year(s) for s in SCHEDULE}, reverse=True)
+    if year not in years:
+        year = _calendar_default_year(now)
+    return {"year": year, "years": years, "rounds": _calendar_rounds(year, now) if year else []}
 
 
 # ============================================================================

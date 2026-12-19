@@ -481,13 +481,27 @@
         .champ-name { font-size: var(--fs-xl); font-weight: 800; letter-spacing: -.3px; line-height: 1.25; overflow-wrap: anywhere; }
         .champ-meta { color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); }
         .offseason-note { margin: var(--s4) 0 0; }
-        .sched-row { display: flex; justify-content: space-between; align-items: center; gap: var(--s3); padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); transition: background .12s; }
-        .sched-row:hover { background: var(--surface-2); }
-        .sched-row:last-child { border-bottom: none; }
-        .sched-row.is-next { border-left: 3px solid var(--f1-red); background: rgba(255,24,1,.06); }
-        .sched-name b { color: var(--text); font-weight: 700; }
-        .sched-name span { color: var(--text-3); font-size: var(--fs-md); }
-        .sched-when { color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); white-space: nowrap; }
+        /* 시즌 일정 — 그랑프리 하나가 카드 하나 */
+        .round-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: var(--s4); }
+        .rd-card { display: flex; flex-direction: column; min-width: 0; padding: var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); }
+        .rd-card.is-next, .rd-card.is-live { border-color: var(--f1-red); background: rgba(255, 24, 1, .06); }
+        .rd-top { display: flex; align-items: center; gap: var(--s2); margin-bottom: var(--s3); }
+        .rd-round { padding: 3px var(--s2); background: var(--surface-3); border-radius: var(--r1); color: var(--text-2); font-size: var(--fs-sm); font-weight: 700; font-variant-numeric: var(--num); }
+        .rd-top .sprint-badge { margin-left: 0; }
+        .rd-status { margin-left: auto; color: var(--text-3); font-size: var(--fs-xs); font-weight: 700; letter-spacing: .3px; white-space: nowrap; }
+        .is-next .rd-status, .is-live .rd-status { color: var(--f1-red); }
+        .rd-name { font-size: var(--fs-lg); font-weight: 800; letter-spacing: -.3px; line-height: 1.3; word-break: keep-all; }
+        .is-done .rd-name { color: var(--text-2); }
+        .rd-place { margin-top: 2px; color: var(--text-3); font-size: var(--fs-md); }
+        .rd-dates { margin-top: var(--s2); color: var(--text-2); font-size: var(--fs-md); font-weight: 600; font-variant-numeric: var(--num); }
+        .rd-sessions { display: grid; gap: 6px; margin-top: var(--s3); padding-top: var(--s3); border-top: 1px solid var(--border); }
+        .rd-sess { display: flex; justify-content: space-between; gap: var(--s3); color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); }
+        .rd-sess span:last-child { white-space: nowrap; }
+        .rd-sess.main { color: var(--text); font-weight: 700; }
+        .rd-sess.past { color: var(--text-3); font-weight: 400; }
+        .rd-sess.now span:last-child { color: var(--f1-red); font-weight: 700; }
+        .rd-foot { margin-top: auto; padding-top: var(--s3); }
+        .rd-foot .more-link { margin-left: calc(-1 * var(--s2)); }
 
         /* ---------- 예측 게임 ---------- */
         .prediction-title { color: var(--text); font-weight: 700; margin-bottom: var(--s3); }
@@ -709,8 +723,10 @@
             </div>
         </div>
         <div class="card">
-            <h2 id="h-upcoming">다가오는 세션</h2>
-            <div id="schedule-list"><p style="color:#666;">불러오는 중...</p></div>
+            <h2 id="h-calendar">시즌 일정</h2>
+            <p class="muted" style="margin:0 0 var(--s4);">세션 시각은 이 기기의 현지 시각 기준입니다.</p>
+            <div class="year-row" id="cal-years" style="display:none;"></div>
+            <div id="calendar-grid" class="round-grid"><p class="muted">불러오는 중...</p></div>
         </div>
     </div>
 
@@ -2219,8 +2235,6 @@
         set('h-drivers', `${y}드라이버 챔피언십 ${word}`);
         set('h-constructors', `${y}컨스트럭터 팀 ${word}`);
         set('h-lineup', `${y}그리드 드라이버 라인업`);
-        const schedYear = s.offseason ? s.next_season : s.year;
-        set('h-upcoming', schedYear ? `다가오는 세션 (${schedYear} 시즌)` : '다가오는 세션');
 
         // 결과 탭 연도 — 사용자가 아직 탭을 열지 않았을 때만 기본 선택을 바꾼다
         if (s.result_years && s.result_years.length) {
@@ -2233,6 +2247,7 @@
         renderOffseason();
         renderHomeSeason();
         if (lastSchedule) renderSchedule(lastSchedule);   // '예정된 세션 없음' 문구를 시즌에 맞게
+        if (calData) renderCalendar();                    // '결과 보기' 버튼은 결과 탭이 다루는 시즌에만
     }
 
     function renderOffseason() {
@@ -2313,6 +2328,76 @@
         });
     }
 
+    // ===== 시즌 일정: 그랑프리별 라운드 카드 =====
+    let calYear = null;      // 사용자가 고른 시즌. null 이면 서버가 정한 기본 시즌(남은 세션이 있는 시즌)
+    let calData = null;
+
+    async function loadCalendar() {
+        try {
+            const res = await fetch('/api/calendar' + (calYear ? '?year=' + calYear : ''));
+            if (!res.ok) return;
+            calData = await res.json();
+            renderCalendar();
+        } catch (e) { console.error("시즌 일정 로드 실패", e); }
+    }
+
+    function pickCalYear(y) { calYear = y; loadCalendar(); }
+
+    // "3월 12일 – 14일", 달이 바뀌면 "3월 31일 – 4월 2일". 끝은 마지막 세션의 '시작' 날짜로 잡는다
+    // (종료 시각으로 잡으면 현지 자정을 넘겨 끝나는 레이스가 하루 더 긴 것처럼 보인다)
+    function rdDates(a, b) {
+        const s = new Date(a), e = new Date(b);
+        const md = d => `${d.getMonth() + 1}월 ${d.getDate()}일`;
+        if (s.toDateString() === e.toDateString()) return md(s);
+        return s.getMonth() === e.getMonth() ? `${md(s)} – ${e.getDate()}일` : `${md(s)} – ${md(e)}`;
+    }
+
+    function rdSessTime(iso) {
+        return new Date(iso).toLocaleString('ko-KR', {
+            month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false
+        });
+    }
+
+    function renderCalendar() {
+        const d = calData, grid = document.getElementById('calendar-grid');
+        document.getElementById('h-calendar').textContent = d.year ? `${d.year} 시즌 일정` : '시즌 일정';
+        const yr = document.getElementById('cal-years');
+        yr.style.display = d.years.length > 1 ? '' : 'none';
+        yr.innerHTML = d.years.map(y =>
+            `<button class="year-chip ${y === d.year ? 'active' : ''}" onclick="pickCalYear(${Number(y)})">${Number(y)}</button>`).join('');
+        if (!d.rounds.length) {
+            grid.innerHTML = `<p class="muted">${d.year ? '이 시즌의 일정이 아직 없습니다.' : '일정을 불러오지 못했습니다.'}</p>`;
+            return;
+        }
+        const now = Date.now();
+        const STATUS = { done: '종료', live: '진행 중', upcoming: '' };
+        grid.innerHTML = d.rounds.map(r => {
+            const name = r.testing ? ko.gp(r.name || 'Pre-Season Testing')
+                : (r.name ? ko.gp(r.name) : ko.country(r.country) + ' 그랑프리');
+            const status = r.status === 'next' ? (r.testing ? '다음 일정' : '다음 그랑프리') : STATUS[r.status];
+            // 끝난 그랑프리는 세션 시각 대신 결과로 가는 버튼을 둔다
+            const sessions = r.status === 'done' ? '' : `<div class="rd-sessions">${r.sessions.map(x => {
+                const st = new Date(x.start).getTime(), en = new Date(x.end).getTime();
+                const cls = now > en ? 'past' : (now >= st ? 'now' : '');
+                return `<div class="rd-sess ${x.name === 'Race' ? 'main' : ''} ${cls}">
+                    <span>${esc(ko.session(x.name))}</span><span>${cls === 'now' ? '진행 중' : rdSessTime(x.start)}</span></div>`;
+            }).join('')}</div>`;
+            const link = r.status === 'done' && r.results_round && RES_YEARS.includes(d.year)
+                ? `<div class="rd-foot"><button class="more-link" onclick="openGpFromHome(${Number(d.year)}, ${Number(r.results_round)})">결과 보기</button></div>` : '';
+            return `<div class="rd-card is-${r.status}">
+                <div class="rd-top">
+                    <span class="rd-round">${r.testing ? '테스트' : 'R' + Number(r.round)}</span>
+                    ${r.sprint ? '<span class="sprint-badge">스프린트</span>' : ''}
+                    <span class="rd-status">${status}</span>
+                </div>
+                <div class="rd-name">${esc(name)}</div>
+                <div class="rd-place">${esc(ko.country(r.country))} · ${esc(ko.circuit(r.circuit))}</div>
+                <div class="rd-dates">${rdDates(r.start, (r.sessions[r.sessions.length - 1] || r).start)}</div>
+                ${sessions}${link}
+            </div>`;
+        }).join('');
+    }
+
     async function loadSchedule() {
         try {
             const res = await fetch('/api/schedule');
@@ -2336,16 +2421,7 @@
 
     function renderSchedule(data) {
         lastSchedule = data;
-        // (1) 다가오는 세션 목록
-        const list = document.getElementById('schedule-list');
-        const upcoming = data.upcoming || [];
-        list.innerHTML = upcoming.length ? upcoming.map((s, i) => `
-            <div class="sched-row ${i === 0 ? 'is-next' : ''}">
-                <div class="sched-name"><b>${esc(ko.country(s.country))}</b> <span>· ${esc(ko.session(s.name))}</span></div>
-                <div class="sched-when">${fmtWhen(s.start)}</div>
-            </div>`).join('') : '<p style="color:#666;">예정된 세션이 없습니다.</p>';
-
-        // (2) 카운트다운
+        // 다음 세션 카운트다운 (세션 목록은 아래 시즌 일정 카드가 대신한다)
         if (countdownTimer) clearInterval(countdownTimer);
         const next = data.next;
         const cdSession = document.getElementById('cd-session');
@@ -2657,6 +2733,8 @@
         loadConstructorStandings();
         loadSchedule();
         setInterval(loadSchedule, 60000);       // 1분마다 일정 갱신(카운트다운·다음 세션)
+        loadCalendar();                         // 시즌 일정(라운드 카드)
+        setInterval(loadCalendar, 300000);      // 5분마다 — 끝남/진행 중 표시가 따라오게
         loadRecordings();                       // 녹화 목록 로드 → 드롭다운 채우고 최신 경기 재생
         connectWS();                            // 라이브 웹소켓 접속 (세션 중이면 라이브 자동 진입)
         newsLoaded = true; loadNews(); loadVideos();   // 첫 화면(홈)이 뉴스·영상 앞부분을 보여주므로 바로 로드

@@ -134,3 +134,30 @@ class SeasonInfo(BaseModel):
     next_season: Optional[int] = None     # offseason 일 때만
     opener: Optional[SeasonOpener] = None  # 다음 시즌 첫 레이스(일정이 나왔을 때만)
     result_years: list[int] = []          # 결과 탭 연도 목록(최신순)
+
+
+class CalendarSession(BaseModel):
+    name: str
+    start: str
+    end: str
+
+
+class CalendarRound(BaseModel):
+    """일정 화면의 카드 하나 = 그랑프리(또는 테스트) 한 번."""
+    round: Optional[int] = None           # 시즌 안에서의 순번. 테스트는 None
+    results_round: Optional[int] = None   # 결과 탭의 라운드(레이스 날짜로 맞춘 것). 못 맞추면 None
+    name: str = ""                        # "Bahrain Grand Prix". 모르면 빈 문자열(화면이 국가명으로 대신)
+    country: str = ""
+    circuit: str = ""
+    start: str
+    end: str
+    sprint: bool = False
+    testing: bool = False
+    status: str                           # done | live | next | upcoming
+    sessions: list[CalendarSession] = []
+
+
+class Calendar(BaseModel):
+    year: Optional[int] = None            # 보여주는 시즌. 일정을 못 받았으면 None
+    years: list[int] = []                 # 고를 수 있는 시즌(최신순)
+    rounds: list[CalendarRound] = []
