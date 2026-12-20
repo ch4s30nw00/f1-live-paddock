@@ -4,7 +4,7 @@
 #   - F1이 2025년부터 피드에 인증을 붙여서:
 #       · F1TV 구독 토큰이 저장돼 있으면 → 인증 모드(전체 데이터)
 #       · 없으면 → no-auth 모드(세션에 따라 부분 데이터만 올 수 있음)
-#   - server.py 의 live_engine 이 build_board() 로 보드를 뽑아간다.
+#   - live.py 의 live_engine 이 build_board() 로 보드를 뽑아간다.
 #     (엔진/프런트가 쓰는 cars 형태를 그대로 만들어 준다)
 # ============================================================================
 import base64
@@ -233,7 +233,7 @@ class F1Feed:
         return out
 
     def build_board(self):
-        """(cars, fresh) — server.py 의 _build_live_board 와 동일한 형태."""
+        """(cars, fresh) — live.py 의 _build_live_board 와 동일한 형태."""
         with self._lock:
             lines = dict(self._timing.get("Lines") or {})
             channels = {n: dict(c) for n, c in self._car_channels.items()}

@@ -8,6 +8,7 @@ import pytest
 
 import db
 import drivers
+import schedule
 import teams
 from results import JolpicaBusy
 
@@ -379,10 +380,10 @@ def test_제한이_풀릴_때까지_남은_시간을_알려_준다(app_client, j
 
 # --- 다른 API 가 팀 페이지용 id 를 준다 -----------------------------------------
 def test_순위와_시즌_챔피언과_드라이버_상세에_팀_id가_실린다(app_client, monkeypatch):
-    client, server = app_client
+    client, _ = app_client
     _seed()
     # 시즌이 끝난 상태(다음 세션이 내년 것)여야 챔피언이 실린다
-    monkeypatch.setattr(server, "SCHEDULE", [{"name": "Race", "country": "Bahrain", "circuit": "Sakhir",
+    monkeypatch.setattr(schedule, "SCHEDULE", [{"name": "Race", "country": "Bahrain", "circuit": "Sakhir",
                                               "start": "2027-03-14T15:00:00+00:00",
                                               "end": "2027-03-14T17:00:00+00:00"}])
     rows = client.get("/api/standings/constructors").json()

@@ -3,6 +3,7 @@
 게시판 CRUD의 '소유자 검증'과 예측 게임의 '업서트(재투표)' 처럼, 이 프로젝트의
 핵심 서버 로직이 실제 HTTP 요청으로 올바르게 동작하는지 확인한다.
 """
+import standings
 from conftest import make_user, seed_drivers
 
 
@@ -515,12 +516,12 @@ def test_순위_동기화가_예측을_채점한다(app_client, race_open, monke
         def raise_for_status(self): pass
         def json(self): return payload
 
-    monkeypatch.setattr(server.requests, "get", lambda url, **kw: Resp())
-    monkeypatch.setattr(server, "season_round_count", lambda year: 23)
-    monkeypatch.setattr(server, "_fetch_constructor_standings", lambda year, rnd: None)
-    monkeypatch.setattr(server, "season_podiums", lambda year, rnd: {
+    monkeypatch.setattr(standings.requests, "get", lambda url, **kw: Resp())
+    monkeypatch.setattr(standings, "season_round_count", lambda year: 23)
+    monkeypatch.setattr(standings, "_fetch_constructor_standings", lambda year, rnd: None)
+    monkeypatch.setattr(standings, "season_podiums", lambda year, rnd: {
         "drivers": {}, "teams": {}, "rounds": {"1": ["Kimi Antonelli", None, None]}})
-    assert server.sync_standings() is True
+    assert standings.sync_standings() is True
     assert client.get("/api/my-predictions").json()[0]["points"] == 10
 
 

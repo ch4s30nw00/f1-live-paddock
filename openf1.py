@@ -1,8 +1,8 @@
 """OpenF1 API 호출 + 시간(UTC) 헬퍼.
 
-라이브 엔진(server.py)과 결과 탭(results.py)이 함께 쓰는 저수준 유틸이다.
-server 에도 results 에도 의존하지 않는 '바닥' 모듈이라, 여기로 모으면
-server↔results 순환 import가 사라진다.
+라이브 엔진(live.py)·일정(schedule.py)·결과 탭(results.py)이 함께 쓰는 저수준 유틸이다.
+다른 기능 모듈에 의존하지 않는 '바닥' 모듈이라, 여기로 모으면
+모듈 사이의 순환 import가 사라진다.
 """
 import requests
 from datetime import datetime, timezone

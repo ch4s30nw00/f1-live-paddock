@@ -7,6 +7,8 @@ import pytest
 import db
 import drivers
 import results
+import schedule
+import standings
 
 
 # --- 가짜 Jolpica -----------------------------------------------------------
@@ -356,14 +358,13 @@ def test_호출_제한에_걸리면_받은_시즌만_준다(app_client, jolpi):
 
 # --- 순위 API 가 상세 페이지용 id 를 준다 ---------------------------------------
 def test_순위와_시즌_챔피언에_드라이버_id가_실린다(app_client, monkeypatch):
-    client, server = app_client
+    client, _ = app_client
     _seed()
-    monkeypatch.setattr(server, "SCHEDULE", [])
+    monkeypatch.setattr(schedule, "SCHEDULE", [])
     assert client.get("/api/standings/drivers").json()[0]["id"] == "antonelli"
 
 
 def test_순위_동기화가_driver_id를_저장한다(app_client, monkeypatch):
-    _, server = app_client
     payload = {"MRData": {"StandingsTable": {"StandingsLists": [{"season": "2026", "round": "23", "DriverStandings": [
         {"points": "442", "Driver": {"driverId": "antonelli", "permanentNumber": "12",
                                      "givenName": "Kimi", "familyName": "Antonelli"},
@@ -374,11 +375,11 @@ def test_순위_동기화가_driver_id를_저장한다(app_client, monkeypatch):
         def raise_for_status(self): pass
         def json(self): return payload
 
-    monkeypatch.setattr(server.requests, "get", lambda url, **kw: Resp())
-    monkeypatch.setattr(server, "season_round_count", lambda year: 23)
-    monkeypatch.setattr(server, "season_podiums", lambda year, rnd: None)
-    monkeypatch.setattr(server, "_fetch_constructor_standings", lambda year, rnd: None)
-    server.sync_standings()
+    monkeypatch.setattr(standings.requests, "get", lambda url, **kw: Resp())
+    monkeypatch.setattr(standings, "season_round_count", lambda year: 23)
+    monkeypatch.setattr(standings, "season_podiums", lambda year, rnd: None)
+    monkeypatch.setattr(standings, "_fetch_constructor_standings", lambda year, rnd: None)
+    standings.sync_standings()
     with db.get_conn() as conn:
         row = conn.execute("SELECT driver_id FROM drivers WHERE driver_number = 12").fetchone()
     assert row["driver_id"] == "antonelli"

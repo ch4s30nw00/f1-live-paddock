@@ -3,39 +3,39 @@
 네트워크·DB 없이 입력→출력만 검증한다. 타이밍 보드/결과 탭의 포맷팅과
 섹터 색 판정 같은 '핵심 도메인 로직'이 대상이다.
 """
-import server
+import live      # 타이밍 보드의 포맷·섹터색 헬퍼는 라이브 엔진 모듈에 있다
 import results   # _fmt_secs·_fmt_gap_res·_rows_*·_gp_complete 는 결과 모듈로 분리됨
 
 
 # --- 갭/인터벌 포맷 (타이밍 보드) -------------------------------------------
 def test_fmt_gap_none은_대시():
-    assert server._fmt_gap(None) == "-"
+    assert live._fmt_gap(None) == "-"
 
 
 def test_fmt_gap_0은_리더():
-    assert server._fmt_gap(0) == "LEADER"
+    assert live._fmt_gap(0) == "LEADER"
 
 
 def test_fmt_gap_숫자는_소수3자리():
-    assert server._fmt_gap(1.5) == "+1.500"
+    assert live._fmt_gap(1.5) == "+1.500"
 
 
 def test_fmt_gap_문자열은_그대로():
     # '+1 LAP' 같은 이미 포맷된 문자열은 손대지 않는다
-    assert server._fmt_gap("+1 LAP") == "+1 LAP"
+    assert live._fmt_gap("+1 LAP") == "+1 LAP"
 
 
 def test_fmt_int_1위는_대시():
     # 선두는 인터벌이 없다
-    assert server._fmt_int(1.234, 1) == "—"
+    assert live._fmt_int(1.234, 1) == "—"
 
 
 def test_fmt_int_none은_대시():
-    assert server._fmt_int(None, 5) == "—"
+    assert live._fmt_int(None, 5) == "—"
 
 
 def test_fmt_int_숫자는_소수3자리():
-    assert server._fmt_int(0.321, 3) == "+0.321"
+    assert live._fmt_int(0.321, 3) == "+0.321"
 
 
 # --- 시간 포맷 (결과 탭) -----------------------------------------------------
@@ -77,7 +77,7 @@ def test_latest_by_드라이버별_최신행():
         {"driver_number": 1, "date": "2024-01-01T00:00:02", "speed": 200},
         {"driver_number": 44, "date": "2024-01-01T00:00:05", "speed": 250},
     ]
-    out = server._latest_by(rows)
+    out = live._latest_by(rows)
     assert out[1]["speed"] == 300      # 1번은 가장 늦은 시각의 행
     assert out[44]["speed"] == 250
     assert set(out.keys()) == {1, 44}
@@ -85,7 +85,7 @@ def test_latest_by_드라이버별_최신행():
 
 def test_latest_by_키없는행은_무시():
     rows = [{"date": "2024-01-01T00:00:01"}, {"driver_number": 7, "date": "2024-01-01T00:00:01"}]
-    out = server._latest_by(rows)
+    out = live._latest_by(rows)
     assert list(out.keys()) == [7]
 
 
@@ -100,7 +100,7 @@ def test_sector_colors_퍼플과_그린():
          "duration_sector_1": 28.0, "duration_sector_2": 42.0,
          "duration_sector_3": 48.0, "lap_duration": 118.0},
     ]
-    colors = server._sector_colors(laps)
+    colors = live._sector_colors(laps)
     # 두 드라이버 모두 각자 기록한 순간엔 섹터1 세션 베스트였다 → 퍼플
     assert colors[1][0] == "purple"
     assert colors[2][0] == "purple"
@@ -114,7 +114,7 @@ def test_sector_colors_옐로():
         {"driver_number": 1, "date_start": "2024-01-01T00:00:00", "duration_sector_1": 30.0},
         {"driver_number": 1, "date_start": "2024-01-01T00:03:20", "duration_sector_1": 35.0},
     ]
-    colors = server._sector_colors(laps)
+    colors = live._sector_colors(laps)
     assert colors[1][0] == "yellow"
 
 

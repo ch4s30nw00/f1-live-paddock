@@ -48,15 +48,21 @@ flowchart LR
         RSS[F1 RSS · YouTube RSS]
     end
 
-    subgraph server.py
-        ENGINE[live_engine<br/>세션 감지·방송 루프]
+    subgraph 백엔드 FastAPI
+        ENGINE[live.py<br/>세션 감지·방송 루프]
         FEED[f1feed.py<br/>SignalR 수신기]
-        SYNC[순위 동기화<br/>15분 주기]
+        REPLAY[replay.py<br/>녹화 보관·다시보기]
+        SYNC[standings.py<br/>순위 동기화 15분 주기]
+        SCHED[schedule.py<br/>일정·시즌 상태]
         API[REST API + 캐시]
     end
 
     SIG --> FEED --> ENGINE
     OF1 --> ENGINE
+    ENGINE -- 세션 종료 후 백필 --> REPLAY
+    REPLAY -- 유휴 중 재생 --> ENGINE
+    OF1 --> SCHED --> API
+    SCHED -- 세션 시간창 --> FEED
     OF1 --> API
     JOL --> SYNC --> DB[(SQLite)]
     JOL --> API
@@ -66,7 +72,7 @@ flowchart LR
     API --> FE
 ```
 
-**라이브 타이밍 파이프라인** — 백그라운드 태스크 하나(`live_engine`)가 전체 상태를 관리합니다:
+**라이브 타이밍 파이프라인** — 백그라운드 태스크 하나(`live.py` 의 `live_engine`)가 전체 상태를 관리합니다:
 
 1. **세션 감지**: 공식 일정이 아니라 **"데이터가 실제로 흐르는지"** 로 라이브 여부를 판단합니다. 지연 출발·레드 플래그·연장으로 공식 시각이 어긋나도 방송이 끊기지 않습니다.
 2. **라이브**: OpenF1 폴링(3초) 또는 F1 공식 SignalR 피드에서 보드를 조립해 접속 중인 모든 WebSocket 클라이언트에 방송합니다.
@@ -105,7 +111,9 @@ OpenF1 무료 티어는 라이브 세션 중 401을 반환합니다. 그래서 �
 
 | 파일 | 역할 |
 |---|---|
-| `server.py` | 앱 진입점. 라이브 엔진(세션 감지·방송·백필), 순위 동기화, 일정·시즌 API, 라우터 등록 |
+| `server.py` | 앱 진입점. DB 준비, 라우터 등록, 백그라운드 태스크 기동, 상태 확인(`/api/health`) |
+| `standings.py` · `schedule.py` | 시즌 순위 동기화(Jolpica → DB)와 순위 API / 일정·시즌 상태(오프시즌·챔피언)·캘린더 API |
+| `live.py` · `replay.py` | 라이브 엔진(세션 감지·보드 조립·방송·백필·감독 루프, WebSocket) / 녹화 파일 보관과 다시보기 API |
 | `results.py` · `drivers.py` · `teams.py` | 경기 결과 / 드라이버 상세 / 팀 상세 API 와 파일 캐시(`results_cache/`) |
 | `community.py` · `news.py` | 구글 로그인·게시판·예측 게임 / 뉴스·영상 RSS |
 | `f1feed.py` · `openf1.py` | F1 공식 SignalR 수신기 / OpenF1 호출 헬퍼 |
@@ -165,7 +173,7 @@ py -m pytest -q
 - [x] 시즌 전환 대응 (연도 하드코딩 제거, 오프시즌 화면)
 - [x] 예측 게임 마감 잠금·채점·리더보드
 - [x] 화면별 주소, 드라이버·팀 상세 페이지
-- [ ] 라우터/서비스 계층 분리 — 뉴스·커뮤니티·결과·드라이버·팀은 분리 완료, 라이브 엔진은 아직 `server.py`
+- [x] 기능별 모듈 분리 — `server.py` 는 앱 조립만 하고(1,265줄 → 143줄), 라이브 엔진·다시보기·순위·일정은 각자 파일에 있다
 - [ ] 배포 — 구성 완료(CI 통과 후 배포·상태 확인·자동 롤백·DB 백업), VM 생성과 시크릿 등록만 남음 ([docs/DEPLOY.md](docs/DEPLOY.md))
 - [ ] 팀 로고 — 11개 팀 중 5개만 들어 있음. 나머지는 팀 컬러 사각형으로 표시
 

@@ -1,6 +1,6 @@
 """테스트 공용 설정.
 
-server.py 는 import 되는 순간 init_db() 실행·일정 API 호출 등 부수효과가 있다.
+server.py 는 import 되는 순간 init_db() 실행·일정 API 호출(schedule.py) 등 부수효과가 있다.
 테스트가 실제 사용자 데이터나 네트워크를 건드리지 않도록, server 를 import 하기 "전에":
 
   1) DB 경로를 F1_DB_PATH 로 임시 파일에 고정한다 (db.py 가 이 환경변수를 읽는다).
