@@ -6,6 +6,9 @@ __pycache__/
 *.pyc
 *.log
 
+# 로컬 가상환경 — 이미지는 requirements.txt 로 직접 설치한다
+.venv/
+
 # 비밀키 — 이미지에 절대 포함 금지 (런타임에 볼륨·환경변수로 주입)
 oauth_config.json
 .env
