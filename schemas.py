@@ -77,6 +77,7 @@ class PostOut(BaseModel):
     content: str
     created_at: str
     mine: bool
+    can_delete: bool        # 내 글이거나 내가 관리자
     edited: bool
 
 
@@ -86,6 +87,7 @@ class MeOut(BaseModel):
     provider: Optional[str] = None
     name: Optional[str] = None
     picture: Optional[str] = None
+    is_admin: bool = False
 
 
 class PredictionTally(BaseModel):

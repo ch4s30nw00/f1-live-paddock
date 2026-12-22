@@ -11,6 +11,7 @@ services:
       - SITE_DOMAIN=${SITE_DOMAIN:-}                    # 도메인이면 로그인 복귀 주소가 https://도메인 이 된다
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - CONTACT_EMAIL=${CONTACT_EMAIL:-}                # 개인정보 안내에 띄울 문의 주소
     # 상태 확인: DB까지 닿는지 본다. 이미지에 curl 이 없어 파이썬으로 부른다.
     # 시작할 때 외부 API를 불러 느릴 수 있어 처음 60초는 실패로 세지 않는다.
     healthcheck:

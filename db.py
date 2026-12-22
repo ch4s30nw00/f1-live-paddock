@@ -23,7 +23,7 @@ DB_PATH = os.environ.get("F1_DB_PATH") or os.path.join(
 
 
 @contextmanager
-def get_conn():
+def get_conn(write=False):
     """커밋·롤백·close 가 보장되는 DB 커넥션.
 
         with get_conn() as conn:
@@ -35,6 +35,9 @@ def get_conn():
     트랜잭션을 자동으로 열고, CREATE TABLE 같은 DDL 은 autocommit 으로 그냥 통과시킨다.
     그래서 스키마 마이그레이션이 중간에 실패해도 앞서 만든 표는 이미 커밋돼 남아버린다.
     isolation_level=None 으로 자동 개입을 끄고 BEGIN 을 명시하면 DDL 도 함께 롤백된다.
+
+    write=True 면 시작할 때 쓰기 잠금을 잡는다. '읽어서 확인한 뒤 쓰기'를 하는 곳에 쓴다 —
+    그러지 않으면 동시에 온 두 요청이 둘 다 확인을 통과한 뒤 둘 다 쓴다.
     """
     # isolation_level=None → 파이썬이 트랜잭션에 끼어들지 않는다(아래에서 직접 연다)
     conn = sqlite3.connect(DB_PATH, isolation_level=None)
@@ -42,7 +45,12 @@ def get_conn():
     # PRAGMA 는 트랜잭션 밖에서 실행해야 한다 (특히 journal_mode)
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA foreign_keys = ON")
-    conn.execute("BEGIN")                   # DEFERRED — 실제 읽기/쓰기 시점에 잠금을 잡는다
+    # DEFERRED(기본) — 실제 읽기/쓰기 시점에 잠금을 잡는다. IMMEDIATE — 쓰기 잠금을 바로 잡는다
+    try:
+        conn.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+    except Exception:
+        conn.close()
+        raise
     try:
         yield conn
         conn.execute("COMMIT")

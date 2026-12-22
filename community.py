@@ -52,6 +52,12 @@ def _load_oauth():
 
 
 OAUTH = _load_oauth()
+# 개인정보 안내에 띄울 문의 주소. 비어 있으면 화면이 '준비 중'으로 알린다.
+CONTACT_EMAIL = (os.environ.get("CONTACT_EMAIL") or "").strip()
+DEFAULT_NAME = "구글유저"      # 구글이 이름을 주지 않을 때
+# 도배 방지: 한 사람이 글을 쓸 수 있는 최소 간격(초)과 한 시간 최대 개수
+POST_GAP_SEC = 15
+POST_PER_HOUR = 10
 SESSION_TTL = 7 * 24 * 3600    # 로그인 유지 기간(초) — 쿠키와 DB 만료를 같은 값으로 맞춘다
 _oauth_states = {}             # state -> 생성시각(CSRF 방지). 로그인 왕복 중에만 쓰는 값이라 메모리로 충분
 
@@ -70,7 +76,7 @@ def _user_by_sid(sid):
         return None
     with get_conn() as conn:
         row = conn.execute("""
-            SELECT u.id, s.provider, u.name, u.picture
+            SELECT u.id, s.provider, u.name, u.picture, u.is_admin
             FROM sessions s
             JOIN users u ON u.id = s.user_id
             WHERE s.session_id = ? AND s.expires_at > ?
@@ -78,7 +84,7 @@ def _user_by_sid(sid):
     if not row:
         return None
     return {"id": row["id"], "provider": row["provider"],
-            "name": row["name"], "picture": row["picture"]}
+            "name": row["name"], "picture": row["picture"], "is_admin": bool(row["is_admin"])}
 
 
 def _current_user(request: Request):
@@ -124,8 +130,8 @@ def _finish_login(user):
 
 @router.get("/api/auth_status")
 async def auth_status():
-    """프런트가 어떤 로그인이 설정됐는지 파악하는 용도."""
-    return {"google": bool(OAUTH["google"]["client_id"])}
+    """프런트가 어떤 로그인이 설정됐는지, 문의 주소가 무엇인지 파악하는 용도."""
+    return {"google": bool(OAUTH["google"]["client_id"]), "contact": CONTACT_EMAIL}
 
 
 # 아래 핸들러들이 async 가 아닌 이유: sqlite 호출은 동기(블로킹)라서 async 로 두면
@@ -160,11 +166,17 @@ async def google_login():
         "client_id": cid,
         "redirect_uri": OAUTH["base_url"] + "/auth/google/callback",
         "response_type": "code",
-        "scope": "openid email profile",
+        "scope": "openid profile",      # 이메일은 쓰지 않으므로 요청하지도 않는다
         "state": _new_state(),
         "prompt": "select_account",
     })
     return RedirectResponse("https://accounts.google.com/o/oauth2/v2/auth?" + params)
+
+
+def _public_name(info):
+    """화면에 공개되는 이름. 이메일은 어떤 경우에도 이름으로 쓰지 않는다."""
+    name = (info.get("name") or "").strip()
+    return name if name and "@" not in name else DEFAULT_NAME
 
 
 @router.get("/auth/google/callback")
@@ -191,7 +203,9 @@ def google_callback(code: str = None, state: str = None):
         return RedirectResponse("/?login_error=google")
 
     google_id = info.get("id")
-    name = info.get("name") or info.get("email") or "구글유저"
+    if not google_id:                   # 오류 응답이면 id 가 없다 → 주인 없는 회원을 만들지 않는다
+        return RedirectResponse("/?login_error=google")
+    name = _public_name(info)
     picture = info.get("picture", "")
 
     with get_conn() as conn:
@@ -233,7 +247,23 @@ def get_posts(request: Request):
     return [{"id": r["id"], "author": r["author"], "provider": r["provider"],
              "content": r["content"], "created_at": r["created_at"],
              "mine": uid is not None and r["user_id"] == uid,
+             "can_delete": uid is not None and (r["user_id"] == uid or u["is_admin"]),
              "edited": bool(r["updated_at"])} for r in rows]
+
+
+def _post_wait(conn, uid, now):
+    """도배 방지: 이 사람이 다음 글을 쓸 수 있을 때까지 남은 초. 지금 쓸 수 있으면 0."""
+    since = (now - timedelta(hours=1)).isoformat()
+    times = [datetime.fromisoformat(r["created_at"]) for r in conn.execute(
+        "SELECT created_at FROM posts WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC",
+        (uid, since))]
+    if not times:
+        return 0
+    free = times[0] + timedelta(seconds=POST_GAP_SEC)
+    if len(times) >= POST_PER_HOUR:         # 한도를 채운 글들 중 가장 오래된 것이 한 시간을 넘겨야 한다
+        free = max(free, times[POST_PER_HOUR - 1] + timedelta(hours=1))
+    left = (free - now).total_seconds()
+    return int(left) + 1 if left > 0 else 0
 
 
 def _create_post(sid, content):
@@ -243,10 +273,15 @@ def _create_post(sid, content):
         return JSONResponse({"error": "login_required"}, status_code=401)
     if not content:
         return JSONResponse({"error": "empty"}, status_code=400)
-    with get_conn() as conn:
+    with get_conn(write=True) as conn:      # 확인과 쓰기 사이에 다른 요청이 끼어들지 못하게
+        now = _now()
+        wait = _post_wait(conn, u["id"], now)
+        if wait:
+            return JSONResponse({"error": "too_fast", "retry_in": wait}, status_code=429,
+                                headers={"Retry-After": str(wait)})
         cur = conn.execute(
             "INSERT INTO posts (author, provider, content, created_at, user_id) VALUES (?, ?, ?, ?, ?)",
-            (u["name"], u["provider"], content, _now().isoformat(), u.get("id")))
+            (u["name"], u["provider"], content, now.isoformat(), u["id"]))
         post_id = cur.lastrowid
     return {"ok": True, "id": post_id}
 
@@ -285,9 +320,12 @@ def delete_post(post_id: int, request: Request):
         return JSONResponse({"error": "login_required"}, status_code=401)
     with get_conn() as conn:
         err = _post_owner_error(conn, post_id, u.get("id"))
-        if err:
+        by_admin = err == "forbidden" and u["is_admin"]      # 관리자는 남의 글도 지운다(고치지는 못한다)
+        if err and not by_admin:
             return _owner_error_response(err)
         conn.execute("DELETE FROM posts WHERE id = ?", (post_id,))
+    if by_admin:
+        print(f"관리자 {u['id']}번이 게시글 {post_id}번을 삭제")
     return {"ok": True}
 
 

@@ -11,7 +11,7 @@
 1. [oracle.com/cloud/free](https://www.oracle.com/cloud/free/) 가입 (본인 확인용 카드 필요, Always Free 범위는 과금 없음)
 2. 콘솔 → Compute → Instances → **Create instance**
    - Image: **Ubuntu 24.04**
-   - Shape: **Ampere (VM.Standard.A1.Flex)** — OCPU 2 / RAM 8GB면 충분 (Always Free 한도는 4 OCPU / 24GB)
+   - Shape: **Ampere (VM.Standard.A1.Flex)** — OCPU 1 / RAM 6GB면 충분 (Always Free 한도는 합계 2 OCPU / 12GB — [공식 문서](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)에서 최신 값을 확인)
    - SSH keys: **Generate a key pair for me** → 개인키 다운로드해서 보관 (예: `~/.ssh/oracle.key`)
 3. 생성 후 인스턴스 상세 화면의 **Public IP** 를 메모
 4. ⚠️ 서울 리전에서 A1이 "Out of capacity" 로 실패하면 → 몇 시간 뒤 재시도하거나 춘천 리전 사용
@@ -19,6 +19,7 @@
 접속 확인 (내 PC 터미널 — 리눅스·macOS 터미널, 윈도우 PowerShell 모두 같은 명령):
 
 ```bash
+chmod 600 ~/.ssh/oracle.key          # 리눅스·macOS: 남이 읽을 수 있는 키는 ssh 가 거부한다
 ssh -i ~/.ssh/oracle.key ubuntu@<공인IP>
 ```
 
@@ -105,6 +106,19 @@ docker compose up -d
 
 로그인 후 돌아올 주소는 `SITE_DOMAIN` 에서 자동으로 `https://<도메인>` 으로 잡힌다
 (`oauth_config.json` 의 `base_url` 을 따로 고칠 필요가 없다). `.env` 는 git 에 올라가지 않는다.
+
+**공개 전에 할 일** (게시판을 열려면):
+
+1. `~/f1/.env` 의 `CONTACT_EMAIL` 에 문의 주소를 적고 `docker compose up -d`. 개인정보 안내 화면(`#privacy`)에 공개된다.
+2. 사이트에서 구글로 한 번 로그인한 뒤, VM에서 자기 계정을 관리자로 지정한다. 관리자는 다른 사람의 글을 지울 수 있다:
+
+```bash
+cd ~/f1
+docker compose exec app python manage_users.py list       # 회원 번호 확인
+docker compose exec app python manage_users.py admin 1    # 1번 회원을 관리자로
+```
+
+회원이 정보 삭제를 요청하면 `manage_users.py delete <번호> --yes` 로 글·예측까지 함께 지운다(되돌릴 수 없다).
 
 ## 6. GitHub Actions 자동 배포 연결
 

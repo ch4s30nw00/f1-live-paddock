@@ -172,6 +172,12 @@ def _v6_prediction_points(cur):
         cur.execute("ALTER TABLE predictions ADD COLUMN points INTEGER")
 
 
+def _v7_user_admin(cur):
+    """users.is_admin: 다른 사람의 글을 지울 수 있는 관리자. 지정은 manage_users.py 로만 한다."""
+    if "is_admin" not in _columns(cur, "users"):
+        cur.execute("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
+
+
 # (버전, 설명, 실행함수) — 순서대로 적용된다. 기존 항목 수정 금지, 추가만.
 MIGRATIONS = [
     (1, "기준선: 순위·게시판·사용자·예측 표 + 세션 표 도입", _v1_baseline),
@@ -180,6 +186,7 @@ MIGRATIONS = [
     (4, "drivers.driver_id: 드라이버 상세 조회용 Jolpica ID", _v4_driver_id),
     (5, "drivers/constructors 에 시즌 우승·포디움 횟수", _v5_wins_podiums),
     (6, "predictions.points: 예측 채점 결과", _v6_prediction_points),
+    (7, "users.is_admin: 게시글을 관리하는 관리자", _v7_user_admin),
 ]
 
 def latest_version():
