@@ -48,3 +48,39 @@ def test_상세_화면은_메뉴에_없어도_탭과_주소가_있다():
     for kind in ("driver", "team"):
         assert f'<div id="tab-{kind}" class="tab-content">' in html
         assert re.search(rf"head === '{kind}' && \w+\.test\(parts\[1\]", html), f"route() 가 #{kind}/<id> 를 모른다"
+
+
+# --- 화면 이동 ---------------------------------------------------------------
+def test_뒤로_가기_버튼은_하나이고_탭_바깥에_있다():
+    """상세 화면마다 따로 두면 위치와 동작이 어긋난다 → 머리글 바로 아래 하나를 같이 쓴다."""
+    html = _index_html()
+    assert html.count('id="back-btn"') == 1 and html.count('onclick="goBack()"') == 1
+    assert html.index("</header>") < html.index('id="back-btn"') < html.index('id="tab-home"')
+    assert "돌아가기</button>" not in html and "시즌 목록</button>" not in html
+
+
+def test_로고는_홈으로_가는_링크다():
+    assert re.search(r'<a class="brand" href="#"[^>]*>', _index_html())
+
+
+def test_팀_이름은_링크로_그린다():
+    """팀 이름을 글자로만 두면 표의 줄에 걸린 드라이버 화면으로 가 버린다.
+
+    화면에 팀 이름을 내는 곳은 teamLink() 를 쓴다. 예외: 상세 화면의 머리 부분과 홈의 시즌 띠
+    (버튼으로 연결), 그래프 이름표, 브라우저 탭 제목.
+    """
+    html = _index_html()
+    assert not re.search(r"esc\(ko\.team\((?:r|d|c)\.team\)\)\}", html)
+    assert html.count("teamLink(r.team)") >= 3            # 홈 순위, 포디움, 결과표
+    assert "teamLink(d.team)" in html and "teamLink(c.team)" in html   # 순위·라인업, 챔피언 카드
+
+
+def test_이름이_id와_다른_팀을_빠뜨리지_않는다():
+    """teamIdOf() 는 '소문자 + 밑줄' 규칙으로 id 를 만든다. 규칙에서 벗어나는 팀은 표에 있어야 한다."""
+    table = re.search(r"const TEAM_ID_EXCEPT = \{(.*?)\};", _index_html(), re.S).group(1)
+    ids = dict(re.findall(r"'([^']+)': '([^']+)'", table))
+    # 결과 탭이 다루는 시즌(2022~)의 이름: 앞은 Jolpica, 뒤는 OpenF1 프랙티스 결과
+    for name, team_id in {"Alfa Romeo": "alfa", "RB F1 Team": "rb", "Haas F1 Team": "haas",
+                          "Alpine F1 Team": "alpine", "Cadillac F1 Team": "cadillac",
+                          "Red Bull Racing": "red_bull", "Racing Bulls": "rb", "Kick Sauber": "sauber"}.items():
+        assert ids.get(name) == team_id
