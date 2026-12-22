@@ -201,6 +201,11 @@
         .ob-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--border); }
         .ob-cams { display: flex; flex-wrap: wrap; gap: var(--s1); }
         .ob-bar .spacer { flex: 1; }
+        @media (max-width: 820px) { .ob-cams { flex: 1 1 100%; } }    /* 한 줄에 다 안 들어가면 시점 버튼이 한 줄을 쓰고, 순위·전체 화면 버튼은 다음 줄에 모인다 */
+        @media (max-width: 480px) {              /* 시점 버튼 여섯 개가 한 줄에 들어가게: 줄 전체를 여섯 칸으로 나눈다 */
+            .ob-cams { display: grid; grid-template-columns: repeat(6, 1fr); }
+            .ob-cams .tel-chip { padding: var(--s1) 0; font-size: 12px; text-align: center; white-space: nowrap; }
+        }
         .ob-drivers { display: flex; gap: var(--s1); overflow-x: auto; margin: 0 var(--s3) var(--s3); padding-bottom: var(--s1); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
         .ob-drv { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); border-radius: var(--r1); padding: var(--s1) var(--s2); font: 600 var(--fs-sm) inherit; font-family: inherit; cursor: pointer; }
         .ob-drv i { width: 3px; height: 12px; border-radius: 1px; background: var(--team); }
@@ -767,7 +772,7 @@
                         <button class="tel-chip" id="ob-full" onclick="obFullscreen()">전체 화면</button>
                     </div>
                     <div class="ob-drivers" id="ob-drivers"></div>
-                    <p class="ob-note">차의 위치·속도와 서킷 모양·고저차는 실제 데이터입니다. 나란히 달릴 때의 좌우 간격, 벽·관중석·나무, 차의 세부 모양은 분위기를 내려고 그린 것이라 실제와 다릅니다.</p>
+                    <p class="ob-note">차의 위치·속도·타이어와 서킷 모양·고저차는 실제 데이터입니다. 팀 도색·헬멧과 서킷의 낮·밤·바닥 색은 2026년 경기 영상을 보고 맞춘 근사치이고, 나란히 달릴 때의 좌우 간격과 벽·관중석·건물의 자리는 지어낸 것이라 실제와 다릅니다.</p>
                 </div>
                 <div class="live-layout">
                 <div class="trackmap-wrap" id="trackmap-wrap" style="display:none;">
@@ -2268,7 +2273,7 @@
     }
 
     // ---- 3D 온보드: 그리기는 static/onboard3d.js 가 한다. 처음 켤 때만 불러온다 --------
-    const OB_CAMS = [['onboard', '온보드'], ['cockpit', '운전석'], ['chase', '뒤에서'], ['heli', '위에서']];
+    const OB_CAMS = [['onboard', '온보드'], ['cockpit', '운전석'], ['face', '헬멧'], ['chase', '뒤에서'], ['front', '앞에서'], ['heli', '위에서']];
     const ob = { on: false, num: null, cam: 'onboard', view: null, data: null, order: [], loading: null };
 
     function obMsg(text) {

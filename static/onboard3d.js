@@ -9,7 +9,8 @@
  * 프레임은 1초 간격이라 시속 300km 면 한 칸이 80m 다. 두 좌표를 직선으로 이으면 코너를 가로질러
  * 잔디밭으로 달리지만, s 와 d 를 이으면 차가 항상 노면을 따라간다.
  *
- * 노면 폭·연석·벽·관중석·나무는 데이터에 없어서 서킷 모양을 보고 지어낸 것이다(실제 배치와 다르다).
+ * 노면 폭·연석·벽·관중석·건물은 데이터에 없어서 서킷 모양을 보고 지어낸 것이다(실제 배치와 다르다).
+ * 낮·밤, 런오프와 연석의 색, 팀 도색, 헬멧 무늬는 2026년 경기 영상과 사진을 보고 맞춘 근사치다.
  *
  * 좌표: 데이터는 0.1m 단위의 (x 동, y 북, z 높이). 화면은 1m 단위의 (X 동, Y 위, Z 남).
  */
@@ -25,7 +26,7 @@
 
     // 재질 번호 — 조각 셰이더의 분기와 맞춘다
     const M = { MATTE: 0, ROAD: 1, KERB: 2, GROUND: 3, WALL: 4, PAINT: 5, GLOSS: 6, CROWD: 7, GLOW: 8,
-                FENCE: 9, WINDOWS: 10, HELMET: 11, SHADOW: 12, PIT: 13 };
+                FENCE: 9, WINDOWS: 10, HELMET: 11, SHADOW: 12, PIT: 13, RUNOFF: 14, MARK: 15, SCREEN: 16, FLARE: 17 };
 
     // ---------------------------------------------------------------- 수학
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -137,6 +138,699 @@
                  d: -dx * T.fz[bi] + dz * T.fx[bi], dist: Math.sqrt(best) };
     }
 
+    // ---------------------------------------------------------------- 서킷별 분위기
+    // 녹화에는 나라 이름만 있어서 나라와 랩 길이로 서킷을 알아낸다(미국·스페인은 서킷이 여럿이다).
+    // 색과 시각은 2026년 경기 영상을 보고 고른 것이고, 건물·관중석의 실제 배치를 옮긴 것은 아니다.
+    //   sun    [출발 때 해의 높이(도), 한 시간에 변하는 높이] — 밤 경기는 음수. 야스 마리나는 경기 중에 해가 진다
+    //   az     해가 있는 쪽(0 이 동쪽, 값이 커질수록 남쪽 → 서쪽)
+    //   verge  직선 구간의 노면 옆 바닥 / band 노면에 붙여 칠한 색 띠 / paint 코너마다 번갈아 쓰는 런오프 색
+    //   wall   중심선에서 벽까지(시가지는 바짝 붙는다) / lanes 일반 도로의 차선 자국 / lamps 조명탑
+    //   forest·city 나무와 건물 수 / hills 주변 언덕 높이 / mark 눈에 띄는 건물 / glow 밤하늘 아래쪽에 번지는 도시 불빛
+    const GRASS = [0.23, 0.38, 0.15], DRY = [0.42, 0.41, 0.24], SAND = [0.67, 0.57, 0.41], GRAVEL = [0.7, 0.64, 0.5], TARMAC = [0.33, 0.33, 0.35],
+          CEMENT = [0.52, 0.52, 0.52], RED = [0.8, 0.07, 0.06], WHITE = [0.9, 0.9, 0.9], TEAL = [0.06, 0.6, 0.58], MAROON = [0.47, 0.07, 0.25], BLUE = [0.12, 0.2, 0.62];
+    const DAY = [48, 0], NIGHT = [-30, 0];
+    const BASE = { key: 'default', sun: DAY, az: 0.7, ground: GRASS, verge: GRASS, paint: [GRAVEL, TARMAC], kerb: [RED, WHITE], wall: WALL,
+                   trees: 'pine', forest: 1100, city: 0, hills: 11,
+                   boards: [[0.78, 0.07, 0.07], [0.08, 0.2, 0.5], [0.05, 0.4, 0.32], [0.9, 0.65, 0.08], [0.86, 0.87, 0.89]] };
+    const THEMES = [
+        { key: 'melbourne', re: /australia/i, trees: 'leaf', forest: 900, hills: 1, wall: 11, paint: [GRAVEL, TARMAC, GRASS] },
+        { key: 'shanghai', re: /china/i, trees: 'leaf', forest: 320, hills: 1, paint: [TARMAC, GRAVEL] },
+        { key: 'suzuka', re: /japan/i, trees: 'leaf', forest: 1200, hills: 9 },
+        { key: 'sakhir', re: /bahrain/i, sun: [1, -13], az: 2.9, ground: SAND, verge: SAND, paint: [TARMAC, BLUE, [0.72, 0.12, 0.12]], trees: 'palm', forest: 130, hills: 3, lamps: 1 },
+        { key: 'jeddah', re: /saudi/i, sun: NIGHT, ground: SAND, verge: TARMAC, paint: [TARMAC, [0.1, 0.42, 0.3]], wall: 8.4, trees: 'palm', forest: 220, city: 110, hills: 0, lamps: 1 },
+        { key: 'miami', re: /united states|miami/i, lap: [0, 5410], ground: [0.3, 0.36, 0.22], verge: TARMAC, paint: [[0.08, 0.6, 0.64], TARMAC, [0.9, 0.42, 0.55]], wall: 10, trees: 'palm', forest: 320, city: 30, hills: 0 },
+        { key: 'austin', re: /united states/i, lap: [5410, 5900], ground: DRY, verge: DRY, paint: [[0.7, 0.1, 0.12], BLUE, TARMAC], trees: 'leaf', forest: 520, hills: 14 },
+        { key: 'vegas', re: /united states|las vegas/i, lap: [5900, 9e9], sun: NIGHT, ground: [0.17, 0.17, 0.18], verge: TARMAC, paint: [TARMAC, [0.42, 0.42, 0.44]], wall: 8.4, lanes: 1,
+          trees: 'palm', forest: 170, city: 330, neon: 1, hills: 0, lamps: 1, mark: 'sphere', glow: [0.2, 0.08, 0.24],
+          boards: [[0.86, 0.05, 0.5], [0.07, 0.1, 0.33], [0.5, 0.68, 0.86], [0.95, 0.78, 0.05], MAROON, [0.05, 0.42, 0.2]] },
+        { key: 'montreal', re: /canada/i, trees: 'leaf', forest: 1200, hills: 0, wall: 10, paint: [TARMAC, GRASS] },
+        { key: 'monaco', re: /monaco/i, ground: CEMENT, verge: TARMAC, paint: [TARMAC], wall: 8.2, lanes: 1, trees: 'leaf', forest: 160, city: 330, hills: 30 },
+        { key: 'barcelona', re: /spain/i, lap: [0, 5000], ground: DRY, paint: [GRAVEL, TARMAC, BLUE], forest: 520, hills: 12 },
+        { key: 'madrid', re: /spain/i, lap: [5000, 9e9], ground: DRY, verge: TARMAC, paint: [TARMAC, GRAVEL], wall: 9.5, trees: 'leaf', forest: 220, city: 90, hills: 6 },
+        { key: 'spielberg', re: /austria/i, forest: 1300, hills: 34, paint: [GRAVEL, TARMAC, [0.72, 0.1, 0.1]] },
+        { key: 'silverstone', re: /britain|united kingdom/i, trees: 'leaf', forest: 260, hills: 2, paint: [TARMAC, GRAVEL, BLUE] },
+        { key: 'spa', re: /belgium/i, forest: 1500, hills: 30, paint: [TARMAC, GRAVEL] },
+        { key: 'hungaroring', re: /hungary/i, ground: [0.3, 0.4, 0.17], verge: [0.3, 0.4, 0.17], trees: 'leaf', forest: 700, hills: 16 },
+        { key: 'zandvoort', re: /netherlands/i, ground: [0.5, 0.5, 0.31], forest: 320, hills: 9, paint: [GRAVEL] },
+        { key: 'monza', re: /ital/i, trees: 'leaf', forest: 1700, hills: 0, paint: [GRAVEL, TARMAC] },
+        { key: 'baku', re: /azerbaijan/i, sun: [30, -9], ground: CEMENT, verge: TARMAC, paint: [TARMAC], wall: 8.4, lanes: 1, trees: 'leaf', forest: 140, city: 280, hills: 3 },
+        { key: 'singapore', re: /singapore/i, sun: NIGHT, ground: [0.18, 0.2, 0.18], verge: TARMAC, paint: [TARMAC], wall: 8.4, lanes: 1, trees: 'palm', forest: 240, city: 320, hills: 0, lamps: 1, glow: [0.1, 0.1, 0.16] },
+        { key: 'mexico', re: /mexico/i, ground: DRY, paint: [TARMAC, [0.1, 0.42, 0.3]], trees: 'leaf', forest: 360, city: 70, hills: 2 },
+        { key: 'interlagos', re: /brazil/i, trees: 'leaf', forest: 520, city: 70, hills: 18, paint: [TARMAC, GRASS] },
+        { key: 'lusail', re: /qatar/i, sun: NIGHT, ground: SAND, verge: [0.72, 0.6, 0.38], paint: [[0.72, 0.6, 0.38], MAROON, [0.72, 0.6, 0.38], [0.3, 0.7, 0.64], [0.72, 0.6, 0.38], [0.2, 0.26, 0.74]],
+          kerb: [[0.62, 0.12, 0.34], WHITE], trees: 'palm', forest: 130, hills: 2, lamps: 1, boards: [MAROON, MAROON, [0.1, 0.25, 0.6], [0.95, 0.78, 0.05], [0.9, 0.9, 0.92]] },
+        { key: 'yas', re: /emirates|abu dhabi/i, sun: [7, -14], az: 2.7, ground: SAND, verge: [0.55, 0.56, 0.57], band: TEAL, paint: [TEAL, TEAL, [0.28, 0.6, 0.78]],
+          kerb: [[0.85, 0.16, 0.26], WHITE], trees: 'palm', forest: 280, city: 30, hills: 2, lamps: 1, mark: 'hotel',
+          boards: [[0.3, 0.2, 0.45], [0.9, 0.9, 0.92], [0.95, 0.78, 0.05], TEAL, [0.1, 0.12, 0.3]] },
+    ];
+    function themeOf(session, lap) {
+        const hit = THEMES.find(t => t.re.test(session) && (!t.lap || (lap >= t.lap[0] && lap < t.lap[1])));
+        return Object.assign({}, BASE, hit);
+    }
+
+    // 하늘과 빛: 낮 · 해 질 녘 · 밤 세 벌을 해의 높이에 따라 섞는다
+    const LIGHTS = {
+        sun:   [[0.72, 0.67, 0.58], [0.66, 0.38, 0.19], [0, 0, 0]],
+        up:    [[0.46, 0.52, 0.60], [0.40, 0.38, 0.45], [0.035, 0.04, 0.06]],
+        down:  [[0.30, 0.29, 0.27], [0.25, 0.21, 0.19], [0.018, 0.018, 0.024]],
+        haze:  [[0.70, 0.78, 0.87], [0.80, 0.62, 0.50], [0.035, 0.04, 0.058]],
+        top:   [[0.24, 0.45, 0.76], [0.22, 0.32, 0.56], [0.012, 0.016, 0.03]],
+        low:   [[0.70, 0.78, 0.87], [0.95, 0.66, 0.42], [0.06, 0.065, 0.09]],
+        cloud: [[0.97, 0.97, 0.97], [0.98, 0.72, 0.6], [0.05, 0.055, 0.075]],
+    };
+    const mix3 = (a, b, k) => [lerp(a[0], b[0], k), lerp(a[1], b[1], k), lerp(a[2], b[2], k)];
+    function lightAt(theme, sec) {
+        const elev = clamp(theme.sun[0] + theme.sun[1] * sec / 3600, -30, 70);
+        const k = elev >= 1 ? 1 + smooth(1, 14, elev) : smooth(-8, 1, elev);      // 0 밤, 1 해 질 녘, 2 낮
+        const L = { elev, night: 1 - smooth(-6, 12, elev), fog: lerp(1600, 1100, clamp(k, 0, 1)) };   // night: 조명탑이 보태는 빛
+        for (const name in LIGHTS) { const [d, s, n] = LIGHTS[name]; L[name] = k >= 1 ? mix3(s, d, k - 1) : mix3(n, s, k); }
+        if (theme.glow) L.low = mix3(L.low, theme.glow, L.night * 0.75);
+        const e = Math.max(elev, 2) * Math.PI / 180;
+        L.dir = [Math.cos(e) * Math.cos(theme.az), Math.sin(e), Math.cos(e) * Math.sin(theme.az)];
+        return L;
+    }
+
+    // ---------------------------------------------------------------- 팀 도색·헬멧·타이어
+    // 팀 도색 — [팀 이름, 셰이더의 도색 번호, 주색, 둘째 색, 포인트 색]. 2026년 차를 보고 고른 근사치다(후원사 로고는 그리지 않는다).
+    // 피드가 주는 팀 색은 화면 표시용이라 실제 차 색과 다른 팀이 많다(레드불·메르세데스·하스·캐딜락 등).
+    const LIVERIES = [
+        [/mclaren/i, 1, [0.96, 0.44, 0.02], [0.05, 0.05, 0.06], [0.05, 0.5, 0.78]],
+        [/red bull/i, 2, [0.05, 0.1, 0.3], [0.82, 0.07, 0.1], [1.0, 0.78, 0.0]],
+        [/mercedes/i, 3, [0.74, 0.76, 0.78], [0.04, 0.04, 0.045], [0.0, 0.8, 0.7]],
+        [/ferrari/i, 4, [0.8, 0.04, 0.06], [0.94, 0.94, 0.94], [0.04, 0.04, 0.045]],
+        [/williams/i, 5, [0.05, 0.18, 0.7], [0.94, 0.95, 0.97], [0.25, 0.62, 0.98]],
+        [/aston/i, 6, [0.0, 0.32, 0.27], [0.0, 0.13, 0.11], [0.75, 0.98, 0.1]],
+        [/alpine/i, 7, [0.05, 0.22, 0.82], [0.98, 0.45, 0.72], [0.03, 0.04, 0.1]],
+        [/racing bulls|rb f1|visa/i, 8, [0.95, 0.95, 0.96], [0.1, 0.2, 0.72], [0.88, 0.1, 0.12]],
+        [/audi|sauber/i, 9, [0.7, 0.7, 0.68], [0.92, 0.13, 0.05], [0.04, 0.04, 0.045]],
+        [/haas/i, 10, [0.94, 0.94, 0.94], [0.85, 0.06, 0.1], [0.04, 0.04, 0.045]],
+        [/cadillac/i, 11, [0.9, 0.9, 0.9], [0.04, 0.04, 0.045], [0.6, 0.62, 0.66]],
+    ];
+    function liveryOf(d) {
+        const hit = LIVERIES.find(l => l[0].test(d.team || ''));
+        return hit ? { id: hit[1], a: hit[2], b: hit[3], c: hit[4] } : { id: 0, a: hex(d.color), b: [0.05, 0.05, 0.06], c: [0.9, 0.9, 0.9] };
+    }
+
+    // ---------------------------------------------------------------- 헬멧
+    // 드라이버마다 2026년 시즌에 주로 쓴 기본 헬멧을 사진 여러 장으로 보고 색 배치와 무늬를 따라 그린다.
+    // 후원사·팀 로고와 글자는 그리지 않고(그 자리는 색 면으로만 둔다), 경기마다 바뀐 특별 헬멧은 따르지 않는다.
+    // 그림은 헬멧을 위에서 내려다보며 펼친 모양이다: 한가운데가 정수리, 위쪽이 앞(바이저), 바깥 원이 아래 테두리.
+    // 자리는 경도(0 앞, +는 드라이버의 오른쪽, 180 뒤)와 위도(90 정수리, 0 바이저 축 높이, -56 아래 테두리)로 적고,
+    // 정수리 둘레는 위에서 본 평면 좌표(오른쪽, 뒤쪽; 단위는 도)로도 적는다.
+    const RAD = Math.PI / 180;
+    const LID_MAX = 150, LID_R = 0.49;          // 그림이 덮는 범위(정수리에서 잰 각도) · 그 범위가 그림 한 변에서 차지하는 비율
+    const LID_RIM = 146;                        // 헬멧 아래 테두리(위도 -56)
+    const LID_NEAR = 1024, LID_FAR = 256;       // 내가 탄 차의 헬멧은 크게, 나머지는 작게 그린다
+    const sx = (pts, s) => s < 0 ? pts.map(p => [-p[0], p[1]]) : pts;
+    // 꺾은선의 모서리를 깎아 부드러운 곡선으로
+    const chaikin = (a, b) => [[a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]];
+    function curve(pts, n) {
+        for (; n > 0; n--) { const out = [pts[0]]; for (let i = 0; i + 1 < pts.length; i++) out.push(...chaikin(pts[i], pts[i + 1])); out.push(pts[pts.length - 1]); pts = out; }
+        return pts;
+    }
+    // 다각형의 모서리만 둥글린다(변은 곧게 남긴다). k 는 모서리에서 깎아 내는 변의 비율
+    function rounded(pts, k = 0.16) {
+        const mix = (p, q) => [p[0] + (q[0] - p[0]) * k, p[1] + (q[1] - p[1]) * k], n = pts.length;
+        return pts.flatMap((p, i) => { const a = mix(p, pts[(i + n - 1) % n]), b = mix(p, pts[(i + 1) % n]); return [a, [(a[0] + 2 * p[0] + b[0]) / 4, (a[1] + 2 * p[1] + b[1]) / 4], b]; });
+    }
+
+    class Lid {
+        constructor(size) {
+            const mk = () => { const c = document.createElement('canvas'); c.width = c.height = size; return c.getContext('2d', { willReadFrequently: true }); };
+            this.S = size; this.C = size / 2; this.K = size * LID_R / LID_MAX;                 // K: 1도가 몇 픽셀인지
+            this.paint = mk(); this.shine = mk(); this.g = this.paint; this.flat = null;       // paint 는 색, shine 은 반들거림(바이저·크롬은 밝게)
+        }
+        reset(base) {
+            for (const g of [this.paint, this.shine]) { g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.lineJoin = g.lineCap = 'round'; }
+            this.g = this.paint; this.flat = null;
+            this.paint.fillStyle = base; this.paint.fillRect(0, 0, this.S, this.S);
+            this.shine.fillStyle = 'rgb(178,178,178)'; this.shine.fillRect(0, 0, this.S, this.S);
+        }
+        xy(lon, lat) { const r = (90 - lat) * this.K, a = lon * RAD; return [this.C + r * Math.sin(a), this.C - r * Math.cos(a)]; }
+        ink(col) { const g = this.g; g.fillStyle = g.strokeStyle = this.flat || col; return g; }
+        // fn 안에서 그리는 것은 색이 아니라 반들거림(0 무광 ~ 1 거울)으로 들어간다
+        gloss(v, fn) { const g = this.g, k = Math.round(v * 255); this.g = this.shine; this.flat = `rgb(${k},${k},${k})`; fn(); this.g = g; this.flat = null; }
+        lgrad(a, b, ...cols) {                  // 위도 a 에서 b 로 가며 바뀌는 색
+            const gr = this.g.createRadialGradient(this.C, this.C, (90 - a) * this.K, this.C, this.C, (90 - b) * this.K);
+            cols.forEach((c, i) => gr.addColorStop(i / (cols.length - 1), c));
+            return gr;
+        }
+        tgrad(y0, y1, ...cols) {                // 위에서 본 평면에서 앞뒤로 바뀌는 색
+            const gr = this.g.createLinearGradient(this.C, this.C + y0 * this.K, this.C, this.C + y1 * this.K);
+            cols.forEach((c, i) => gr.addColorStop(i / (cols.length - 1), c));
+            return gr;
+        }
+
+        // ---- 경도·위도로 그리기
+        // 꺾은선을 그림 위의 길로 옮긴다. fine 이면 변을 잘게 나눠 위도선을 따라 휘게 한다
+        trace(pts, close = true, fine = true) {
+            const g = this.g, n = pts.length;
+            g.beginPath();
+            for (let i = 0; i < (close ? n : n - 1); i++) {
+                const a = pts[i], b = pts[(i + 1) % n], k = fine ? Math.max(1, Math.ceil(Math.abs(b[0] - a[0]) / 3)) : 1;
+                for (let s = i ? 1 : 0; s <= k; s++) {
+                    const p = this.xy(a[0] + (b[0] - a[0]) * s / k, a[1] + (b[1] - a[1]) * s / k);
+                    if (i || s) g.lineTo(p[0], p[1]); else g.moveTo(p[0], p[1]);
+                }
+            }
+            if (close) g.closePath();
+            return g;
+        }
+        poly(col, pts) { this.ink(col); this.trace(pts).fill(); }
+        both(col, pts) { this.poly(col, pts); this.poly(col, sx(pts, -1)); }
+        cap(col, lat) { const g = this.ink(col); g.beginPath(); g.arc(this.C, this.C, (90 - lat) * this.K, 0, 7); g.fill(); }
+        // 두 위도 사이의 띠. 경도를 주지 않으면 한 바퀴
+        band(col, lo, hi, a, b) {
+            if (a != null) return this.poly(col, [[a, hi], [b, hi], [b, lo], [a, lo]]);
+            const g = this.ink(col);
+            g.beginPath(); g.arc(this.C, this.C, (90 - lo) * this.K, 0, 7); g.arc(this.C, this.C, (90 - hi) * this.K, 0, 7); g.fill('evenodd');
+        }
+        // 헬멧 겉면에서 반지름 r(도)인 다각형. 위도가 낮을수록 그림이 옆으로 늘어나므로 그만큼 넓게 잡아야 헬멧 위에서 둥글다
+        around(lon, lat, r, n = 14, a0 = 0, inner = 1) {
+            const c = Math.max(0.25, Math.cos(lat * RAD));
+            return Array.from({ length: n }, (_, k) => { const t = a0 + k / n * Math.PI * 2, q = k % 2 ? r * inner : r; return [lon + q * Math.cos(t) / c, lat + q * Math.sin(t)]; });
+        }
+        dot(col, lon, lat, r) { this.poly(col, this.around(lon, lat, r, 18)); }
+        star(col, lon, lat, r, w = 0) {         // w 가 있으면 테두리만
+            const pts = this.around(lon, lat, r, 10, Math.PI / 2, 0.42);
+            if (w) this.line(col, w, pts, true); else this.poly(col, pts);
+        }
+        // 줄. 가는 줄은 그냥 긋고, 굵은 줄은 헬멧 겉면에서 잰 굵기가 고르도록 마디마다 네모와 동그라미를 이어 붙인다
+        line(col, w, pts, close = false) {
+            if (w * this.K < 2.6) { const g = this.ink(col); g.lineWidth = Math.max(1, w * this.K * 1.25); this.trace(pts, close).stroke(); return; }
+            const P = [], n = pts.length, h = w / 2;
+            for (let i = 0; i < (close ? n : n - 1); i++) {
+                const a = pts[i], b = pts[(i + 1) % n], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4));
+                for (let s = i ? 1 : 0; s <= k; s++) P.push([a[0] + (b[0] - a[0]) * s / k, a[1] + (b[1] - a[1]) * s / k]);
+            }
+            P.forEach((p, i) => {
+                this.poly(col, this.around(p[0], p[1], h, 10));
+                if (!i) return;
+                const q = P[i - 1], c = Math.max(0.25, Math.cos((p[1] + q[1]) / 2 * RAD)), dx = (p[0] - q[0]) * c, dy = p[1] - q[1], l = Math.hypot(dx, dy) || 1;
+                const nx = -dy / l * h / c, ny = dx / l * h;
+                this.poly(col, [[q[0] + nx, q[1] + ny], [p[0] + nx, p[1] + ny], [p[0] - nx, p[1] - ny], [q[0] - nx, q[1] - ny]]);
+            });
+        }
+        pair(col, w, pts, close = false) { this.line(col, w, pts, close); this.line(col, w, sx(pts, -1), close); }
+        // 번호: 위도선을 따라 글자를 하나씩 세운다(읽는 방향은 밖에서 봤을 때 왼쪽에서 오른쪽). col 이 없으면 테두리만
+        num(str, lon, lat, h, col, edge, ew = 0.07) {
+            const g = this.g, t = (90 - lat) * RAD, px = h * this.K, adv = h * 0.6 / Math.max(0.3, Math.cos(lat * RAD)), s = String(str);
+            g.font = `italic 900 ${px}px "Arial Black", Arial, Helvetica, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+            [...s].forEach((ch, i) => {
+                const a = lon + ((s.length - 1) / 2 - i) * adv, p = this.xy(a, lat);
+                g.save(); g.translate(p[0], p[1]); g.rotate(a * RAD + Math.PI); g.scale(t / Math.sin(t), 1);
+                if (edge) { g.lineWidth = px * ew * 2; g.strokeStyle = this.flat || edge; g.strokeText(ch, 0, 0); }
+                if (col) { g.fillStyle = this.flat || col; g.fillText(ch, 0, 0); }
+                g.restore();
+            });
+        }
+        // 앞에서 정수리를 넘어 뒤로 가는 가운데 줄. w 는 헬멧 겉면에서 잰 절반 폭(도), front·rear 는 줄이 끝나는 위도
+        stripe(col, w, front, rear) {
+            const d = lat => Math.asin(Math.min(1, Math.sin(w * RAD) / Math.cos(lat * RAD))) / RAD, top = 90 - w, R = [];
+            for (let lat = front; lat < top; lat += 2) R.push([d(lat), lat]);
+            R.push([90, top]);
+            for (let lat = top - 1; lat > rear; lat -= 2) R.push([180 - d(lat), lat]);
+            R.push([180 - d(rear), rear]);
+            this.ink(col); this.trace(R.concat(sx(R, -1).reverse()), true, false).fill();
+        }
+        // 같은 줄의 한 토막(정수리를 넘지 않는 부분). back 이면 뒤통수 쪽
+        slab(col, w, lo, hi, back = false) {
+            const d = lat => Math.asin(Math.min(1, Math.sin(w * RAD) / Math.cos(lat * RAD))) / RAD, R = [];
+            for (let lat = lo; lat < hi; lat += 2) R.push([back ? 180 - d(lat) : d(lat), lat]);
+            R.push([back ? 180 - d(hi) : d(hi), hi]);
+            this.ink(col); this.trace(R.concat(sx(R, -1).reverse()), true, false).fill();
+        }
+
+        // ---- 위에서 본 평면(오른쪽 x, 뒤쪽 y; 단위는 도)으로 그리기 — 정수리 둘레에 쓴다
+        tp(x, y) { return [this.C + x * this.K, this.C + y * this.K]; }
+        tpath(pts, close = true) {
+            const g = this.g; g.beginPath();
+            pts.forEach((p, i) => { const q = this.tp(p[0], p[1]); if (i) g.lineTo(q[0], q[1]); else g.moveTo(q[0], q[1]); });
+            if (close) g.closePath();
+            return g;
+        }
+        tpoly(col, pts) { this.ink(col); this.tpath(pts).fill(); }
+        tboth(col, pts) { this.tpoly(col, pts); this.tpoly(col, sx(pts, -1)); }
+        tline(col, w, pts, close = false) { const g = this.ink(col); g.lineWidth = Math.max(1, w * this.K); this.tpath(pts, close).stroke(); }
+        tdot(col, x, y, rx, ry = rx, rot = 0, w = 0) {      // 타원. w 가 있으면 테두리만
+            const g = this.ink(col), p = this.tp(x, y);
+            g.beginPath(); g.ellipse(p[0], p[1], rx * this.K, ry * this.K, rot, 0, 7);
+            if (w) { g.lineWidth = Math.max(1, w * this.K); g.stroke(); } else g.fill();
+        }
+        tstar(col, x, y, r) { this.tpoly(col, Array.from({ length: 10 }, (_, k) => { const t = -Math.PI / 2 + k * Math.PI / 5, q = k % 2 ? r * 0.42 : r; return [x + q * Math.cos(t), y + q * Math.sin(t)]; })); }
+        top(str, x, y, h, col, edge, ew = 0.08) {          // 정수리의 번호(앞쪽이 글자의 위)
+            const g = this.g, px = h * this.K, p = this.tp(x, y);
+            g.font = `italic 900 ${px}px "Arial Black", Arial, Helvetica, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+            if (edge) { g.lineWidth = px * ew * 2; g.strokeStyle = this.flat || edge; g.strokeText(str, p[0], p[1]); }
+            g.fillStyle = this.flat || col; g.fillText(str, p[0], p[1]);
+        }
+        // fn 이 그리는 것을 위도 lat 위쪽(정수리 원판) 안에 가둔다. half 가 -1 이면 그 앞쪽 절반, 1 이면 뒤쪽 절반만
+        crown(lat, fn, half = 0) {
+            const g = this.g, r = (90 - lat) * this.K;
+            g.save(); g.beginPath();
+            if (half) g.arc(this.C, this.C + half * r * 0.08, r, half < 0 ? Math.PI : 0, half < 0 ? Math.PI * 2 : Math.PI); else g.arc(this.C, this.C, r, 0, 7);
+            g.clip(); fn(); g.restore();
+        }
+
+        // ---- 무늬
+        // 미로처럼 구불구불한 줄: 겉면을 칸으로 나누고, 선이 빈칸을 하나씩 차지하며 기어간다(가던 방향을 더 자주 고른다)
+        maze(col, w, cell, seed, lo = -58, hi = 84) {
+            const rnd = rng(seed), rows = [];
+            for (let lat = hi; lat > lo; lat -= cell) rows.push({ lat, n: Math.max(3, Math.round(360 * Math.cos(lat * RAD) / cell)), off: rnd() });
+            for (const r of rows) r.used = new Uint8Array(r.n);
+            const at = (r, c) => [(c + rows[r].off) / rows[r].n * 360 - 180 + (rnd() - 0.5) * cell * 0.2 / Math.max(0.3, Math.cos(rows[r].lat * RAD)), rows[r].lat + (rnd() - 0.5) * cell * 0.2];
+            for (let t = rows.length * 80; t > 0; t--) {
+                let r = rnd() * rows.length | 0, c = rnd() * rows[r].n | 0, dir = -1;
+                if (rows[r].used[c]) continue;
+                const pts = [];
+                for (let len = 4 + (rnd() * 14 | 0); len > 0; len--) {
+                    rows[r].used[c] = 1;
+                    const p = at(r, c);
+                    if (pts.length) p[0] += Math.round((pts[pts.length - 1][0] - p[0]) / 360) * 360;       // 뒤통수의 이음매를 넘어가도 끊기지 않게
+                    pts.push(p);
+                    const next = [];
+                    [[0, 1], [0, -1], [1, 0], [-1, 0]].forEach(([dr, dc], k) => {
+                        const rr = r + dr;
+                        if (rr < 0 || rr >= rows.length) return;
+                        const cc = dr ? mod(Math.round((c + rows[r].off) / rows[r].n * rows[rr].n - rows[rr].off), rows[rr].n) : mod(c + dc, rows[r].n);
+                        if (!rows[rr].used[cc]) for (let m = k === dir ? 3 : 1; m > 0; m--) next.push([rr, cc, k]);
+                    });
+                    if (!next.length) break;
+                    [r, c, dir] = next[rnd() * next.length | 0];
+                }
+                if (pts.length > 1) this.line(col, w, curve(pts, 2)); else this.dot(col, pts[0][0], pts[0][1], w * 0.7);
+            }
+        }
+        // 양 끝이 뾰족한 굵은 줄기
+        ribbon(col, pts, w) {
+            const n = pts.length, A = [], B = [];
+            for (let i = 0; i < n; i++) {
+                const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], c = Math.max(0.25, Math.cos(pts[i][1] * RAD));
+                const dx = (b[0] - a[0]) * c, dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1, h = w / 2 * Math.pow(Math.sin(Math.PI * i / (n - 1)), 0.6);
+                A.push([pts[i][0] - dy / l * h / c, pts[i][1] + dx / l * h]); B.push([pts[i][0] + dy / l * h / c, pts[i][1] - dx / l * h]);
+            }
+            this.poly(col, A.concat(B.reverse()));
+        }
+        // 물결치며 흐르는 줄기 여러 가닥(불꽃이나 물감이 흐른 무늬처럼)
+        streaks(cols, seed, n, w, lo = -56, hi = 80) {
+            const rnd = rng(seed);
+            for (let i = 0; i < n; i++) {
+                const lat = lo + rnd() * (hi - lo), lon = rnd() * 360 - 180, c = Math.max(0.3, Math.cos(lat * RAD));
+                const len = (18 + rnd() * 36) / c, amp = 2 + rnd() * 5, ph = rnd() * 6.28, k = (0.6 + rnd() * 0.9) * Math.PI * 2 / 18, tilt = (rnd() - 0.5) * 14, pts = [];
+                for (let t = 0; t <= 18; t++) pts.push([lon + len * t / 18, clamp(lat + amp * Math.sin(ph + t * k) + tilt * t / 18, -88, 88)]);
+                this.ribbon(cols[i % cols.length], pts, w * (0.5 + rnd()));
+            }
+        }
+        // 성운: 어두운 바탕 위에 번지는 빛덩이와 작은 별
+        nebula(cols, seed, n) {
+            const g = this.g, rnd = rng(seed), S = this.S;
+            for (let i = 0; i < n; i++) {
+                const x = rnd() * S, y = rnd() * S, r = (0.05 + 0.09 * rnd()) * S, c = hex(cols[i % cols.length]).map(v => Math.round(v * 255)), gr = g.createRadialGradient(x, y, 0, x, y, r);
+                gr.addColorStop(0, `rgba(${c},0.6)`); gr.addColorStop(1, `rgba(${c},0)`);
+                g.fillStyle = this.flat || gr; g.fillRect(x - r, y - r, r * 2, r * 2);
+            }
+            g.fillStyle = this.flat || 'rgba(255,255,255,0.85)';
+            for (let i = 0; i < n * 4; i++) g.fillRect(rnd() * S, rnd() * S, S / 420, S / 420);
+        }
+        // 정수리의 작은 네모 점들(모눈에 맞춰 흩뿌린다). r0~r1 은 정수리에서 잰 거리
+        flecks(col, seed, n, size, r0, r1) {
+            const rnd = rng(seed);
+            for (let i = 0; i < n; i++) {
+                const a = rnd() * Math.PI * 2, r = r0 + (r1 - r0) * Math.sqrt(rnd()), x = Math.round(r * Math.cos(a) / size) * size, y = Math.round(r * Math.sin(a) / size) * size;
+                this.tpoly(col, [[x, y], [x + size, y], [x + size, y + size], [x, y + size]]);
+            }
+        }
+        // 정수리의 삼각형 모자이크
+        mosaic(cols, seed, r, cell) {
+            const rnd = rng(seed), h = cell * 0.866, pick = () => cols[rnd() * cols.length | 0];
+            for (let j = -Math.ceil(r / h); j < r / h; j++) for (let i = -Math.ceil(r / cell) - 1; i < r / cell + 1; i++) {
+                const x = i * cell + (j & 1 ? cell / 2 : 0), y = j * h;
+                this.tpoly(pick(), [[x, y], [x + cell, y], [x + cell / 2, y + h]]);
+                this.tpoly(pick(), [[x + cell, y], [x + cell * 1.5, y + h], [x + cell / 2, y + h]]);
+            }
+        }
+
+        // ---- 모든 헬멧에 공통인 부분
+        // 바이저: 유리(위에서 아래로 top → bot 으로 바뀌는 색), 위쪽의 띠, 고무 테두리, 양옆 축
+        visor(top, bot, strip) {
+            const half = [[0, 25], [40, 25], [62, 20.5], [76, 11], [83, 3], [76, -5.5], [60, -12], [0, -14]];
+            const eye = half.concat(sx(half.slice(1, -1), -1).reverse());
+            const band = [[0, 25], [40, 25], [62, 20.5], [72, 13.6], [66, 8.6], [56, 13], [40, 16.6], [0, 16.6]];
+            this.poly(this.lgrad(25, -14, top, bot), eye);
+            this.poly(strip, band.concat(sx(band.slice(1, -1), -1).reverse()));
+            this.line('#08080a', 1.2, eye, true);
+            for (const s of [-1, 1]) { this.dot('#17181c', s * 87, 3, 4.4); this.dot('#50535a', s * 87, 3, 1.7); }
+            this.gloss(1, () => this.poly('', eye));
+        }
+        // 턱 통풍구와 아래 고무 테두리
+        trim() {
+            this.both('#111215', [[6, -18.6], [22, -18], [22, -21.4], [6, -22]]);
+            this.band('#0a0a0c', -90, -56);
+            this.gloss(0.2, () => this.band('', -90, -56));
+        }
+        // 색(RGB)과 반들거림(A)을 한 장으로
+        pixels() {
+            const a = this.paint.getImageData(0, 0, this.S, this.S).data, b = this.shine.getImageData(0, 0, this.S, this.S).data;
+            for (let i = 3; i < a.length; i += 4) a[i] = b[i - 3];
+            return new Uint8Array(a.buffer);
+        }
+    }
+
+    const WHITE_LID = '#f4f4f2';
+    // 메르세데스 드라이버 정수리의 검은 원과 그 둘레의 무지갯빛 고리
+    function iris(L, outer, inner) {
+        const g = L.g, c = g.createConicGradient ? g.createConicGradient(0, L.C, L.C) : null;
+        if (c) ['#7a3cf0', '#3a6cf0', '#22c8c0', '#3a6cf0', '#b04af0', '#7a3cf0'].forEach((h, i, a) => c.addColorStop(i / (a.length - 1), h));
+        L.cap(c || '#6a4cf0', outer); L.cap('#0c0c10', inner);
+    }
+    // 호주 국기 귀퉁이의 영국 국기 조각(파랑 바탕에 흰·빨강 십자와 대각선). a·b 는 가운데, w·h 는 절반 크기, top 이면 정수리 평면 좌표
+    function jack(L, a, b, w, h, top) {
+        const fill = (c, p) => top ? L.tpoly(c, p) : L.poly(c, p), rule = (c, t, p) => top ? L.tline(c, t, p) : L.line(c, t, p);
+        fill('#20398f', [[a - w, b - h], [a + w, b - h], [a + w, b + h], [a - w, b + h]]);
+        for (const [c, t] of [[WHITE_LID, 1.5], ['#d8281e', 0.7]]) {
+            rule(c, t * 0.8, [[a - w, b - h], [a + w, b + h]]); rule(c, t * 0.8, [[a - w, b + h], [a + w, b - h]]);
+            rule(c, t * 1.3, [[a - w, b], [a + w, b]]); rule(c, t * 1.3, [[a, b - h], [a, b + h]]);
+        }
+    }
+
+    // 약어: [바탕색, 바이저 위쪽 색, 바이저 아래쪽 색, 바이저 띠 색, 그리는 함수(L 그림판, n 차 번호)]
+    const HELMETS = {
+        // 노리스 — 형광 연두 바탕을 검정 미로 선이 정수리부터 턱까지 덮는다. 정수리에 금색 번호
+        NOR: ['#d3f01f', '#22252b', '#4b5058', WHITE_LID, (L, n) => {
+            L.maze('#0b1016', 4.3, 10.5, 11);
+            L.tdot('#d3f01f', 0, 1, 11); L.top(n, 0, 1.5, 18, '#c9a227', '#3a2c08');
+        }],
+        // 피아스트리 — 산호 빨강 바탕에 형광 노랑·검정 가로 층, 아래쪽 파란 지그재그, 이마 가운데 노랑, 정수리에 줄무늬 원판과 번호·호주 국기
+        PIA: ['#f0503a', '#1c3fb0', '#31b4cc', WHITE_LID, (L, n) => {
+            const Y = '#e2ef3c', K = '#10142c', B = '#3a9ee0', R = '#f0503a', F = '#20398f';
+            L.band(Y, 31, 46);                                                                          // 위쪽 형광 노랑 띠
+            L.band(K, 1.5, 31, 84, 276); L.band(Y, -6, 1.5, 84, 276);                                   // 바이저 뒤로 검정 넓은 띠, 그 아래 노랑 줄
+            L.band(Y, -19, -15, 58, 302);
+            L.band(K, -41, -24, 36, 324);                                                               // 아래쪽 남색 띠와 파란 지그재그
+            for (let a = 36; a < 324; a += 8) L.line(B, 1.4, [[a, -38.5], [a + 4, -26.5], [a + 8, -38.5]]);
+            L.poly(Y, [[-30, -14], [30, -14], [24, -27], [-24, -27]]);                                  // 턱 위쪽 노랑
+            L.both(R, [[21, 25], [40, 25], [58, 21.5], [58, 46], [21, 46]]);                            // 이마: 가운데 노랑, 관자놀이는 산호 빨강
+            L.band(F, 31, 46, 150, 210);                                                                // 뒤통수 위: 호주 국기
+            jack(L, 199, 38.5, 8, 6);
+            for (const [a, b] of [[158, 36], [167, 42], [176, 35], [171, 38.5], [185, 41]]) L.dot(WHITE_LID, a, b, 1.3);
+            for (const s of [-1, 1]) {
+                jack(L, s * 43, 37, 8, 6);
+                L.poly(F, sx([[90, 11], [126, 11], [126, 29], [90, 29]], s)); jack(L, s * 99, 23.5, 8, 5);       // 옆의 호주 국기
+                for (const [a, b] of [[112, 16], [120, 21], [114, 26], [121, 14]]) L.dot(WHITE_LID, s * a, b, 1.2);
+            }
+            L.cap(R, 46); L.cap(K, 50);
+            L.crown(50, () => { for (let y = -42; y <= 42; y += 7) L.tline(B, 3, [[-45, y], [45, y]]); });       // 정수리: 남색 원판에 파란 가로 줄
+            L.tpoly(F, [[-14, 19], [14, 19], [14, 35], [-14, 35]]); jack(L, -7, 23.5, 7, 4.5, true);    // 원판 뒤쪽의 호주 국기
+            for (const [x, y] of [[5, 23], [9.5, 28], [4.5, 31.5], [-6.5, 31]]) L.tdot(WHITE_LID, x, y, 1.1);
+            L.top(n, 0, -5, 25, '#f3d12a', '#d8281e');
+        }],
+        // 베르스타펜 — 흰 바탕, 정수리에 빨간 원과 흰 사자 문양, 옆에 노란 원반과 빨간 면, 아래에 남색 띠, 뒤에 파란 번호
+        VER: [WHITE_LID, '#5b2bd8', '#2a44dc', '#101014', (L, n) => {
+            const R = '#d91e2b', D = '#a8121e', B = '#262d9e', Y = '#f6c81a';
+            L.both(B, [[58, -35], [100, -27], [180, -23], [180, -56], [58, -56]]);                      // 아래 남색 띠(앞으로 갈수록 낮아진다)와 그 위의 흰 줄
+            L.both(WHITE_LID, [[70, -37], [150, -31], [150, -34.5], [70, -40.5]]);
+            L.both(R, [[14, -16], [46, -15], [58, -35], [40, -52], [20, -39]]);                         // 턱 양옆: 빨강 두 가지와 흰색의 각진 조각
+            L.both(D, [[14, -16], [30, -15.5], [29, -29], [20, -39]]);
+            L.both(WHITE_LID, [[34, -22], [46, -22], [49, -34], [39, -40]]);
+            L.band(B, -56, -50.5, -58, 58);
+            for (const s of [-1, 1]) {
+                L.poly(R, sx([[110, 19], [142, 23], [174, 11], [146, -7], [112, -3]], s));              // 후원사 그림 자리: 모양 없이 빨간 면으로만
+                L.dot(Y, s * 101, 9, 12.5);
+            }
+            L.band(B, 41.2, 42, -164, 164); L.band(B, 52.2, 53);                                        // 정수리 둘레의 흰 고리: 파란 가는 테두리와 빨간 별
+            for (const a of [-138, -46, 46, 138]) L.star(R, a, 47, 3.3);
+            L.cap(R, 54);
+            L.tpoly(WHITE_LID, Array.from({ length: 28 }, (_, k) => { const t = k / 28 * Math.PI * 2, r = k % 2 ? 22 : 31; return [r * Math.sin(t), -r * Math.cos(t)]; }));   // 사자: 뾰족한 갈기
+            L.tdot(R, 0, 0, 17.5);
+            L.tpoly(WHITE_LID, [[0, -13], [9, -4], [5.5, 10], [0, 14], [-5.5, 10], [-9, -4]]);           // 얼굴
+            L.tboth(R, [[2, -3.4], [6.4, -1.8], [2.8, 0.8]]); L.tpoly(R, [[-1.9, 6.4], [1.9, 6.4], [0, 10.2]]);
+            L.num(n, 180, 40, 14, B);
+        }],
+        // 하자르 — 세나식 노랑에 남색 은하(보라·붉은 성운) 면, 보라 가는 줄. 정수리 앞쪽 절반은 은하, 뒤쪽 노랑 위에 큰 번호
+        HAD: ['#131a45', '#191b23', '#3d4254', '#0d0d10', (L, n) => {
+            const Y = '#efe41c', P = '#8b3fc2', N = '#131a45', sky = () => L.nebula(['#7b2fb0', '#c0304a', '#2a5ad0'], 6, 46);
+            sky();
+            L.both(P, [[24, 51], [84, 45], [150, 31], [180, 28], [180, 15.5], [150, 17.5], [86, 29.5], [36, 33.5]]);    // 위쪽 노란 줄(아래 가장자리 보라)
+            L.both(Y, [[24, 51], [84, 45], [150, 31], [180, 28], [180, 18], [150, 20], [86, 32], [34, 36]]);
+            L.band(Y, 26, 46, 138, 222); L.band(N, 35.6, 36.6, 138, 222); L.band(N, 39.4, 40.4, 138, 222);   // 뒤통수 위: 노랑에 짙은 가는 줄 둘
+            L.both(P, [[40, -13], [90, -20], [178, -40], [178, -44], [90, -24], [42, -17]]);             // 아래쪽 노란 줄(위 가장자리 보라)
+            L.both(Y, [[40, -15], [90, -22], [178, -42], [178, -50], [90, -38], [44, -50]]);
+            L.poly(Y, [[-42, -15], [42, -15], [46, -50], [-46, -50]]);                                  // 턱 노랑, 맨 아래는 남색
+            L.band(N, -56, -50, -72, 72);
+            L.pair(P, 2, [[8, 30], [30, 50]]); L.pair(P, 2, [[21, 28], [45, 48]]);                       // 이마의 보라 사선
+            L.poly(L.lgrad(-8, -56, Y, Y, '#f08a1a'), [[150, -8], [210, -8], [216, -56], [144, -56]]);  // 뒤 아래 가운데의 큰 노란 면(아래로 갈수록 주황)
+            for (const s of [-1, 1]) L.dot(Y, s * 101, 9, 12);
+            L.band(N, 44, 49); L.band(P, 49, 51); L.cap(Y, 51);
+            L.crown(54, () => { L.cap(N, 54); sky(); }, -1);
+            L.tdot('#0c0c10', 0, 16, 19, 7.5, -0.35, 1.2); L.top(n, 0, 16, 26, '#0c0c10');                // 번호와 그 둘레의 궤도
+        }],
+        // 러셀 — 밝은 청록 하늘색. 이마 옆에서 뒤통수로 도는 검정 띠 두 줄, 옆에 속이 빈 큰 번호, 정수리에 무지갯빛 고리
+        RUS: ['#4ab6dc', '#2a1650', '#3f2080', '#0e0e12', (L, n) => {
+            const K = '#0e0e12', N = '#17477e';
+            L.both(K, [[22, 55], [64, 54], [150, 51], [180, 50], [180, 36], [150, 37], [70, 38], [33, 39]]);
+            L.both(K, [[60, 34], [150, 32], [180, 31], [180, 24], [150, 25], [82, 27]]);
+            for (const s of [-1, 1]) L.num(n, s * 130, -6, 30, null, N, 0.04);
+            L.pair(N, 0.9, [[58, -29], [92, -29], [100, -36], [180, -36]]); L.pair(N, 0.9, [[64, -43], [120, -43], [128, -49], [180, -49]]);
+            L.poly(K, [[-16, -37], [16, -37], [13, -51], [-13, -51]]);                                  // 턱 아래 검정 판
+            iris(L, 59, 73);
+        }],
+        // 안토넬리 — 위는 흰색, 아래는 빨강·초록·파랑이 계단처럼 꺾이는 가로 줄(이탈리아 삼색), 이마에 파란 방패, 파란 외곽선 별
+        ANT: [WHITE_LID, '#2a1650', '#3f2080', '#0e0e12', (L, n) => {
+            const R = '#e8432c', G = '#2ec04e', B = '#2440a8';
+            L.both(B, [[138, 31], [180, 31], [180, 10], [146, 10]]);
+            L.both(R, [[84, 10], [180, 10], [180, -9], [112, -9], [104, -3], [84, -3]]);
+            L.both(G, [[64, -15], [104, -15], [112, -21], [180, -21], [180, -9], [112, -9], [104, -3], [70, -3]]);
+            L.both(B, [[62, -28], [180, -30], [180, -34], [62, -32]]);
+            L.both(G, [[50, -38], [122, -38], [122, -43], [50, -43]]); L.both(R, [[50, -43], [180, -43], [180, -56], [50, -56]]);
+            for (const s of [-1, 1]) { L.star(B, s * 152, 1, 5.5, 1.1); L.star(B, s * 122, -49.5, 4.2, 1.1); }
+            L.both(B, [[24, -15], [32, -15], [36, -44], [28, -44]]); L.both(G, [[36, -16], [58, -15], [50, -40], [40, -40]]);   // 턱 옆의 파랑·초록
+            L.line(R, 0.9, [[-25, 26], [25, 26], [31, 46], [0, 58.5], [-31, 46]], true);
+            L.poly(B, [[-21, 28], [21, 28], [27, 45], [0, 55.5], [-27, 45]]);
+            iris(L, 60, 73);
+        }],
+        // 르클레르 — 위 절반 빨강, 아래 절반 흰색, 청록 가는 선, 옆 경계에 큰 흰 번호, 정수리에 흰 줄
+        LEC: [WHITE_LID, '#c9621c', '#ebb53a', '#c3252b', (L, n) => {
+            const R = '#d42a30', C = '#38c6d6';
+            L.cap(R, 4); L.both(R, [[84, 5], [180, 5], [180, -3], [120, 0]]);
+            L.tpoly(WHITE_LID, [[-3.6, -42], [3.6, -42], [3.6, 16], [-3.6, 16]]);                        // 정수리 앞쪽의 흰 줄과 그 둘레의 청록 선
+            L.tline(C, 0.8, [[-13, -46], [-19, -14], [-13, 30], [13, 30], [19, -14], [13, -46]]);
+            L.pair(C, 0.8, [[34, 36], [84, 26], [150, 30], [180, 30]]); L.pair(C, 0.8, [[58, -20], [108, -20], [118, -27], [180, -27]]);
+            L.pair(C, 0.8, [[8, -30], [44, -30], [54, -20]]);
+            L.pair(R, 2.6, [[88, -24], [98, -35], [180, -35]]);                                         // 흰 면의 빨간 줄
+            for (const s of [-1, 1]) L.num(n, s * 124, 0, 23, WHITE_LID, '#111114', 0.07);
+        }],
+        // 해밀턴 — 레몬 노랑 한 가지에 빨강 가는 각진 선, 옆에 작은 빨간 별 세 개씩, 뒤 위쪽 옆에 번호
+        HAM: ['#f1e52c', '#5a5e66', '#b9bdc6', WHITE_LID, (L, n) => {
+            const R = '#d8281e';
+            L.pair(R, 0.8, [[26, 42], [72, 34], [122, 36], [150, 26], [180, 26]]); L.pair(R, 0.8, [[84, 19], [112, 19], [120, 12], [180, 12]]);
+            L.pair(R, 0.8, [[60, -19], [102, -19], [112, -27], [180, -27]]); L.pair(R, 0.8, [[70, -35], [126, -35], [134, -43], [180, -43]]);
+            L.pair(R, 0.8, [[10, -30], [40, -30], [50, -22]]);
+            L.tline(R, 0.8, [[-13, -30], [-17, -6], [-12, 26], [0, 31], [12, 26], [17, -6], [13, -30]]);
+            for (const s of [-1, 1]) {
+                for (const a of [112, 120, 128]) { L.star(R, s * a, 4, 3.1); L.star(R, s * (a + 16), -10, 3.1); }
+                L.star(R, s * 160, -19, 3.6, 0.8);
+                L.num(n, s * 150, 37, 12, '#f1e52c', R, 0.08);
+            }
+            L.band('#0c0c0e', -56, -53.5);
+        }],
+        // 알본 — 유광 흰색, 정수리를 덮는 짙은 파란 돔, 옆의 크롬 조각과 검정 번개 줄, 뒤에 하늘색 번호와 작은 태국 국기
+        ALB: ['#f3f4f6', '#8b9199', '#e0e4e9', '#5fc2e6', (L, n) => {
+            const B = '#2a2f9a', K = '#0d0e11';
+            const chrome = c => { L.both(c, [[90, 28], [128, 30], [140, 16], [120, 6], [96, 10]]); L.both(c, [[56, 44], [80, 42], [84, 32], [62, 34]]); L.both(c, [[142, -8], [170, -4], [176, -22], [150, -22]]); };
+            chrome('#d6cfb8'); L.gloss(1, () => chrome(''));
+            L.pair(K, 5.5, [[94, -9], [126, -9], [116, -25], [150, -25], [140, -45]]);
+            L.pair(K, 0.9, [[38, -30], [80, -37], [100, -52]]); L.pair(K, 0.9, [[60, 30], [90, 6], [150, 2], [176, 20]]);
+            L.tdot(B, 0, 3, 34, 44);
+            L.num(n, 180, 34, 13, '#86bdea', '#2a2f9a', 0.05);
+            ['#d8281e', '#f3f4f6', '#2a2f9a', '#f3f4f6', '#d8281e'].forEach((c, i) => L.poly(c, [[175.5 + i * 1.8, 20], [177.3 + i * 1.8, 20], [177.3 + i * 1.8, 25], [175.5 + i * 1.8, 25]]));
+        }],
+        // 사인츠 — 파란 돔 아래로 스페인 국기색: 빨강과 노랑이 각진 계단 무늬로 섞이고 옆에 빨간 번호
+        SAI: ['#f6c61c', '#17181d', '#454a55', '#0d0d10', (L, n) => {
+            const R = '#d9281f', B = '#2c50d8', Y = '#f6c61c';
+            L.both(R, [[18, 50], [180, 50], [180, 30], [150, 30], [140, 21], [102, 21], [92, 30], [18, 30]]);
+            L.both(R, [[58, -17], [180, -15], [180, -56], [58, -56]]);
+            L.both(Y, [[70, -17], [90, -17], [112, -42], [92, -42]]); L.both(Y, [[122, -16], [140, -16], [160, -40], [142, -40]]);
+            for (const s of [-1, 1]) L.num(n, s * 124, 3, 17, R, '#9c1710', 0.05);
+            L.star(WHITE_LID, 180, -32, 5, 1.1);
+            L.poly(B, [[-22, -15], [22, -15], [16, -52], [-16, -52]]);                                  // 턱: 가운데 파랑, 양옆 빨강·노랑
+            L.both(R, [[22, -15], [56, -16], [58, -56], [17, -52]]); L.both(Y, [[30, -22], [50, -20], [44, -40], [30, -36]]);
+            L.poly(B, [[-52, 50], [52, 50], [46, 26], [-46, 26]]); L.cap(B, 50);
+        }],
+        // 알론소 — 파란 돔(은빛 화살 둘)과 이마, 금빛 노랑 몸통에 하늘색 고리, 옆에 빨강–노랑–빨강 사선, 뒤 아래 파랑
+        ALO: ['#f0cc22', '#1b9fb3', '#70e0d2', '#0d4a3c', (L, n) => {
+            const B = '#2848c8', C = '#4ab4dc', R = '#d92a22', Y = '#f0cc22';
+            L.band(C, 42, 52);
+            for (const s of [-1, 1]) {
+                L.poly(B, sx([[178, 9], [92, -21], [102, -56], [180, -56]], s));
+                L.line(R, 2.3, sx([[176, 23], [68, -9]], s)); L.line(R, 2.3, sx([[176, 14.5], [72, -16]], s));
+                L.poly(C, sx([[28, -19], [84, -23], [94, -50], [30, -50]], s)); L.poly(B, sx([[30, -50], [94, -50], [98, -56], [30, -56]], s));
+            }
+            L.line(C, 3, [[150, -14], [180, -30], [210, -14]]);                                          // 뒤: 하늘색 V, 아래 가운데 노란 사다리꼴
+            L.poly(Y, [[164, -37], [196, -37], [201, -56], [159, -56]]);
+            L.num(n, 180, 31, 12, '#101014');
+            L.poly(B, [[-62, 52], [62, 52], [56, 26], [-56, 26]]); L.cap(B, 52);
+            L.tboth('#c9d2e0', [[14, 2], [19.5, 12], [16.2, 12], [16.2, 28], [11.8, 28], [11.8, 12], [8.5, 12]]);   // 돔 뒤쪽 양옆의 화살
+        }],
+        // 스트롤 — 유광 검정에 바이저 축 뒤에서 부채꼴로 퍼지는 짙은 청록 가는 선, 뒤에 청록 번호
+        STR: ['#0c0d0f', '#2f6a3a', '#c9b458', '#0d4a3c', (L, n) => {
+            for (let i = 0; i < 10; i++) L.pair('#0f7260', 0.65, [[92, -3], [116 + i * 7, -54 + i * 7.4]]);
+            L.num(n, 180, 40, 13, '#0f7260');
+            L.gloss(0.9, () => L.cap('', -56));
+        }],
+        // 가슬리 — 밝은 청록 하늘색 한 가지에 같은 색조의 잔물결, 흰 가는 선의 둥근 네모, 정수리 앞에 프랑스 삼색 줄, 이마에 문장
+        GAS: ['#3db8de', '#1c3fb8', '#41a2ea', '#0d0d10', (L, n) => {
+            const W = '#f1fbff', D = '#1f4f9a';
+            for (let lat = 74, k = 0; lat > -56; lat -= 5.5, k++) L.line(k % 2 ? '#35abd1' : '#54c5e9', 0.8, Array.from({ length: 61 }, (_, i) => [i * 6 - 180, lat + 1.3 * Math.sin(i * 0.9 + k * 1.7)]));
+            L.pair(W, 0.75, rounded([[94, 30], [160, 32], [164, -4], [96, -6]]), true); L.pair(W, 0.75, rounded([[58, -18], [150, -16], [152, -42], [62, -44]]), true);
+            L.pair(W, 0.75, rounded([[20, 30], [70, 36], [74, 50], [24, 54]]), true);
+            L.tline(W, 0.75, rounded([[-14, -30], [14, -30], [18, 24], [-18, 24]]), true);
+            ['#1f3f9a', WHITE_LID, '#d8281e'].forEach((c, i) => L.tpoly(c, [[-2.7 + i * 1.8, -37], [-0.9 + i * 1.8, -37], [-0.9 + i * 1.8, -12], [-2.7 + i * 1.8, -12]]));
+            L.line(D, 0.9, [[-7, 33], [7, 33], [7, 42], [0, 47.5], [-7, 42]], true); L.line(D, 0.7, [[0, 34], [0, 46]]); L.line(D, 0.7, [[-6, 39.5], [6, 39.5]]);
+        }],
+        // 콜라핀토 — 흰색에 아르헨티나 국기처럼 하늘색–흰색–하늘색 가로 줄, 아래 검정, 분홍 줄, 정수리에 삼각형 모자이크와 번호
+        COL: [WHITE_LID, '#1c3fb8', '#41a2ea', '#0d0d10', (L, n) => {
+            const S = '#80c5ea', K = '#0e0e12', P = '#f0508c', V = '#8f9cf0', N = '#1c2470';
+            L.band(K, 27, 32, 80, 280); L.band(S, 14, 27, 80, 280); L.band(S, -10, 2, 80, 280); L.band(K, -56, -10, 60, 300);
+            L.band(P, -41, -35, 78, 282);
+            L.poly(K, [[-62, -36], [62, -36], [62, -56], [-62, -56]]);                                  // 턱 아래 검정
+            for (const s of [-1, 1]) {
+                L.dot('#e8b83a', s * 122, 8, 3.2);                                                      // 흰 줄 가운데의 해
+                L.poly(V, sx([[62, -12], [77, -12], [58, -47], [43, -47]], s)); L.poly(P, sx([[47, -30], [59, -30], [50, -47], [38, -47]], s));
+            }
+            L.poly(L.lgrad(-44, -56, P, '#e0263a'), [[168, -44], [192, -44], [192, -56], [168, -56]]);
+            L.band(P, 51, 54); L.cap(N, 54);
+            L.crown(54, () => L.mosaic([N, '#d83a8a', '#f07ab0', '#4a6ae0', WHITE_LID, N], 43, 38, 9));
+            L.top(n, 0, 4, 20, WHITE_LID, N, 0.1);
+        }],
+        // 로슨 — 흰색·분홍·짙은 남색. 정수리에 은고사리와 별(뉴질랜드), 뒤쪽 분홍 띠에 번호, 옆 가운데 남색 면, 맨 아래 분홍 띠
+        LAW: [WHITE_LID, '#d8641a', '#f0c23a', WHITE_LID, (L, n) => {
+            const P = '#ee4fb0', N = '#1a1c3a', Q = '#f79ad2';
+            L.band(P, -56, -43); L.both(P, [[40, -30], [76, -22], [82, -43], [40, -43]]);
+            L.both(P, [[58, 30], [180, 30], [180, 48], [58, 48]]); L.both(WHITE_LID, [[62, 37.5], [180, 37.5], [180, 40.5], [62, 40.5]]);
+            L.both(N, [[80, 23], [102, 27], [168, 23], [180, 23], [180, -17], [164, -22], [122, -14], [100, -21], [84, -10]]);
+            for (const s of [-1, 1]) L.dot('#f6c81a', s * 101, 8, 11);
+            L.poly(WHITE_LID, L.around(180, 4, 11, 6, Math.PI / 6));                                    // 뒤통수의 흰 육각형
+            L.band(P, -31, -22, 148, 212);
+            L.poly(P, [[-58, 27], [58, 27], [58, 52], [-58, 52]]); L.poly(N, [[-12, 27], [12, 27], [11, 52], [-11, 52]]);
+            for (const s of [-1, 1]) for (const [a, b] of [[24, 34], [40, 44], [100, 43], [140, 34], [58, -37], [120, -50], [165, -49]]) L.line(Q, 0.8, L.around(s * a, b, 3.4, 9).slice(0, 7));   // 분홍 위의 옅은 소용돌이 결
+            L.band(N, 49, 52); L.cap(WHITE_LID, 52); L.band(P, 52, 67, 62, 298);
+            L.tline('#111114', 1.1, [[-3, 12], [-1, 0], [2, -16]]);                                     // 은고사리: 줄기와 양쪽 잎
+            for (let i = 0; i < 8; i++) for (const s of [-1, 1]) { const t = i / 7, len = 8 * (1 - 0.7 * t); L.tdot('#111114', -3 + 5 * t + s * len * 0.42, 11 - 27 * t - len * 0.22, len / 2, 1.05, -s * 0.5); }
+            for (const [x, y] of [[11, -9], [15.5, 0], [10.5, 7], [7, -1]]) L.tstar('#d8281e', x, y, 2.3);
+            L.top(n, 0, 30.5, 10.5, WHITE_LID);
+        }],
+        // 린드블라드 — 하늘 파랑, 한 바퀴 도는 흰 고리, 옆·뒤 가운데 검정 띠, 형광 연두 줄, 정수리 뒤쪽에 노을빛, 연두 번호
+        LIN: ['#35a6e8', '#191b23', '#3d4254', WHITE_LID, (L, n) => {
+            const K = '#0e0e12', G = '#c9f02c', R = '#e8302a';
+            L.band(K, -14, 27, 80, 280);
+            for (const s of [-1, 1]) {
+                L.dot('#f6c81a', s * 101, 8, 11);
+                L.poly(WHITE_LID, sx([[30, -29], [122, -23], [128, -30], [36, -38]], s)); L.line(G, 1.3, sx([[36, -41], [128, -33]], s));
+                L.line(G, 2, sx([[112, 23], [172, 19]], s));
+            }
+            L.band(R, -56, -45, -72, 72);                                                               // 턱 맨 아래 빨강
+            L.line(G, 2.6, [[166, -6], [174, 13], [180, 1], [186, 13], [194, -6]]);                      // 뒤통수의 연두 문양
+            L.band(WHITE_LID, 30, 44);
+            L.cap(G, 46); L.cap('#2a8fd8', 47.5);                                                       // 정수리: 파란 원판, 뒤쪽은 노랑에서 빨강으로 번지는 노을빛
+            L.crown(47.5, () => L.tdot(L.tgrad(8, 44, '#f6d21c', '#f08a1a', R), 0, 46, 46, 38));
+            L.top(n, 0, -9, 23, G, '#12305c', 0.07);
+        }],
+        // 휠켄베르크 — 진주빛 흰색. 앞에서 뒤로 넘어가는 회색 줄 한가운데에 주황 줄, 옆에 검정 외곽선 별, 뒤에 번호
+        HUL: ['#f1f1ee', '#4a3c22', '#b89a4a', '#6a6d70', (L, n) => {
+            const G = '#8b8e91', O = '#f07a1c', K = '#18181a';
+            for (const [a, b, r] of [[50, 41, 5], [76, 35, 3.4], [106, 31, 6], [142, 37, 4], [126, -4, 5], [160, 6, 4], [70, -30, 4.5], [102, -40, 3.5], [146, -35, 5], [96, 10, 3]]) for (const s of [-1, 1]) L.star(K, s * a, b, r, 0.7);
+            L.pair(O, 0.8, [[94, -9], [104, -24], [114, -9], [124, -24], [134, -9], [144, -24], [154, -9]]);   // 아래 옆의 주황 외곽선 무늬
+            L.stripe(G, 13, 26, -56); L.stripe(O, 5, 26, -56);
+            L.slab(G, 10, -56, -14); L.slab(O, 4, -56, -14);                                            // 턱에도 이어지는 줄
+            L.num(n, 180, 44, 10, '#f1f1ee', '#3a3c40', 0.09);
+        }],
+        // 보르톨레토 — 브라질 색. 노란 돔에 금빛 날개와 작은 국기, 옆은 흰색·초록·노랑·남색 가로 띠, 뒤에 남색 띠의 번호와 노란 큰 면
+        BOR: [WHITE_LID, '#d8641a', '#f0c23a', WHITE_LID, (L, n) => {
+            const Y = '#f6d21c', G = '#2fb24a', N = '#1c2a6e';
+            L.band(N, 35, 37.5); L.band(G, 22, 35, 84, 276); L.band(Y, 5, 22, 84, 276); L.band(N, -10, 5, 60, 300); L.band(G, -56, -51);
+            L.poly(G, [[-32, 27], [32, 27], [36, 46], [-36, 46]]);                                      // 이마의 초록 판
+            L.band(N, -22, -14, -60, 60);
+            L.band(N, 8, 33, 150, 210); L.poly(Y, [[152, 8], [208, 8], [204, -26], [156, -26]]); L.band(N, -32, -26, 150, 210);
+            L.num(n, 180, 20.5, 15, WHITE_LID);
+            L.cap(G, 52.5); L.cap(Y, 54);
+            for (const s of [-1, 1]) for (let k = 0; k < 6; k++) {                                       // 날개: 깃털 여섯 장씩
+                const a = (-84 + k * 15) * RAD, len = 29 - k * 2.6, c = Math.cos(a), d = Math.sin(a);
+                L.tpoly(k % 2 ? '#c97f14' : '#e8a01c', sx([[2.5, 4], [2.5 + len * 0.55 * c - 2 * d, 4 + len * 0.55 * d + 2 * c], [2.5 + len * c, 4 + len * d], [2.5 + len * 0.55 * c + 2 * d, 4 + len * 0.55 * d - 2 * c]], s));
+            }
+            L.tpoly(G, [[-8, 17], [8, 17], [8, 27.5], [-8, 27.5]]); L.tpoly(Y, [[0, 18.2], [6.6, 22.2], [0, 26.3], [-6.6, 22.2]]); L.tdot('#20398f', 0, 22.2, 2.5);
+        }],
+        // 베어먼 — 로열 블루에 형광 노랑 띠와 흰 각진 줄, 뒤에 큰 번호, 정수리 양옆에 노란 면과 가운데 각진 문양
+        BEA: ['#2d3fd0', '#1c3fb8', '#41a2ea', WHITE_LID, (L, n) => {
+            const Y = '#e6f03a';
+            L.both(Y, [[26, 47], [82, 41], [150, 45], [180, 45], [180, 31], [150, 31], [86, 28], [40, 34]]);
+            L.pair(WHITE_LID, 2.3, [[84, 24], [150, 24], [166, 6], [150, -11], [84, -11]]);
+            L.pair(WHITE_LID, 1.1, [[30, -31], [180, -31]]);
+            L.both(Y, [[138, -35], [164, -35], [176, -51], [150, -51]]); L.both(Y, [[30, -21], [49, -19], [47, -26], [30, -27.5]]);
+            L.num(n, 180, 3, 24, WHITE_LID, Y, 0.06);
+            L.both(Y, [[40, 66], [140, 66], [128, 54], [52, 54]]);                                      // 정수리 양옆의 노란 면
+            L.tline(Y, 2.2, [[0, -19], [13, -6], [8.5, 13], [0, 5.5], [-8.5, 13], [-13, -6]], true); L.tpoly(Y, [[0, -9.5], [5, -3.5], [0, 1], [-5, -3.5]]);
+        }],
+        // 카마라 — 진주빛 흰색에 앞에서 뒤 위로 휘어 올라가는 빨강 띠들, 경계를 따라 초록·노랑·파랑 가는 줄(브라질), 정수리는 흰 면에 빨강 가는 테두리
+        CAM: [WHITE_LID, '#1b1c22', '#4a4d57', '#cf222b', (L, n) => {
+            const R = '#cf222b', G = '#1f9a4a', Y = '#f2d21c', B = '#1c2a8e', A = '#c9b27a';
+            L.both(R, [[0, 27], [50, 27], [84, 36], [120, 48], [150, 56], [180, 58], [180, 70], [150, 70], [120, 64], [84, 54], [50, 44], [0, 42]]);   // 이마에서 뒤통수 위로 올라가는 위쪽 띠
+            L.pair(A, 0.6, [[50, 25.6], [84, 34.6], [120, 46.6], [150, 54.6], [180, 56.6]]);
+            L.both(R, [[86, 31], [120, 43.5], [150, 51.5], [158, 24], [153, 1], [122, -7], [93, -3], [86, 10]]);   // 바이저 축 뒤의 빨강 면
+            L.both(R, [[58, -42], [100, -34], [150, -25], [180, -21], [180, -50], [100, -51], [60, -49]]);   // 아래쪽 빨강 쐐기
+            [G, Y, B].forEach((c, i) => L.pair(c, 0.9, curve([[150, 58 - i * 0.4], [161 + i * 1.7, 32], [160 + i * 1.7, 1], [132, -14 - i * 1.7], [92, -24 - i * 1.7], [60, -34 - i * 1.7], [34, -37 - i * 1.7]], 2)));   // 브라질 색 세 줄
+            L.poly(R, [[-36, -15], [36, -15], [30, -28], [-30, -28]]);                                  // 턱 통풍구 둘레
+            L.tline(R, 0.9, rounded([[-15, -38], [15, -38], [23, -2], [15, 30], [-15, 30], [-23, -2]], 0.2), true);
+        }],
+        // 오콘 — 빨강 한 가지에 흰 가는 선의 각진 무늬, 정수리에 흰 선으로 그린 탑과 번호
+        OCO: ['#e02b22', '#17181d', '#454a55', '#b81c16', (L, n) => {
+            const W = '#f6f6f4';
+            L.pair(W, 0.75, [[30, 44], [76, 34], [124, 38], [150, 26], [180, 26]]); L.pair(W, 0.75, [[96, 22], [150, 18], [164, -4], [150, -24], [100, -20]], true);
+            L.pair(W, 0.75, [[60, -20], [92, -20]]); L.pair(W, 0.75, [[64, -40], [126, -40], [136, -48], [180, -48]]);
+            L.tline(W, 0.8, [[-7, 4], [0, -28], [7, 4]]); L.tline(W, 0.8, [[-4.4, -8], [4.4, -8]]); L.tline(W, 0.8, [[-9, 4], [9, 4]]);
+            L.top(n, 0, 20, 16, W);
+        }],
+        // 페레스 — 유광 검정에 형광 연두 띠 둘, 금색 가는 줄, 연두 턱. 정수리는 점무늬 연두 원판, 뒤쪽 둘레에 멕시코 국기 띠
+        PER: ['#0b0b0d', '#1838c8', '#3ab1ea', '#0b0b0d', (L, n) => {
+            const Y = '#d6e62e', A = '#b99b4b';
+            L.both(Y, [[20, 51], [70, 49], [140, 37], [178, 31], [178, 22], [140, 26], [76, 31], [30, 35]]);
+            L.both(Y, [[34, -17], [90, -20], [170, -38], [170, -45], [86, -35], [34, -48]]);
+            L.pair(A, 0.7, [[86, 19], [178, 15]]); L.pair(A, 0.7, [[86, 15], [178, 10]]); L.pair(A, 0.7, [[88, -8], [178, -14]]); L.pair(A, 0.7, [[88, -12], [178, -19]]);
+            L.poly(Y, [[-34, -15], [34, -15], [34, -48], [-34, -48]]); L.poly(Y, [[161, -47], [199, -47], [195, -54], [165, -54]]);
+            L.band(WHITE_LID, 53, 61, 150, 210); L.band('#d21f26', 53, 61, 104, 150); L.band('#0b7a3b', 53, 61, 210, 256);
+            L.cap(Y, 61); L.crown(61, () => L.flecks('#0b0b0d', 11, 150, 1.5, 3, 29));
+        }],
+        // 보타스 — 유광 검정에 파랑·회갈색 줄기가 불꽃처럼 흐르고, 옆 가운데로 무늬 없는 검정 띠와 흰 가는 선, 정수리에 검은 원과 흰 점 고리
+        BOT: ['#0b0c0f', '#17181d', '#454a55', '#0b0c0f', (L, n) => {
+            const K = '#0b0c0f', E = '#cfe6ff';
+            L.streaks(['#2f7fe0', '#6b5f63', '#1d4fa8', '#3a3338', '#4a9af0'], 77, 150, 6);
+            L.both(K, [[28, 31], [90, 25], [178, 11], [178, -9], [100, -7], [58, -15]]);
+            L.pair(E, 0.8, [[28, 31], [90, 25], [178, 11]]); L.pair(E, 0.8, [[58, -15], [100, -7], [178, -9]]);
+            L.band(E, 60.2, 61); L.cap(K, 61); L.crown(61, () => L.flecks('#e8eef6', 77, 150, 1.4, 20, 28.5));
+            L.top(n, 0, 12, 10, '#3a8cf0');
+        }],
+    };
+    // 표에 없는 드라이버: 팀 색 바탕에 앞뒤로 넘어가는 흰 줄과 번호
+    function plainLid(L, n) {
+        L.stripe(WHITE_LID, 9, 26, -56); L.stripe('#111114', 3, 26, -56); L.slab(WHITE_LID, 7, -56, -14);
+        for (const s of [-1, 1]) L.num(n, s * 124, 2, 19, WHITE_LID, '#111114', 0.07);
+    }
+    function helmetOf(d, num) { return { key: HELMETS[d.acronym] ? d.acronym : null, num: String(num), color: '#' + (/^[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '888888') }; }
+    // 헬멧 한 개를 그림판 L 에 그리고 픽셀(RGBA, A 는 반들거림)을 돌려준다
+    function paintLid(L, h) {
+        const row = HELMETS[h.key] || [h.color, '#191b23', '#454a55', WHITE_LID, plainLid];
+        L.reset(row[0]); row[4](L, h.num); L.visor(row[1], row[2], row[3]); L.trim();
+        return L.pixels();
+    }
+
+    // 타이어 옆면의 색 띠(소프트 빨강 · 미디엄 노랑 · 하드 흰색 · 인터 초록 · 웨트 파랑)
+    const TYRE = { S: [0.9, 0.1, 0.1], M: [1, 0.82, 0.05], H: [0.95, 0.95, 0.95], I: [0.2, 0.75, 0.3], W: [0.15, 0.4, 0.95] };
+    const NO_TYRE = [0.3, 0.3, 0.32];           // 녹화에 타이어 기록이 없을 때
+    function tyreAt(R, num, sec) {
+        let now = null;
+        for (const [t, c] of R.tyres[num] || []) { if (t > sec) break; now = c; }
+        return now;
+    }
+
     // ---------------------------------------------------------------- 녹화 → 차마다 s·d·속도 배열
     function readReplay(data) {
         const src = (data.track || []).filter(p => p && p.length >= 2);
@@ -241,7 +935,17 @@
         for (let i = 0; i < T.N; i++) T.rubber[i] = rn[i] ? T.rubber[i] / rn[i] : 0;
         blurRing(T.rubber, 12);
         T.pit = findPit(T, list, F, step);
-        return { T, cars, list, F, step, frames, drivers: data.drivers, session: data.session || '' };
+        // 차마다 도색·헬멧·T-카메라 색을 정해 둔다. T-카메라는 팀에서 번호가 앞선 차가 검정, 다른 차가 노랑
+        const teams = {};
+        for (const o of list) {
+            const d = data.drivers[o.num] || {};
+            o.paint = liveryOf(d); o.helmet = helmetOf(d, o.num);
+            (teams[d.team || o.num] = teams[d.team || o.num] || []).push(o);
+        }
+        for (const t in teams) teams[t].sort((a, b) => a.num - b.num).forEach((o, k) => { o.tcam = k ? [0.95, 0.88, 0.08] : [0.05, 0.05, 0.06]; });
+        const tyres = {};                       // 번호 → [[초, 컴파운드 글자], ...] (녹화에 없으면 빈 객체)
+        for (const num in data.tyres || {}) tyres[num] = data.tyres[num].filter(e => e && TYRE[e[1]]).sort((a, b) => a[0] - b[0]);
+        return { T, cars, list, F, step, frames, drivers: data.drivers, session: data.session || '', theme: themeOf(data.session || '', T.L), tyres };
     }
 
     // 피트레인: 스타트 라인 근처에서 노면 밖을 천천히 지나간 자리를 모으면 드러난다
@@ -289,8 +993,9 @@
 
     // ---------------------------------------------------------------- 메시 만들기
     class Mesh {
-        constructor() { this.p = []; this.c = []; this.m = []; this.u = []; this.i = []; }
-        v(p, c, m, u = 0, w = 0) { this.p.push(p[0], p[1], p[2]); this.c.push(c[0], c[1], c[2]); this.m.push(m); this.u.push(u, w); return this.m.length - 1; }
+        // lit: 지금부터 넣는 꼭짓점이 밤에 조명탑 빛을 얼마나 받는지(노면 가까이는 1, 멀리 있는 나무·건물은 0 쪽)
+        constructor() { this.p = []; this.c = []; this.m = []; this.u = []; this.a = []; this.i = []; this.lit = 1; }
+        v(p, c, m, u = 0, w = 0) { this.p.push(p[0], p[1], p[2]); this.c.push(c[0], c[1], c[2]); this.m.push(m); this.u.push(u, w); this.a.push(this.lit); return this.m.length - 1; }
         tri(a, b, c) { this.i.push(a, b, c); }
         quad(a, b, c, d, col, m, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]) {
             const q = [a, b, c, d].map((p, i) => this.v(p, col, m, uv[i][0], uv[i][1]));
@@ -340,15 +1045,19 @@
                 this.i.push(rows[i][k], rows[i][n], rows[i + 1][n], rows[i][k], rows[i + 1][n], rows[i + 1][k]);
             }
         }
-        ball(c, r, col, m, sx = 1, sy = 1, sz = 1) {
-            const R = 10, S = 16, at = (a, b) => [c[0] + Math.sin(a) * Math.cos(b) * r * sx, c[1] + Math.cos(a) * r * sy, c[2] + Math.sin(a) * Math.sin(b) * r * sz];
+        // 타원체: 가운데 c, 세 반지름 벡터. span 이 1 보다 작으면 위쪽만 덮는 지붕이 된다
+        shell(c, U, V, W, col, m, R = 10, S = 16, span = 1) {
             const id = [];
-            for (let i = 0; i <= R; i++) for (let j = 0; j <= S; j++) id.push(this.v(at(i / R * Math.PI, j / S * Math.PI * 2), col, m, j / S, i / R));
+            for (let i = 0; i <= R; i++) for (let j = 0; j <= S; j++) {
+                const a = i / R * Math.PI * span, b = j / S * Math.PI * 2, x = Math.sin(a) * Math.cos(b), y = Math.cos(a), z = Math.sin(a) * Math.sin(b);
+                id.push(this.v([0, 1, 2].map(k => c[k] + U[k] * x + V[k] * y + W[k] * z), col, m, j / S, i / R * span));
+            }
             for (let i = 0; i < R; i++) for (let j = 0; j < S; j++) {
                 const a = i * (S + 1) + j, b = a + S + 1;
                 this.i.push(id[a], id[a + 1], id[b + 1], id[a], id[b + 1], id[b]);
             }
         }
+        ball(c, r, col, m, sx = 1, sy = 1, sz = 1, R = 10, S = 16) { this.shell(c, [r * sx, 0, 0], [0, r * sy, 0], [0, 0, r * sz], col, m, R, S); }
         upload(gl) {
             const n = this.m.length, N = new Float32Array(n * 3), P = this.p, I = this.i;
             for (let t = 0; t < I.length; t += 3) {
@@ -363,7 +1072,7 @@
                 const q = i * 7, l = Math.hypot(N[i * 3], N[i * 3 + 1], N[i * 3 + 2]) || 1;
                 f[q] = P[i * 3]; f[q + 1] = P[i * 3 + 1]; f[q + 2] = P[i * 3 + 2];
                 for (let k = 0; k < 3; k++) { i8[i * 28 + 12 + k] = N[i * 3 + k] / l * 127; u8[i * 28 + 16 + k] = clamp(this.c[i * 3 + k], 0, 1) * 255; }
-                i8[i * 28 + 15] = this.m[i]; u8[i * 28 + 19] = 255;
+                i8[i * 28 + 15] = this.m[i]; u8[i * 28 + 19] = clamp(this.a[i], 0, 1) * 255;
                 f[q + 5] = this.u[i * 2]; f[q + 6] = this.u[i * 2 + 1];
             }
             const vao = gl.createVertexArray(), vb = gl.createBuffer(), ib = gl.createBuffer();
@@ -378,64 +1087,86 @@
     }
 
     // ---------------------------------------------------------------- F1 차 (앞이 +z, 바닥이 y=0, 원점은 축간 가운데)
+    // 2026년 규정 차를 본떴다: 폭 1.9m, 앞바퀴 위 덮개 없음, 뒷날개 아래 보조 날개 없음.
     const AXLE = 1.8, WHEEL_R = 0.36;
-    const WHEELS = [[-0.82, AXLE, 0.31], [0.82, AXLE, 0.31], [-0.79, -AXLE, 0.41], [0.79, -AXLE, 0.41]];
+    const WHEELS = [[-0.805, AXLE, 0.29], [0.805, AXLE, 0.29], [-0.76, -AXLE, 0.38], [0.76, -AXLE, 0.38]];
+    // 도색 셰이더가 읽는 부품 표시: 차체 · 헤일로 · 날개 · 거울
+    const BODY = [1, 1, 1], HALO = [1, 0, 0], WING = [0, 1, 0], MIRROR = [0, 0, 1];
 
     function carMesh() {
-        const g = new Mesh(), P = M.PAINT, G = M.GLOSS, W = [1, 1, 1], C = [0.07, 0.07, 0.08], K = [0.12, 0.12, 0.13];
+        const g = new Mesh(), P = M.PAINT, G = M.GLOSS, C = [0.07, 0.07, 0.08], K = [0.12, 0.12, 0.13];
         // 노즈~콕핏, 엔진 커버
-        g.loft([[2.72, 0, 0.27, 0.13, 0.07], [2.5, 0, 0.3, 0.2, 0.13], [2.1, 0, 0.37, 0.28, 0.21], [1.7, 0, 0.44, 0.38, 0.3],
-                [1.2, 0, 0.47, 0.5, 0.4], [0.7, 0, 0.47, 0.6, 0.47], [0.3, 0, 0.47, 0.72, 0.52], [-0.3, 0, 0.47, 0.76, 0.56]], W, P);
-        g.loft([[-0.22, 0, 0.74, 0.3, 0.5], [-0.45, 0, 0.72, 0.36, 0.6], [-0.9, 0, 0.62, 0.44, 0.62], [-1.5, 0, 0.5, 0.36, 0.5], [-2.1, 0, 0.4, 0.16, 0.26]], W, P);
+        g.loft([[2.72, 0, 0.25, 0.17, 0.07], [2.5, 0, 0.29, 0.24, 0.12], [2.1, 0, 0.37, 0.31, 0.2], [1.7, 0, 0.44, 0.4, 0.29],
+                [1.2, 0, 0.47, 0.5, 0.4], [0.7, 0, 0.47, 0.6, 0.47], [0.3, 0, 0.47, 0.72, 0.52], [-0.3, 0, 0.47, 0.76, 0.56]], BODY, P);
+        g.loft([[-0.22, 0, 0.74, 0.3, 0.5], [-0.45, 0, 0.72, 0.36, 0.6], [-0.9, 0, 0.62, 0.44, 0.62], [-1.5, 0, 0.5, 0.36, 0.5], [-2.1, 0, 0.4, 0.16, 0.26]], BODY, P);
         g.loft([[-0.19, 0, 0.88, 0.2, 0.15], [-0.225, 0, 0.88, 0.2, 0.15]], [0.01, 0.01, 0.01], M.MATTE);              // 흡기구
-        g.box(0, 0.8, -1.35, 0.018, 0.34, 1.1, W, P);                                                               // 상어 지느러미
+        g.box(0, 0.8, -1.35, 0.018, 0.34, 1.1, BODY, P);                                                            // 상어 지느러미
+        g.tube([[0, 0.6, 1.32], [0, 0.82, 1.32]], 0.006, K, G, 5);                                                  // 노즈 위 속도 센서
         // 사이드포드
         for (const s of [-1, 1]) {
             g.loft([[0.62, s * 0.56, 0.45, 0.36, 0.3], [0.45, s * 0.58, 0.43, 0.46, 0.36], [-0.1, s * 0.57, 0.4, 0.48, 0.38],
-                    [-0.8, s * 0.47, 0.34, 0.4, 0.32], [-1.5, s * 0.32, 0.27, 0.22, 0.2]], W, P);
+                    [-0.8, s * 0.47, 0.34, 0.4, 0.32], [-1.5, s * 0.32, 0.27, 0.22, 0.2]], BODY, P);
             g.loft([[0.66, s * 0.57, 0.46, 0.3, 0.2], [0.6, s * 0.57, 0.46, 0.3, 0.2]], [0.01, 0.01, 0.01], M.MATTE);
-            g.box(s * 0.62, 0.74, 0.62, 0.17, 0.09, 0.05, C, G);                                                    // 거울
-            g.box(s * 0.62, 0.74, 0.592, 0.14, 0.06, 0.01, [0.55, 0.62, 0.7], G);
-            g.box3([s * 0.47, 0.68, 0.6], [0.1, 0.03, 0], [0, 0.008, 0], [0, 0, 0.02], C, G);
+            g.box(s * 0.64, 0.74, 0.62, 0.18, 0.09, 0.05, MIRROR, P);                                               // 거울
+            g.box(s * 0.64, 0.74, 0.592, 0.15, 0.06, 0.01, [0.55, 0.62, 0.7], G);
+            g.box3([s * 0.48, 0.68, 0.6], [0.11, 0.03, 0], [0, 0.008, 0], [0, 0, 0.02], C, G);
             g.box(s * 0.36, 0.72, 0.05, 0.1, 0.07, 0.72, C, G);                                                     // 콕핏 옆 보호대
             // 서스펜션
             for (const [z, x0, y0, y1] of [[AXLE, 0.18, 0.5, 0.42], [AXLE, 0.18, 0.34, 0.26], [-AXLE, 0.12, 0.44, 0.44], [-AXLE, 0.12, 0.26, 0.24]])
-                for (const dz of [-0.22, 0.2]) g.tube([[s * x0, y0, z + dz], [s * 0.7, y1, z]], 0.016, C, G, 6);
+                for (const dz of [-0.22, 0.2]) g.tube([[s * x0, y0, z + dz], [s * 0.68, y1, z]], 0.016, C, G, 6);
+            g.box(s * 0.515, 0.6, -2.63, 0.022, 0.12, 0.02, [1, 0.05, 0.03], M.GLOW);                               // 뒷날개 끝판의 등
         }
         g.loft([[0.52, 0, 0.71, 0.3, 0.05], [0.2, 0, 0.735, 0.42, 0.05], [-0.18, 0, 0.745, 0.42, 0.05]], [0.015, 0.015, 0.02], M.MATTE);  // 콕핏 구멍
         // 바닥판·디퓨저
-        g.box(0, 0.07, -0.45, 1.5, 0.03, 2.9, C, G);
+        g.box(0, 0.07, -0.45, 1.46, 0.03, 2.9, C, G);
         g.box3([0, 0.17, -2.1], [0.5, 0, 0], [0, 0.012, 0], [0, -0.09, 0.28], C, G);
         // 앞날개
-        g.box3([0, 0.12, 2.6], [0.98, 0, 0], [0, 0.012, 0.002], [0, 0.012, 0.13], C, G);
+        g.box3([0, 0.12, 2.6], [0.94, 0, 0], [0, 0.012, 0.002], [0, 0.012, 0.13], WING, P);
         for (const s of [-1, 1]) {
-            g.box3([s * 0.56, 0.17, 2.42], [0.42, 0.012, 0], [0, 0.009, 0.004], [0, -0.03, 0.09], W, P);
-            g.box3([s * 0.56, 0.225, 2.27], [0.42, 0.018, 0], [0, 0.009, 0.004], [0, -0.035, 0.08], W, P);
-            g.box(s * 0.985, 0.19, 2.44, 0.02, 0.24, 0.52, W, P);
+            g.box3([s * 0.54, 0.17, 2.42], [0.4, 0.012, 0], [0, 0.009, 0.004], [0, -0.03, 0.09], WING, P);
+            g.box3([s * 0.54, 0.225, 2.27], [0.4, 0.018, 0], [0, 0.009, 0.004], [0, -0.035, 0.08], WING, P);
+            g.box(s * 0.945, 0.19, 2.44, 0.02, 0.22, 0.5, WING, P);
             g.box(s * 0.09, 0.2, 2.5, 0.025, 0.12, 0.22, C, G);
         }
         // 뒷날개
-        g.box3([0, 0.86, -2.36], [0.5, 0, 0], [0, 0.014, 0], [0, -0.02, 0.15], C, G);
-        g.box3([0, 0.96, -2.5], [0.5, 0, 0], [0, 0.01, 0.004], [0, -0.055, 0.09], W, P);
-        for (const s of [-1, 1]) g.box(s * 0.51, 0.72, -2.4, 0.02, 0.58, 0.46, W, P);
-        g.box(0, 0.48, -2.38, 0.96, 0.02, 0.14, C, G);
+        g.box3([0, 0.86, -2.36], [0.5, 0, 0], [0, 0.014, 0], [0, -0.02, 0.15], WING, P);
+        g.box3([0, 0.96, -2.5], [0.5, 0, 0], [0, 0.01, 0.004], [0, -0.055, 0.09], WING, P);
+        for (const s of [-1, 1]) g.box(s * 0.515, 0.72, -2.4, 0.02, 0.58, 0.46, WING, P);
         g.box(0, 0.62, -2.34, 0.05, 0.5, 0.14, C, G);
         g.box(0, 0.34, -2.52, 0.08, 0.16, 0.04, [1, 0.05, 0.03], M.GLOW);                                           // 후미등
         // 헤일로
         const ring = [];
         for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI; ring.push([Math.cos(a) * 0.36, 0.8 + Math.sin(a) * 0.17, -0.24 + Math.sin(a) * 0.8]); }
-        g.tube(ring, 0.021, K, G, 10);
-        g.tube([[0, 0.965, 0.555], [0, 0.88, 0.63], [0, 0.68, 0.76]], 0.016, K, G);
-        // 스티어링 휠과 장갑
-        g.box3([0, 0.685, 0.44], [0.13, 0, 0], [0, 0.055, -0.02], [0, 0.004, 0.012], K, M.MATTE);
-        g.box3([0, 0.705, 0.421], [0.045, 0, 0], [0, 0.022, -0.008], [0, 0.002, 0.004], [0.2, 0.9, 0.5], M.GLOW);
-        g.box(0, 1.03, -0.36, 0.2, 0.05, 0.1, C, G);                                                                // T-카메라
+        g.tube(ring, 0.023, HALO, P, 10);
+        g.tube([[0, 0.965, 0.555], [0, 0.88, 0.63], [0, 0.68, 0.76]], 0.017, HALO, P);
+        // 스티어링 휠과 화면
+        g.box3([0, 0.75, 0.43], [0.13, 0, 0], [0, 0.055, -0.025], [0, 0.005, 0.012], K, M.MATTE);
+        g.box3([0, 0.76, 0.407], [0.05, 0, 0], [0, 0.022, -0.01], [0, 0.001, 0.0024], [0.1, 0.5, 0.3], M.GLOW);
+        for (let k = -4; k <= 4; k++)
+            g.box3([k * 0.014, 0.789, 0.394], [0.005, 0, 0], [0, 0.0045, -0.002], [0, 0.001, 0.0024], k < -1 ? [0.1, 0.9, 0.3] : k < 2 ? [1, 0.15, 0.1] : [0.3, 0.45, 1], M.GLOW);
+        g.box(0, 1.03, -0.6, 0.2, 0.05, 0.1, BODY, M.MARK);                                                        // T-카메라(팀의 첫째 차는 검정, 둘째 차는 노랑)
         return g;
     }
+    // 헬멧: 위쪽 절반은 달걀꼴, 아래쪽은 옆이 거의 곧게 내려오다 테두리에서 오므라든다(옆이 앞뒤보다 더 많이). 턱은 앞으로 내밀고 뒤 아래는 목 쪽으로 당긴다.
+    // 무늬 좌표(uv)는 Lid 그림과 같은 펼친 모양이다(가운데가 정수리, 위쪽이 앞). 마지막 고리는 바닥을 막는다.
     function helmetMesh() {
+        const g = new Mesh(), R = 22, S = 36, id = [];
+        for (let i = 0; i <= R + 1; i++) for (let j = 0; j <= S; j++) {
+            const a = Math.min(i / R, 1) * LID_RIM, b = j / S * Math.PI * 2, sb = Math.sin(b), cb = Math.cos(b), s = Math.max(0, (a - 90) / (LID_RIM - 90));
+            const y = a < 90 ? Math.cos(a * RAD) : -0.97 * s, chin = 1 + 0.12 * smooth(0, 0.6, s) * smooth(0.3, 0.95, cb), neck = 1 - 0.1 * smooth(0.3, 1, s) * smooth(0.2, -0.7, cb);
+            const wall = lerp(1 - 0.18 * Math.pow(s, 2.4), 1 - 0.3 * Math.pow(s, 1.8), sb * sb);
+            const h = i > R ? 0 : (a < 90 ? Math.sin(a * RAD) : wall) * chin * neck, q = (i > R ? LID_MAX : a) / LID_MAX * LID_R;
+            id.push(g.v([0.127 * h * sb, 0.845 + 0.14 * y, 0.158 * h * cb], [1, 1, 1], M.HELMET, 0.5 + q * sb, 0.5 - q * cb));
+        }
+        for (let i = 0; i <= R; i++) for (let j = 0; j < S; j++) {
+            const p = i * (S + 1) + j, q = p + S + 1;
+            g.i.push(id[p], id[p + 1], id[q + 1], id[p], id[q + 1], id[q]);
+        }
+        return g;
+    }
+    function glovesMesh() {                     // 핸들을 잡은 장갑(운전석 시점에서는 헬멧 없이 이것만 그린다)
         const g = new Mesh();
-        g.ball([0, 0.845, 0.0], 0.14, [1, 1, 1], M.HELMET, 0.93, 1, 1.12);
-        for (const s of [-1, 1]) g.ball([s * 0.13, 0.69, 0.41], 0.042, [1, 1, 1], M.HELMET);                       // 장갑
+        for (const s of [-1, 1]) g.ball([s * 0.128, 0.752, 0.405], 0.044, [1, 1, 1], M.MARK, 1, 1.15, 1);
         return g;
     }
     function wheelMesh() {                      // 축이 x, 가운데가 원점, 폭 1
@@ -444,11 +1175,13 @@
         const join = (a, b) => { for (let k = 0; k < S; k++) { const n = (k + 1) % S; g.i.push(a[k], a[n], b[n], a[k], b[n], b[k]); } };
         join(ringAt(-0.42, WHEEL_R, T, M.MATTE), ringAt(0.42, WHEEL_R, T, M.MATTE));
         for (const s of [-1, 1]) {
-            join(ringAt(s * 0.42, WHEEL_R, T, M.MATTE), ringAt(s * 0.5, WHEEL_R * 0.92, T, M.MATTE));
-            join(ringAt(s * 0.5, WHEEL_R * 0.92, T, M.MATTE), ringAt(s * 0.5, WHEEL_R * 0.7, T, M.MATTE));
-            join(ringAt(s * 0.5, WHEEL_R * 0.7, [0.75, 0.75, 0.78], M.GLOSS), ringAt(s * 0.5, WHEEL_R * 0.66, [0.75, 0.75, 0.78], M.GLOSS));
-            const c = g.v([s * 0.44, 0, 0], [0.13, 0.13, 0.14], M.GLOSS);
-            const rim = Array.from({ length: 20 }, (_, k) => { const a = k / 20 * Math.PI * 2, d = k % 4 < 2 ? 0.1 : 0.3; return g.v([s * 0.49, Math.sin(a) * WHEEL_R * 0.66, Math.cos(a) * WHEEL_R * 0.66], [d, d, d * 1.04], M.GLOSS); });
+            join(ringAt(s * 0.42, WHEEL_R, T, M.MATTE), ringAt(s * 0.5, WHEEL_R * 0.94, T, M.MATTE));
+            join(ringAt(s * 0.5, WHEEL_R * 0.94, T, M.MATTE), ringAt(s * 0.5, WHEEL_R * 0.88, T, M.MATTE));
+            join(ringAt(s * 0.5, WHEEL_R * 0.88, BODY, M.MARK), ringAt(s * 0.5, WHEEL_R * 0.81, BODY, M.MARK));      // 컴파운드 색 띠
+            join(ringAt(s * 0.5, WHEEL_R * 0.81, T, M.MATTE), ringAt(s * 0.5, WHEEL_R * 0.66, T, M.MATTE));
+            // 휠 덮개: 도는 것이 보이게 살을 번갈아 조금 밝게
+            const c = g.v([s * 0.45, 0, 0], [0.1, 0.1, 0.11], M.GLOSS);
+            const rim = Array.from({ length: 20 }, (_, k) => { const a = k / 20 * Math.PI * 2, d = k % 4 < 2 ? 0.1 : 0.2; return g.v([s * 0.49, Math.sin(a) * WHEEL_R * 0.66, Math.cos(a) * WHEEL_R * 0.66], [d, d, d * 1.04], M.GLOSS); });
             for (let k = 0; k < 20; k++) g.i.push(c, rim[k], rim[(k + 1) % 20]);
         }
         return g;
@@ -460,19 +1193,36 @@
     }
 
     // ---------------------------------------------------------------- 서킷과 주변 풍경
-    const DESERT = /bahrain|saudi|qatar|emirates|abu dhabi/i, CITY = /monaco|singapore|azerbaijan|vegas|saudi/i;
+    const hashI = (a, b) => { let h = Math.imul(a + 374761393, 668265263) ^ Math.imul(b + 1, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
+    // 풀밭처럼 초록이 뚜렷한 바닥만 잔디로 그린다. 나머지(아스팔트·모래·칠한 런오프)는 포장면
+    const floorOf = c => c[1] > c[0] * 1.15 && c[1] > c[2] * 1.15 ? M.GROUND : M.RUNOFF;
+    const NEON = [[1, 0.1, 0.6], [0.1, 0.85, 1], [1, 0.75, 0.15], [0.6, 0.25, 1], [1, 0.25, 0.2], [0.95, 0.95, 1]];
 
+    // 반환: { solid: 풍경, flares: 밤에 번지는 조명 빛(따로 덧그린다) }
     function worldMesh(R) {
-        const T = R.T, N = T.N, g = new Mesh(), rand = rng(Math.round(T.L * 10));
-        // 녹화에는 나라 이름만 있다. 미국은 서킷이 셋인데 6km 가 넘는 곳은 라스베이거스뿐이다
-        const desert = DESERT.test(R.session), city = CITY.test(R.session) || (/united states/i.test(R.session) && T.L > 5900);
-        const GROUND = desert ? [0.66, 0.56, 0.4] : [0.25, 0.4, 0.17], TARMAC = [0.36, 0.36, 0.38];
+        const T = R.T, N = T.N, th = R.theme, g = new Mesh(), fx = new Mesh(), rand = rng(Math.round(T.L * 10));
+        const street = th.wall < WALL;
         const pit = T.pit, inPit = i => {      // 이 표본이 피트 구간이면 스타트 라인 기준 거리, 아니면 null
             if (!pit) return null;
             const s = i * T.ds, r = s > T.L / 2 ? s - T.L : s;
             return r >= pit.from && r <= pit.to ? r : null;
         };
         const at = (i, d, h) => [T.x[i] - T.fz[i] * d, T.y[i] + h, T.z[i] + T.fx[i] * d];
+        const scale = (v, k) => [v[0] * k, v[1] * k, v[2] * k];
+
+        // 코너 근처일수록 1 (연석·포장된 런오프). 코너마다 번호를 매겨 런오프 색을 번갈아 쓴다
+        const corner = blurRing(Float64Array.from(T.curv, c => smooth(1 / 300, 1 / 120, Math.abs(c))), 40);
+        const cornerNo = new Int16Array(N);
+        {
+            let first = 0, n = 0, on = false;
+            while (first < N - 1 && corner[first] > 0.15) first++;
+            for (let k = 0; k < N; k++) {
+                const i = (first + k) % N;
+                if (corner[i] > 0.15) { if (!on) n++; on = true; } else on = false;
+                cornerNo[i] = n;
+            }
+        }
+        const kerbOn = i => Math.abs(T.curv[i]) > 1 / 260;
 
         // 벽까지의 거리: 옆에 다른 구간이 지나가거나 코너 안쪽이 좁으면 당긴다
         const wall = { '-1': new Float64Array(N), '1': new Float64Array(N) };
@@ -480,7 +1230,8 @@
         for (const sg of [-1, 1]) {
             const w = wall[sg];
             for (let i = 0; i < N; i++) {
-                let lim = WALL;
+                const c = T.curv[i] * sg;       // 양수면 이쪽이 코너 안쪽
+                let lim = street ? lerp(th.wall, WALL + 1, c < 0 ? corner[i] : 0) : th.wall;    // 시가지: 직선은 벽이 바짝 붙고 코너 바깥만 물러난다
                 search: for (let d = 9; d <= 27; d += 3) {
                     const p = at(i, sg * d, 0);
                     for (let j = 0; j < N; j += 2) {
@@ -490,7 +1241,6 @@
                         if (dx * dx + dz * dz < 64) { lim = Math.min(lim, (d + 6) / 2); break search; }
                     }
                 }
-                const c = T.curv[i] * sg;       // 양수면 이쪽이 코너 안쪽
                 if (c > 0) lim = Math.min(lim, 0.8 / c);
                 w[i] = Math.max(HALF + KERB + 0.3, lim);
             }
@@ -499,11 +1249,6 @@
             blurRing(w, 8);
             if (pit && pit.sign === sg) for (let i = 0; i < N; i++) { const r = inPit(i); if (r != null) w[i] = Math.max(w[i], pit.at(r) + 4.5); }
         }
-
-        // 코너 근처일수록 1 (연석·포장된 런오프)
-        const corner = blurRing(Float64Array.from(T.curv, c => smooth(1 / 300, 1 / 120, Math.abs(c))), 40);
-        const kerbOn = i => Math.abs(T.curv[i]) > 1 / 260;
-        const mix = (a, b, k) => [0, 1, 2].map(q => lerp(a[q], b[q], k));
 
         const strip = (d0, d1, h0, h1, colOf, matOf, only) => {
             for (let i = 0; i < N; i++) {
@@ -518,58 +1263,114 @@
         // 노면: 색의 빨강 칸에 레이싱 라인 위치를 실어 보낸다(셰이더가 고무 자국을 그린다)
         strip(K(-HALF), K(HALF), 0, 0, i => [clamp(T.rubber[i] / 16 + 0.5, 0, 1), 0, 0], K(M.ROAD));
         for (const sg of [-1, 1]) {
-            const w = wall[sg], soil = i => mix(GROUND, TARMAC, inPit(i) != null && pit.sign === sg ? 1 : corner[i] * 0.85);
-            strip(K(sg * HALF), K(sg * (HALF + KERB)), 0, 0.05, i => kerbOn(i) ? [1, 1, 1] : soil(i), i => kerbOn(i) ? M.KERB : M.GROUND);
-            strip(K(sg * (HALF + KERB)), i => sg * w[i], -0.02, -0.08, soil, K(M.GROUND));
-            strip(i => sg * w[i], i => sg * (w[i] + 7), -0.08, -0.7, K(GROUND), K(M.GROUND));
+            const w = wall[sg], pitSide = i => pit && pit.sign === sg && inPit(i) != null;
+            const floor = i => {                // 연석 바깥 바닥: 직선은 verge, 코너는 그 코너의 런오프 색
+                if (pitSide(i)) return TARMAC;
+                const k = smooth(0.15, 0.4, corner[i]);
+                return k ? mix3(th.verge, th.paint[cornerNo[i] % th.paint.length], k) : th.verge;
+            };
+            const near = i => th.band && !pitSide(i) ? th.band : floor(i);              // 노면에 붙은 색 띠
+            const edge = i => Math.min(w[i], HALF + KERB + (th.band ? 2.4 : 0));
+            strip(K(sg * HALF), K(sg * (HALF + KERB)), 0, 0.05, i => kerbOn(i) ? BODY : near(i), i => kerbOn(i) ? M.KERB : floorOf(near(i)));
+            if (th.band) strip(K(sg * (HALF + KERB)), i => sg * edge(i), -0.02, -0.03, near, i => floorOf(near(i)));
+            strip(i => sg * edge(i), i => sg * w[i], th.band ? -0.03 : -0.02, -0.08, floor, i => floorOf(floor(i)));
+            strip(i => sg * w[i], i => sg * (w[i] + 7), -0.08, -0.7, K(th.ground), K(floorOf(th.ground)));
         }
 
         // 가장 가까운 노면 거리(풍경을 놓을 때 쓴다)
         const nearest = (x, z) => { let b = Infinity, k = 0; for (let j = 0; j < N; j += 3) { const dx = x - T.x[j], dz = z - T.z[j], q = dx * dx + dz * dz; if (q < b) { b = q; k = j; } } return [Math.sqrt(b), k]; };
         const clear = (p, r) => nearest(p[0], p[2])[0] > r;
 
-        // 벽과 철망. 세로 면이라 양쪽에서 보인다. 다른 구간의 노면 위에 서는 벽은 뺀다
+        // 눈에 띄는 건물. 차지한 자리는 keep 에 적어 관중석·조명탑·나무·건물이 겹치지 않게 한다
+        const keep = [], free = p => !keep.some(c => Math.hypot(p[0] - c[0], p[2] - c[1]) < c[2]);
+        const marks = {
+            sphere() {                          // 라스베이거스: 노면이 둘러 도는 커다란 공 모양 전광판
+                let cx = 0, cz = 0, n = 0;
+                for (let i = Math.floor(N * 0.21); i < N * 0.37; i++) { cx += T.x[i]; cz += T.z[i]; n++; }
+                cx /= n; cz /= n;
+                const [d, k] = nearest(cx, cz), r = Math.min(76, d - 18), y = T.y[k];
+                if (r < 30) return;
+                g.lit = 0.25;
+                g.ball([cx, y + r * 0.42, cz], r, [0.08, 0.7, 0.85], M.SCREEN, 1, 1, 1, 24, 48);
+                g.tube([[cx, y - 1, cz], [cx, y + 3, cz]], r * 0.86, [0.1, 0.1, 0.12], M.MATTE, 32);
+                keep.push([cx, cz, r + 12]);
+            },
+            hotel() {                           // 야스 마리나: 노면 위를 건너는 호텔과 빛나는 지붕
+                const q = lineAt(T, T.L * 0.78), r = [-q.fz, 0, q.fx], f = [q.fx, 0, q.fz], o = [q.x, q.y, q.z];
+                const L0 = wall[-1][q.i], R0 = wall[1][q.i];
+                g.lit = 0.6;
+                for (const [sg, w] of [[-1, L0], [1, R0]]) {
+                    const c = add3(o, r, sg * (w + 17));
+                    if (nearest(c[0], c[2])[0] < w + 12) continue;
+                    g.box3([c[0], c[1] + 15, c[2]], scale(r, 12), [0, 16, 0], scale(f, 30), [0.86, 0.87, 0.9], M.WINDOWS);
+                    keep.push([c[0], c[2], 36]);
+                }
+                g.box3(add3([o[0], o[1] + 11.5, o[2]], r, (R0 - L0) / 2), scale(r, (L0 + R0) / 2 + 6), [0, 1.5, 0], scale(f, 8), [0.8, 0.81, 0.84], M.WINDOWS);
+                g.shell([o[0], o[1] + 20, o[2]], scale(r, 52), [0, 22, 0], scale(f, 46), [0.5, 0.35, 0.95], M.SCREEN, 10, 28, 0.5);
+                keep.push([o[0], o[2], 50]);
+            },
+        };
+        if (marks[th.mark]) marks[th.mark]();
+        g.lit = 1;
+
+        // 벽(광고판)과 철망. 세로 면이라 양쪽에서 보인다. 다른 구간의 노면 위에 서는 벽은 뺀다.
+        // 광고판 한 장은 표본 두 칸(6m), 같은 색이 열 장씩 이어진다
         for (const sg of [-1, 1]) for (let i = 0; i < N; i++) {
-            const j = (i + 1) % N, w = wall[sg], a = at(i, sg * w[i], 0), s = i * T.ds, e = s + T.ds;
+            const j = (i + 1) % N, w = wall[sg], a = at(i, sg * w[i], 0), s = i * 3, e = s + 3;
             if (!clear(a, HALF + 0.6)) continue;
-            const put = (d0, d1, lo, hi, m) => g.quad(at(i, sg * d0, lo), at(j, sg * d1, lo), at(j, sg * d1, hi), at(i, sg * d0, hi), [1, 1, 1], m, [[s, 0], [e, 0], [e, hi - lo], [s, hi - lo]]);
+            const base = th.boards[hashI(Math.floor(i / 20), sg + 2) % th.boards.length], tone = Math.floor(i / 2) % 2 ? 0.84 : 1;
+            const put = (d0, d1, lo, hi, m, c) => g.quad(at(i, sg * d0, lo), at(j, sg * d1, lo), at(j, sg * d1, hi), at(i, sg * d0, hi), c, m, [[s, 0], [e, 0], [e, hi - lo], [s, hi - lo]]);
             const r = pit && pit.sign === sg ? inPit(i) : null;
-            put(w[i], w[j], -0.7, 1.05, M.WALL);
-            if (r == null) put(w[i], w[j], 1.05, 3.4, M.FENCE);
+            put(w[i], w[j], -0.7, 1.05, M.WALL, scale(base, tone));
+            if (r == null) put(w[i], w[j], 1.05, street ? 4.4 : 3.4, M.FENCE, BODY);
             else if (pit.at(r) > HALF + 6 && r > pit.from + 60 && r < pit.to - 60) {   // 노면과 피트레인 사이의 낮은 벽
                 const m = (HALF + pit.at(r) - 3) / 2;
-                put(m, m, -0.1, 1.05, M.WALL);
+                put(m, m, -0.1, 1.05, M.WALL, [0.8, 0.8, 0.82]);
             }
         }
-        if (pit) {                              // 피트레인 노면과 피트 건물
+        if (pit) {                              // 피트레인 노면과 피트 건물(차고 위에 팀 색 띠)
             const mid = i => { const r = inPit(i); return pit.sign * (r == null ? WALL : pit.at(r)); };
             strip(i => mid(i) - 3.2, i => mid(i) + 3.2, 0.0, 0.0, K([0.5, 0.5, 0.5]), K(M.PIT), i => inPit(i) != null && inPit((i + 1) % N) != null);
+            const teams = [...new Set(R.list.map(o => (R.drivers[o.num] || {}).color).filter(Boolean))];
+            let bay = 0;
             for (let s = Math.max(pit.from + 90, -200); s < Math.min(pit.to - 90, 160); s += 12) {
                 const q = lineAt(T, s), d = pit.sign * (pit.at(s) + 4.6 + 6), y = T.y[q.i];
                 const c = [q.x - q.fz * d, y + 4, q.z + q.fx * d];
                 if (Math.abs(q.curv) > 1 / 400 || !clear(c, HALF + 9)) continue;
                 g.box3(c, [-q.fz * 6, 0, q.fx * 6], [0, 4.4, 0], [q.fx * 6, 0, q.fz * 6], [0.82, 0.83, 0.86], M.WINDOWS);
-                const door = pit.sign * (pit.at(s) + 4.55);
-                g.box3([q.x - q.fz * door, y + 1.5, q.z + q.fx * door], [-q.fz * 0.04, 0, q.fx * 0.04], [0, 1.6, 0], [q.fx * 4.6, 0, q.fz * 4.6], [0.09, 0.09, 0.1], M.GLOSS);
+                const door = pit.sign * (pit.at(s) + 4.55), front = [q.x - q.fz * door, y, q.z + q.fx * door];
+                g.box3([front[0], y + 1.5, front[2]], [-q.fz * 0.04, 0, q.fx * 0.04], [0, 1.6, 0], [q.fx * 4.6, 0, q.fz * 4.6], [0.09, 0.09, 0.1], M.GLOSS);
+                if (teams.length) g.box3([front[0], y + 3.5, front[2]], [-q.fz * 0.07, 0, q.fx * 0.07], [0, 0.34, 0], [q.fx * 5.6, 0, q.fz * 5.6], hex(teams[Math.floor(bay / 2) % teams.length]), M.MATTE);
+                bay++;
             }
         }
 
-        // 스타트 라인 위의 구조물(신호등)
+        // 노면을 가로지르는 구조물: 스타트 라인의 신호등과 직선 구간의 광고 다리
+        const gantry = (s, top, col, mat) => {
+            const q = lineAt(T, s), r = [-q.fz, 0, q.fx], f = [q.fx, 0, q.fz], base = [q.x, q.y, q.z];
+            const L0 = -Math.min(wall[-1][q.i], 11.5), R0 = Math.min(wall[1][q.i], 11.5);
+            for (const d of [L0, R0]) g.box3(add3([base[0], base[1] + 3.4, base[2]], r, d), scale(r, 0.2), [0, 4, 0], scale(f, 0.2), [0.2, 0.2, 0.23], M.GLOSS);
+            g.box3(add3([base[0], base[1] + 7.1 + top, base[2]], r, (L0 + R0) / 2), scale(r, (R0 - L0) / 2 + 0.4), [0, 0.6 + top, 0], scale(f, 0.35), col, mat);
+            return { base, r, f };
+        };
         {
-            const q = lineAt(T, 14), r = [-q.fz, 0, q.fx], f = [q.fx, 0, q.fz], base = [q.x, q.y, q.z];
-            const L0 = -Math.min(wall[-1][q.i], 11), R0 = Math.min(wall[1][q.i], 11);
-            for (const d of [L0, R0]) g.box3(add3([base[0], base[1] + 3.4, base[2]], r, d), add3([0, 0, 0], r, 0.2), [0, 4, 0], add3([0, 0, 0], f, 0.2), [0.2, 0.2, 0.23], M.GLOSS);
-            g.box3(add3([base[0], base[1] + 7.1, base[2]], r, (L0 + R0) / 2), add3([0, 0, 0], r, (R0 - L0) / 2), [0, 0.6, 0], add3([0, 0, 0], f, 0.35), [0.1, 0.1, 0.12], M.GLOSS);
-            for (let k = -2; k <= 2; k++) g.box3(add3(add3([base[0], base[1] + 7.1, base[2]], r, k * 1.3), f, -0.38), add3([0, 0, 0], r, 0.26), [0, 0.26, 0], add3([0, 0, 0], f, 0.03), [0.35, 0.02, 0.02], M.GLOSS);
+            const { base, r, f } = gantry(14, 0, [0.1, 0.1, 0.12], M.GLOSS);
+            for (let k = -2; k <= 2; k++) g.box3(add3(add3([base[0], base[1] + 7.1, base[2]], r, k * 1.3), f, -0.38), scale(r, 0.26), [0, 0.26, 0], scale(f, 0.03), [0.35, 0.02, 0.02], M.GLOSS);
+        }
+        for (const [k, frac] of [0.27, 0.52, 0.77].entries()) {
+            let s = T.L * frac;
+            for (let n = 0; n < 40 && (corner[lineAt(T, s).i] > 0.02 || inPit(lineAt(T, s).i) != null); n++) s += 15;      // 가까운 직선을 찾는다
+            const q = lineAt(T, s);
+            if (corner[q.i] <= 0.02 && free([q.x, 0, q.z])) gantry(s, 0.5, th.boards[k % th.boards.length], M.WALL);
         }
 
         // 관중석: 스타트 직선의 피트 반대편 + 급한 코너 바깥쪽
         const stand = (s, sg, len) => {
             const q = lineAt(T, s), w = wall[sg][q.i] + 4, r = [-q.fz * sg, 0, q.fx * sg], f = [q.fx, 0, q.fz], o = [q.x, q.y, q.z];
-            for (const e of [-len / 2, 0, len / 2]) for (const d of [w, w + 8, w + 16]) if (!clear(add3(add3(o, r, d), f, e), HALF + 5)) return;
+            for (const e of [-len / 2, 0, len / 2]) for (const d of [w, w + 8, w + 16]) { const c = add3(add3(o, r, d), f, e); if (!clear(c, HALF + 5) || !free(c)) return; }
             const P = (d, h, e) => { const p = add3(add3(o, r, w + d), f, e); p[1] += h; return p; };
             const a = -len / 2, b = len / 2;
-            g.quad(P(0, 1.6, a), P(0, 1.6, b), P(13, 9, b), P(13, 9, a), [1, 1, 1], M.CROWD, [[0, 0], [len, 0], [len, 15], [0, 15]]);
+            g.quad(P(0, 1.6, a), P(0, 1.6, b), P(13, 9, b), P(13, 9, a), BODY, M.CROWD, [[0, 0], [len, 0], [len, 15], [0, 15]]);
             g.quad(P(0, -1, a), P(0, -1, b), P(0, 1.6, b), P(0, 1.6, a), [0.3, 0.32, 0.36], M.MATTE);
             g.quad(P(13, -1, a), P(13, -1, b), P(13, 12, b), P(13, 12, a), [0.42, 0.44, 0.48], M.MATTE);
             for (const e of [a, b]) g.quad(P(0, -1, e), P(13, -1, e), P(13, 9, e), P(0, 1.6, e), [0.36, 0.38, 0.42], M.MATTE);
@@ -591,8 +1392,27 @@
                 const q = lineAt(T, i * T.ds - 25 - k * 50);
                 if (Math.abs(q.curv) > 1 / 300) continue;
                 const r = [-q.fz, 0, q.fx], f = [q.fx, 0, q.fz], c = add3([q.x, q.y + 1.5, q.z], r, out * (wall[out][q.i] - 0.7));
-                g.box3(c, add3([0, 0, 0], r, 0.5), [0, 0.7, 0], add3([0, 0, 0], f, 0.03), [0.94, 0.94, 0.94], M.MATTE);
-                for (let n = 0; n < k; n++) g.box3(add3([c[0], c[1] - 0.42 + n * 0.42, c[2]], f, -0.05), add3([0, 0, 0], r, 0.4), [0, 0.1, 0], add3([0, 0, 0], f, 0.02), [0.85, 0.08, 0.06], M.MATTE);
+                g.box3(c, scale(r, 0.5), [0, 0.7, 0], scale(f, 0.03), [0.94, 0.94, 0.94], M.MATTE);
+                for (let n = 0; n < k; n++) g.box3(add3([c[0], c[1] - 0.42 + n * 0.42, c[2]], f, -0.05), scale(r, 0.4), [0, 0.1, 0], scale(f, 0.02), [0.85, 0.08, 0.06], M.MATTE);
+            }
+        }
+
+        // 조명탑: 노면 양쪽에 번갈아 선다. 등에서 번지는 빛은 따로 모아 밤에만 덧그린다
+        const flare = (p, col, size) => {
+            fx.lit = size / 12;
+            const q = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, w]) => fx.v(p, col, M.FLARE, u, w));
+            fx.i.push(q[0], q[1], q[2], q[0], q[2], q[3]);
+        };
+        if (th.lamps) {
+            const tall = street ? 15 : 27, gap = street ? 48 : 64;
+            for (let s = 20, k = 0; s < T.L - gap / 2; s += gap, k++) {
+                const q = lineAt(T, s), sg = k % 2 ? 1 : -1, d = sg * (wall[sg][q.i] + 3.5), p = [q.x - q.fz * d, q.y, q.z + q.fx * d];
+                if (nearest(p[0], p[2])[0] < Math.abs(d) - 1.5 || !free(p) || (pit && pit.sign === sg && inPit(q.i) != null)) continue;
+                g.tube([[p[0], p[1] - 1, p[2]], [p[0], p[1] + tall, p[2]]], 0.3, [0.3, 0.31, 0.33], M.MATTE, 6);
+                const h = [p[0] + q.fz * sg * 1.3, p[1] + tall, p[2] - q.fx * sg * 1.3];
+                const hw = street ? 0.9 : 1.7;
+                g.box3(h, [q.fx * hw, 0, q.fz * hw], [0, hw * 0.32, 0], [-q.fz * 0.3, 0, q.fx * 0.3], [1, 0.98, 0.92], M.GLOW);
+                flare(h, [1, 0.95, 0.84], street ? 5 : 7);
             }
         }
 
@@ -608,60 +1428,99 @@
                 if (q < near) near = q;
                 if (q < 45 * 45 && T.y[j] < low) low = T.y[j];
             }
-            const d = Math.sqrt(near), avg = H / W, hill = (Math.sin(x * 0.006 + 1.3) * Math.cos(z * 0.0051) + 0.8) * (desert ? 5 : 11) * smooth(90, 420, d);
+            const d = Math.sqrt(near), avg = H / W, hill = (Math.sin(x * 0.006 + 1.3) * Math.cos(z * 0.0051) + 0.8) * th.hills * smooth(90, 420, d);
             return [lerp((low === Infinity ? avg : low) - 0.9, avg - 0.9 + hill, smooth(30, 110, d)), d];
         };
-        const nx = Math.ceil((x1 - x0 + PAD * 2) / cell), nz = Math.ceil((z1 - z0 + PAD * 2) / cell), first = g.m.length;
+        const glowOf = d => 1 - smooth(25, 110, d);             // 조명탑 빛은 노면에서 멀어지면 닿지 않는다
+        const nx = Math.ceil((x1 - x0 + PAD * 2) / cell), nz = Math.ceil((z1 - z0 + PAD * 2) / cell), first = g.m.length, soil = floorOf(th.ground);
         for (let a = 0; a <= nz; a++) for (let b = 0; b <= nx; b++) {
-            const x = x0 - PAD + b * cell, z = z0 - PAD + a * cell;
-            g.v([x, groundAt(x, z)[0], z], GROUND, M.GROUND, 99, 0);
+            const x = x0 - PAD + b * cell, z = z0 - PAD + a * cell, [h, d] = groundAt(x, z);
+            g.lit = glowOf(d);
+            g.v([x, h, z], th.ground, soil, d, -1);             // 텍스처 좌표의 둘째 칸이 -1 이면 잔디 깎은 결을 그리지 않는다
         }
         for (let a = 0; a < nz; a++) for (let b = 0; b < nx; b++) {
             const i = first + a * (nx + 1) + b;
             g.i.push(i, i + 1, i + nx + 2, i, i + nx + 2, i + nx + 1);
         }
 
-        // 나무 또는 건물
-        for (let k = 0, put = 0; k < 6000 && put < (city ? 260 : desert ? 320 : 1100); k++) {
-            const i = Math.floor(rand() * N), sg = rand() < 0.5 ? -1 : 1, off = (city ? 30 : 22) + rand() ** 1.6 * 170;
+        // 나무와 건물
+        const dark = c => scale(c, 0.62);
+        const tree = (p, y, k) => {
+            const t = 0.8 + rand() * 0.45;
+            if (th.trees === 'palm') {
+                const h = 7 + rand() * 6, top = [p[0] + (rand() - 0.5) * 1.4, y + h, p[2] + (rand() - 0.5) * 1.4], col = [0.17 * t, 0.31 * t, 0.12 * t];
+                g.tube([[p[0], y - 0.5, p[2]], [(p[0] * 2 + top[0]) / 3, y + h * 0.5, (p[2] * 2 + top[2]) / 3], top], 0.19, [0.36, 0.3, 0.22], M.MATTE, 5);
+                for (let n = 0; n < 7; n++) {
+                    const a = n / 7 * Math.PI * 2 + k, cx = Math.cos(a), cz = Math.sin(a), len = 2.6 + rand();
+                    const mid = [top[0] + cx * len * 0.55, top[1] + 0.5, top[2] + cz * len * 0.55], w = [-cz * 0.5, 0, cx * 0.5];
+                    const v0 = g.v(top, col, M.MATTE), v1 = g.v(add3(mid, w, 1), col, M.MATTE), v2 = g.v(add3(mid, w, -1), col, M.MATTE);
+                    const v3 = g.v([top[0] + cx * len, top[1] - 1.1, top[2] + cz * len], dark(col), M.MATTE);
+                    g.i.push(v0, v1, v2, v1, v3, v2);
+                }
+                return;
+            }
+            const h = 6 + rand() * 7, col = th.trees === 'leaf' ? [0.19 * t, 0.33 * t, 0.11 * t] : [0.13 * t, 0.27 * t, 0.1 * t];
+            g.box(p[0], y + h * 0.14, p[2], 0.45, h * 0.34, 0.45, [0.24, 0.17, 0.11], M.MATTE);
+            if (th.trees === 'leaf') {          // 활엽수: 둥근 수관
+                const r = h * (0.3 + rand() * 0.08);
+                return g.ball([p[0], y + h * 0.3 + r * 0.9, p[2]], r, col, M.MATTE, 1, 0.92, 1, 4, 7);
+            }
+            const cone = (b, top, r) => {
+                const tip = g.v([p[0], y + h * top, p[2]], col, M.MATTE), ring = [];
+                for (let n = 0; n < 7; n++) { const a = n / 7 * Math.PI * 2 + k; ring.push(g.v([p[0] + Math.cos(a) * h * r, y + h * b, p[2] + Math.sin(a) * h * r], dark(col), M.MATTE)); }
+                for (let n = 0; n < 7; n++) g.tri(tip, ring[n], ring[(n + 1) % 7]);
+            };
+            cone(0.22, 0.75, 0.27); cone(0.5, 1, 0.19);                                 // 침엽수: 포갠 두 뿔
+        };
+        const building = (p, y, i) => {
+            const tower = th.neon && rand() < 0.12, h = tower ? 70 + rand() * 60 : 8 + rand() ** 2 * 50, w = (tower ? 14 : 6) + rand() * 9;
+            const t = rand() * 0.18 + 0.55, a = rand() * 0.6 + Math.atan2(T.fz[i], T.fx[i]);
+            const r = [Math.cos(a) * w, 0, Math.sin(a) * w], f = [-Math.sin(a) * w * 0.7, 0, Math.cos(a) * w * 0.7];
+            g.box3([p[0], y + h / 2 - 1, p[2]], r, [0, h / 2, 0], f, [t, t * 0.98, t * 0.94], M.WINDOWS);
+            if (th.neon && rand() < 0.75) {     // 건물을 두른 네온 띠
+                const col = NEON[Math.floor(rand() * NEON.length)], up = y + h * (0.55 + rand() * 0.4);
+                g.box3([p[0], up, p[2]], scale(r, 1.02), [0, tower ? 1.6 : 0.7, 0], scale(f, 1.02), col, M.GLOW);
+                if (tower) g.box3([p[0], y + h - 1.4, p[2]], scale(r, 1.02), [0, 0.5, 0], scale(f, 1.02), col, M.GLOW);
+            }
+        };
+        const total = th.forest + th.city;
+        for (let k = 0, put = 0; k < total * 8 && put < total; k++) {
+            const i = Math.floor(rand() * N), sg = rand() < 0.5 ? -1 : 1, city = rand() * total < th.city;
+            const off = (city ? 32 : 22) + rand() ** 1.6 * (city ? 230 : 170);
             const p = at(i, sg * off, 0), [d] = nearest(p[0], p[2]);
-            if (d < (city ? 27 : 20) || (pit && inPit(i) != null && sg === pit.sign && off < 50) || (inPit(i) != null && off < 40)) continue;
+            if (d < (city ? 30 : 20) || (inPit(i) != null && off < 50) || !free(p)) continue;
             const y = groundAt(p[0], p[2])[0];
             put++;
-            if (city) {
-                const h = 8 + rand() ** 2 * 50, w = 6 + rand() * 9, t = rand() * 0.18 + 0.55, a = rand() * 0.6 + Math.atan2(T.fz[i], T.fx[i]);
-                g.box3([p[0], y + h / 2 - 1, p[2]], [Math.cos(a) * w, 0, Math.sin(a) * w], [0, h / 2, 0], [-Math.sin(a) * w * 0.7, 0, Math.cos(a) * w * 0.7], [t, t * 0.98, t * 0.94], M.WINDOWS);
-                continue;
-            }
-            const h = (desert ? 5 : 6) + rand() * 7, t = 0.8 + rand() * 0.45, col = desert ? [0.3 * t, 0.36 * t, 0.17 * t] : [0.13 * t, 0.27 * t, 0.1 * t];
-            g.box(p[0], y + h * 0.14, p[2], 0.45, h * 0.34, 0.45, [0.24, 0.17, 0.11], M.MATTE);
-            for (const [b, top, r] of [[0.22, 0.75, 0.27], [0.5, 1, 0.19]]) {
-                const tip = g.v([p[0], y + h * top, p[2]], col, M.MATTE), ring = [];
-                for (let n = 0; n < 7; n++) { const a = n / 7 * Math.PI * 2 + k; ring.push(g.v([p[0] + Math.cos(a) * h * r, y + h * b, p[2] + Math.sin(a) * h * r], [col[0] * 0.6, col[1] * 0.6, col[2] * 0.6], M.MATTE)); }
-                for (let n = 0; n < 7; n++) g.tri(tip, ring[n], ring[(n + 1) % 7]);
-            }
+            g.lit = glowOf(d);
+            if (city) building(p, y, i); else tree(p, y, k);
         }
-        return g;
+        g.lit = 1;
+        return { solid: g, flares: fx };
     }
 
     // ---------------------------------------------------------------- 셰이더
     const VS = `#version 300 es
     layout(location=0) in vec3 aP; layout(location=1) in vec4 aN; layout(location=2) in vec4 aC; layout(location=3) in vec2 aU;
-    uniform mat4 uVP, uM;
-    out vec3 vW, vN, vC; out vec2 vU; flat out int vM;
+    uniform mat4 uVP, uM; uniform vec3 uEye, uCamR, uCamU;
+    out vec3 vW, vN, vC, vO; out vec2 vU; out float vL; flat out int vM;
     void main() {
         vec4 w = uM * vec4(aP, 1.0);
-        vW = w.xyz; vN = mat3(uM) * aN.xyz; vC = aC.rgb; vU = aU; vM = int(aN.w * 127.0 + 0.5);
+        vM = int(aN.w * 127.0 + 0.5);
+        // 조명 빛은 늘 화면을 보는 네모로 편다. 멀리 있어도 점으로 사라지지 않게 최소 크기를 둔다
+        if (vM == ${M.FLARE}) w.xyz += (uCamR * aU.x + uCamU * aU.y) * max(aC.a * 12.0, distance(w.xyz, uEye) * 0.011);
+        vW = w.xyz; vO = aP; vN = mat3(uM) * aN.xyz; vC = aC.rgb; vL = aC.a; vU = aU;
         gl_Position = uVP * w;
     }`;
     const FS = `#version 300 es
     precision highp float;
-    in vec3 vW, vN, vC; in vec2 vU; flat in int vM;
-    uniform vec3 uEye, uTeam, uHelm;
-    uniform float uLap;
+    in vec3 vW, vN, vC, vO; in vec2 vU; in float vL; flat in int vM;
+    uniform vec3 uEye, uTeam, uTeam2, uTeam3, uMark, uSun, uSunCol, uAmbUp, uAmbDn, uHaze, uSkyTop, uKerbA, uKerbB;
+    uniform float uLap, uNight, uTime, uLanes, uFog, uLidL;
+    uniform int uLivery;
+    uniform mediump sampler2DArray uLids;       // 모든 차의 헬멧 그림(작게), 층 번호는 uLidL
+    uniform mediump sampler2D uLid;             // 내가 탄 차의 헬멧 그림(크게) — uLidL 이 음수일 때 쓴다
     out vec4 o;
-    const vec3 SUN = normalize(vec3(0.45, 0.72, 0.38));
-    const vec3 HAZE = vec3(0.70, 0.78, 0.87);
+    const vec3 CARBON = vec3(0.045, 0.045, 0.05);
     float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -669,15 +1528,88 @@
     }
     // 가는 줄무늬가 멀리서 반짝이지 않게 화면 픽셀 크기만큼 번지게 한다
     float band(float v, float a, float b, float w) { return smoothstep(a - w, a + w, v) - smoothstep(b - w, b + w, v); }
+
+    // 팀 도색. p 는 차체 좌표(x 오른쪽, y 위, z 앞), tag 는 부품 표시(흰색 차체 · 빨강 헤일로 · 초록 날개 · 파랑 거울)
+    vec3 livery(vec3 p, vec3 tag) {
+        vec3 A = uTeam, B = uTeam2, C = uTeam3;
+        float ax = abs(p.x);
+        float low = 1.0 - smoothstep(0.25, 0.3, p.y);                                       // 바닥 쪽
+        float side = smoothstep(0.38, 0.46, ax);                                            // 사이드포드 바깥면
+        float rear = 1.0 - smoothstep(-1.35, -0.75, p.z);                                   // 엔진 커버 뒤쪽
+        float top = smoothstep(0.66, 0.74, p.y) * (1.0 - smoothstep(-0.12, 0.05, p.z));     // 흡기구와 엔진 커버 윗부분
+        float plate = smoothstep(0.86, 0.9, ax) + step(p.z, 0.0) * smoothstep(0.49, 0.5, ax);   // 날개 끝판
+        vec3 c = A, halo = CARBON, mirror = A, w1 = CARBON, w2 = A;                           // 차체 · 헤일로 · 거울 · 날개 · 날개 끝판
+        if (uLivery == 1) {                     // 맥라렌: 주황 + 검은 옆구리 + 콕핏 옆 파란 판
+            c = mix(A, B, max(low, side * (1.0 - smoothstep(0.5, 0.6, p.y))));
+            c = mix(c, B, rear * (1.0 - smoothstep(0.6, 0.75, p.y)));
+            c = mix(c, C, band(ax, 0.3, 0.62, 0.02) * band(p.z, -0.3, 0.5, 0.03) * step(0.55, p.y));
+        } else if (uLivery == 2) {              // 레드불: 짙은 파랑 + 노란 코끝 + 엔진 커버의 노란 원
+            c = mix(A, C, smoothstep(2.28, 2.4, p.z));
+            c = mix(c, C, (1.0 - smoothstep(0.17, 0.2, length(vec2(p.z + 0.8, (p.y - 0.6) * 1.2)))) * step(0.15, ax) * step(ax, 0.27));
+            c = mix(c, B, band(p.y, 0.32, 0.36, 0.008) * step(0.3, ax));
+            w1 = A; w2 = mix(A, B, step(p.z, 0.0));
+        } else if (uLivery == 3) {              // 메르세데스: 위는 은색, 아래는 검정, 경계에 청록 줄
+            float h = 0.44 + 0.05 * sin(p.z * 1.3);
+            c = mix(B, A, smoothstep(h - 0.02, h + 0.02, p.y));
+            c = mix(c, B, rear * 0.9);
+            c = mix(c, C, band(p.y, h - 0.04, h - 0.012, 0.006));
+            w1 = B; w2 = C; mirror = C;
+            halo = mix(CARBON, C, smoothstep(0.47, 0.52, p.z) * smoothstep(0.93, 0.95, p.y));   // 헤일로 앞머리만 청록
+        } else if (uLivery == 4) {              // 페라리: 빨강 + 흰 엔진 커버 윗부분 + 검은 날개
+            c = mix(A, B, top);
+            w1 = C; w2 = A; halo = A;
+        } else if (uLivery == 5) {              // 윌리엄스: 파랑 + 흰 엔진 커버 + 하늘색 옆구리
+            c = mix(A, B, top);
+            c = mix(c, C, side * band(p.z, -0.9, 0.4, 0.2) * (1.0 - low));
+            c = mix(c, B, band(p.y, 0.3, 0.33, 0.008) * step(0.3, ax));
+            w1 = B; w2 = A;
+        } else if (uLivery == 6) {              // 애스턴 마틴: 초록 + 사이드포드 위 형광 줄
+            c = mix(A, B, max(rear * 0.8, low));
+            c = mix(c, C, band(p.y, 0.575, 0.6, 0.008) * step(0.3, ax) * step(p.z, 0.7));
+            w1 = A; w2 = mix(A, C, band(p.y, 0.24, 0.3, 0.01)); mirror = C;
+        } else if (uLivery == 7) {              // 알핀: 파랑 + 분홍 옆구리와 뒤쪽
+            c = mix(A, B, max(side * (1.0 - low), rear));
+            c = mix(c, C, low);
+            w1 = A; w2 = B; halo = B; mirror = B;
+        } else if (uLivery == 8) {              // 레이싱 불스: 흰색 + 옆구리의 파란 물결
+            c = mix(A, B, side * band(p.y + 0.12 * sin(p.z * 2.2), 0.3, 0.46, 0.02));
+            c = mix(c, B, low);
+            c = mix(c, C, band(p.z, -1.25, -1.0, 0.01) * step(0.62, p.y));
+            w1 = B; w2 = A;
+        } else if (uLivery == 9) {              // 아우디: 앞은 은색, 뒤는 붉은색(비스듬히 나뉜다)
+            c = mix(A, B, 1.0 - smoothstep(-0.75, -0.6, p.z + (p.y - 0.5) * 0.9));
+            c = mix(c, C, low);
+            w1 = p.z > 0.0 ? C : B; w2 = p.z > 0.0 ? A : B;
+        } else if (uLivery == 10) {             // 하스: 흰색 + 검은 노즈 옆 + 빨간 줄
+            c = mix(A, C, max(low, band(p.z, 1.1, 2.3, 0.05) * step(0.1, ax)));
+            c = mix(c, B, band(p.y, 0.5, 0.56, 0.01) * side);
+            c = mix(c, B, rear * step(0.62, p.y));
+            w1 = C; w2 = B;
+        } else if (uLivery == 11) {             // 캐딜락: 왼쪽은 흰색, 오른쪽은 검정
+            c = mix(A, B, smoothstep(-0.03, 0.03, p.x));
+            c = mix(c, C, band(p.y, 0.3, 0.325, 0.006) * step(0.3, ax));
+            w1 = c; w2 = c; mirror = c;
+        } else c = mix(A, CARBON, low);         // 표에 없는 팀: 팀 색 + 검은 바닥
+        if (tag.r > 0.5 && tag.g < 0.5) return halo;
+        if (tag.b > 0.5 && tag.r < 0.5) return mirror;
+        if (tag.g > 0.5 && tag.r < 0.5) return mix(w1, w2, clamp(plate, 0.0, 1.0));
+        return c;
+    }
+
     void main() {
         vec3 V = uEye - vW; float dist = length(V); V /= dist;
         vec3 n = normalize(vN); if (dot(n, V) < 0.0) n = -n;
-        vec3 c = vC; float gloss = 0.0, lit = 1.0, near = exp(-dist / 45.0);
+        vec3 c = vC, glow = vec3(0.0); float gloss = 0.0, alpha = 1.0, near = exp(-dist / 45.0), fog = 1.0 - exp(-pow(dist / uFog, 1.4));
         if (vM == ${M.ROAD}) {
             float u = vU.x, s = vU.y, w = max(fwidth(u), 0.01), line = (vC.r - 0.5) * 16.0;
             c = vec3(0.235, 0.238, 0.25) * (0.93 + 0.14 * noise(vW.xz * 0.3));
             c *= 1.0 + (noise(vW.xz * 9.0) - 0.5) * 0.34 * near + (noise(vec2(u * 5.0, s * 0.35)) - 0.5) * 0.2 * exp(-dist / 120.0);
             c *= 1.0 - 0.3 * exp(-pow((u - line) / 1.7, 2.0));
+            if (uLanes > 0.5) {                                               // 평소에는 일반 도로인 시가지 서킷: 닳은 차선이 남아 있다
+                float part = hash(vec2(floor(s / 240.0), 7.0));
+                c = mix(c, vec3(0.6), band(abs(abs(u) - 3.3), -1.0, 0.07, w) * step(fract(s / 12.0), 0.3) * step(0.25, part) * 0.4);
+                c = mix(c, vec3(0.7, 0.56, 0.1), band(abs(abs(u + 0.4) - 0.17), -1.0, 0.06, w) * step(part, 0.45) * 0.5);
+            }
             float paint = band(abs(u), ${(HALF - 0.32).toFixed(2)}, ${(HALF - 0.12).toFixed(2)}, w);
             float back = uLap - s, ws = max(fwidth(s), 0.01);                // 스타트 라인까지 남은 거리
             if (back < 170.0 && back > 6.0) {                                 // 출발 그리드 칸
@@ -688,69 +1620,89 @@
             float chk = mod(floor(u * 1.25) + floor(s * 1.25), 2.0);
             if (s < 1.6) paint = max(paint, chk);
             c = mix(c, vec3(0.86), clamp(paint, 0.0, 1.0));
-            gloss = 0.05;
+            gloss = 0.05 + 0.08 * uNight;
         } else if (vM == ${M.PIT}) {
             c = vec3(0.3, 0.305, 0.32) * (0.9 + 0.2 * noise(vW.xz * 6.0) * near);
         } else if (vM == ${M.KERB}) {
             float w = fwidth(vU.y), t = vU.y / 3.0, k = clamp((0.25 - abs(fract(t) - 0.5)) / max(w / 3.0, 0.02) + 0.5, 0.0, 1.0);
-            c = mix(vec3(0.88), vec3(0.8, 0.07, 0.06), mix(k, 0.5, smoothstep(1.2, 3.0, w)));
+            c = mix(uKerbB, uKerbA, mix(k, 0.5, smoothstep(1.2, 3.0, w)));
+        } else if (vM == ${M.RUNOFF}) {                                       // 포장된 바닥: 아스팔트, 모래, 색을 칠한 런오프
+            c *= (0.9 + 0.2 * noise(vW.xz * 0.35)) * (1.0 + (noise(vW.xz * 8.0) - 0.5) * 0.26 * near);
+            gloss = 0.03;
         } else if (vM == ${M.GROUND}) {
             float g = noise(vW.xz * 0.05) * 0.5 + noise(vW.xz * 0.4) * 0.5;
             c *= 0.82 + 0.32 * g + (noise(vW.xz * 7.0) - 0.5) * 0.4 * near;
-            if (abs(vU.x) < 50.0 && c.g > c.r) c *= 1.0 + 0.07 * sign(sin(vU.y * 0.52));       // 잔디 깎은 결
-        } else if (vM == ${M.WALL}) {
-            float id = floor(vU.x / 14.0), h = hash(vec2(id, 3.0)), y = vU.y;
-            vec3 ad = h < 0.22 ? vec3(0.78, 0.07, 0.07) : h < 0.4 ? vec3(0.08, 0.2, 0.5) : h < 0.52 ? vec3(0.05, 0.4, 0.32) : h < 0.62 ? vec3(0.9, 0.65, 0.08) : vec3(0.86, 0.87, 0.89);
-            float w = max(fwidth(vU.x), 0.02), q = mod(vU.x, 14.0);
-            c = ad * (y < 0.9 ? 0.55 : 1.0);
-            c = mix(c, h < 0.62 ? vec3(0.94) : vec3(0.15), band(y, 1.15, 1.42, 0.02) * band(q, 3.0, 11.0, w) * step(0.35, hash(vec2(floor(vU.x * 1.4), id))));
-            c = mix(c, vec3(0.3), band(q, 0.0, 0.18, w));
+            if (vU.y > -0.5) c *= 1.0 + 0.07 * sign(sin(vU.y * 0.52));       // 노면 옆 잔디의 깎은 결
+        } else if (vM == ${M.WALL}) {                                         // 광고판: 색은 꼭짓점이 정하고, 글자처럼 보이는 밝은 칸을 얹는다
+            float q = mod(vU.x, 6.0), id = floor(vU.x / 6.0), y = vU.y, w = max(fwidth(vU.x), 0.02);
+            vec3 ink = dot(vC, vec3(0.3, 0.6, 0.1)) > 0.6 ? vec3(0.1, 0.1, 0.14) : vec3(0.95);
+            float txt = band(y, 1.0, 1.42, 0.02) * band(q, 0.9, 5.1, w) * band(fract(q * 2.4), 0.12, 0.88, w * 2.4) * step(0.22, hash(vec2(floor(q * 2.4), floor(id / 10.0))));
+            c = mix(c, ink, txt * (1.0 - smoothstep(0.15, 0.6, w)));
+            c = mix(c, c * 0.55, band(q, -1.0, 0.1, w));
         } else if (vM == ${M.FENCE}) {
             vec2 w = max(fwidth(vU), vec2(0.004));
             float post = 1.0 - smoothstep(0.06, 0.06 + w.x, abs(mod(vU.x, 6.0) - 3.0));
             float wire = max(1.0 - smoothstep(0.012, 0.012 + w.x, abs(fract(vU.x * 2.5) - 0.5) / 2.5), 1.0 - smoothstep(0.012, 0.012 + w.y, abs(fract(vU.y * 2.5) - 0.5) / 2.5));
-            float a = max(post * 0.9, wire * 0.45 * exp(-dist / 40.0)) + 0.05;
-            c = vec3(0.32, 0.34, 0.37);
-            o = vec4(mix(c, HAZE, 1.0 - exp(-dist / 900.0)), a * exp(-dist / 260.0)); return;
+            c = vec3(0.4, 0.42, 0.45);
+            alpha = (max(post * 0.9, wire * 0.45 * exp(-dist / 40.0)) + 0.05) * exp(-dist / 260.0);
         } else if (vM == ${M.CROWD}) {
             vec2 p = vec2(vU.x * 1.7, vU.y * 1.1), id = floor(p); float h = hash(id), r = length(fract(p) - vec2(0.5, 0.45));
             vec3 shirt = h < 0.2 ? vec3(0.8, 0.12, 0.1) : h < 0.35 ? vec3(0.95, 0.5, 0.08) : h < 0.5 ? vec3(0.12, 0.22, 0.5) : h < 0.6 ? vec3(0.1, 0.55, 0.45) : h < 0.85 ? vec3(0.85) : vec3(0.18);
             c = mix(mix(vec3(0.32, 0.34, 0.38), shirt, smoothstep(0.42, 0.34, r) * step(0.12, h)), vec3(0.5, 0.42, 0.41), smoothstep(0.3, 1.2, fwidth(p.x)));
         } else if (vM == ${M.WINDOWS}) {
             vec2 p = vU / vec2(2.6, 3.1), q = fract(p), w = fwidth(p);
-            float win = band(q.x, 0.16, 0.84, w.x) * band(q.y, 0.3, 0.82, w.y) * (1.0 - smoothstep(0.4, 1.0, max(w.x, w.y))) * step(abs(n.y), 0.5);
-            c = mix(c, vec3(0.16, 0.22, 0.3) * (0.7 + 0.7 * hash(floor(p))), win); gloss = win * 0.3;
-        } else if (vM == ${M.PAINT}) { c = uTeam; gloss = 0.55; }
+            float wallK = step(abs(n.y), 0.5), blur = smoothstep(0.4, 1.0, max(w.x, w.y)), h = hash(floor(p));
+            float win = band(q.x, 0.16, 0.84, w.x) * band(q.y, 0.3, 0.82, w.y) * (1.0 - blur) * wallK;
+            c = mix(c, vec3(0.16, 0.22, 0.3) * (0.7 + 0.7 * h), win); gloss = win * 0.3;
+            // 밤에는 불 켜진 창이 보인다. 멀리서는 창 하나하나 대신 평균 밝기로
+            glow = (step(0.45, h) * mix(vec3(1.0, 0.8, 0.5), vec3(0.65, 0.85, 1.0), step(0.85, h)) * win * 0.9 + vec3(0.5, 0.42, 0.3) * 0.22 * blur * wallK) * uNight;
+        } else if (vM == ${M.PAINT}) { c = livery(vO, vC); gloss = 0.55; }
         else if (vM == ${M.GLOSS}) gloss = 0.4;
-        else if (vM == ${M.HELMET}) {
-            float b = vU.y;
-            c = mix(uHelm, vec3(0.95), band(b, 0.2, 0.3, 0.01)); gloss = 0.7;
-            if (b > 0.36 && b < 0.58 && vU.x > 0.02 && vU.x < 0.48) c = vec3(0.03, 0.04, 0.07);
-        } else if (vM == ${M.GLOW}) { o = vec4(c * 1.15, 1.0); return; }
-        else if (vM == ${M.SHADOW}) { float a = smoothstep(1.0, 0.35, abs(vU.x)) * smoothstep(1.0, 0.72, abs(vU.y)); o = vec4(0.0, 0.0, 0.0, a * 0.55); return; }
-        float day = max(dot(n, SUN), 0.0);
-        vec3 light = mix(vec3(0.30, 0.29, 0.27), vec3(0.46, 0.52, 0.60), n.y * 0.5 + 0.5) + vec3(0.92, 0.86, 0.74) * day * 0.78;
-        vec3 rgb = c * light;
+        else if (vM == ${M.MARK}) { c = uMark; gloss = 0.2; }
+        else if (vM == ${M.HELMET}) { vec4 t = uLidL < 0.0 ? texture(uLid, vU) : texture(uLids, vec3(vU, uLidL)); c = t.rgb; gloss = t.a; }   // 색은 그림에서, 반들거림은 알파에서
+        else if (vM == ${M.GLOW}) { o = vec4(mix(c * 1.15, uHaze, fog), 1.0); return; }
+        else if (vM == ${M.SCREEN}) {                                         // 전광판 건물: 낮에는 흰 껍데기, 밤에는 천천히 흐르는 빛
+            float t = uTime * 0.05;
+            float wave = sin(vU.y * 10.0 + sin(vU.x * 12.566 + t * 2.0) * 1.4 - t * 4.0);
+            float q = noise(vec2(vU.x * 16.0 + t, vU.y * 8.0 - t * 0.6));
+            vec3 lit = mix(mix(vC, vC.brg, smoothstep(-0.5, 0.5, wave)), vec3(1.0, 0.55, 0.1), smoothstep(0.55, 0.8, q)) * (0.3 + 0.6 * q);
+            vec2 cell = vU * vec2(420.0, 170.0), fw = fwidth(cell);                 // 가까이서는 전구 알갱이가 보인다
+            lit *= mix(0.45 + 0.9 * smoothstep(0.5, 0.25, length(fract(cell) - 0.5)), 1.0, smoothstep(0.25, 0.8, max(fw.x, fw.y)));
+            vec3 shellC = (vC * 0.2 + 0.62) * (mix(uAmbDn, uAmbUp, n.y * 0.5 + 0.5) + uSunCol * max(dot(n, uSun), 0.0));
+            o = vec4(mix(mix(shellC, lit, uNight), uHaze, fog), 1.0); return;
+        } else if (vM == ${M.FLARE}) {                                        // 조명탑 불빛(덧셈으로 그린다)
+            float r = length(vU), core = max(1.0 - r, 0.0);
+            float a = pow(core, 3.0) * 0.55 + exp(-r * 13.0) * 1.3 + (exp(-abs(vU.y) * 34.0) + 0.6 * exp(-abs(vU.x) * 34.0)) * pow(core, 1.5) * 0.45;
+            o = vec4(vC * a * uNight * (1.0 - fog), 1.0); return;
+        } else if (vM == ${M.SHADOW}) {
+            float a = smoothstep(1.0, 0.35, abs(vU.x)) * smoothstep(1.0, 0.72, abs(vU.y));
+            o = vec4(0.0, 0.0, 0.0, a * mix(0.55, 0.42, uNight)); return;
+        }
+        float flood = uNight * vL;                                            // 조명탑 빛: 위에서, 사방에서 고르게
+        vec3 light = mix(uAmbDn, uAmbUp, n.y * 0.5 + 0.5) + uSunCol * max(dot(n, uSun), 0.0) + vec3(0.97, 0.95, 0.9) * flood * (0.5 + 0.38 * max(n.y, 0.0));
+        vec3 rgb = c * light + glow;
         if (gloss > 0.0) {
             vec3 r = reflect(-V, n); float f = pow(1.0 - max(dot(n, V), 0.0), 4.0);
-            vec3 sky = mix(vec3(0.24, 0.24, 0.25), mix(HAZE, vec3(0.33, 0.52, 0.8), clamp(r.y, 0.0, 1.0)), smoothstep(-0.08, 0.1, r.y));
-            rgb = mix(rgb, sky, gloss * (0.1 + 0.6 * f)) + vec3(1.0, 0.95, 0.85) * pow(max(dot(r, SUN), 0.0), 60.0) * gloss * 1.1;
+            vec3 env = mix(uAmbDn, mix(uHaze, uSkyTop, clamp(r.y, 0.0, 1.0)), smoothstep(-0.08, 0.1, r.y));
+            env += vec3(1.0, 0.97, 0.9) * pow(max(cos(atan(r.z, r.x) * 7.0), 0.0), 24.0) * band(r.y, 0.1, 0.55, 0.08) * 2.4 * flood;   // 차체에 비친 조명탑
+            rgb = mix(rgb, env, gloss * (0.1 + 0.6 * f)) + uSunCol * pow(max(dot(r, uSun), 0.0), 60.0) * gloss * 1.5;
         }
-        o = vec4(mix(rgb, HAZE, 1.0 - exp(-pow(dist / 1100.0, 1.4))), 1.0);
+        o = vec4(mix(rgb, uHaze, fog), alpha);
     }`;
     const SKY_VS = `#version 300 es
     uniform vec3 uR, uU, uF; out vec3 vD;
     void main() { vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); vD = uF + uR * p.x + uU * p.y; gl_Position = vec4(p, 1.0, 1.0); }`;
     const SKY_FS = `#version 300 es
     precision highp float; in vec3 vD; out vec4 o;
+    uniform vec3 uTop, uLow, uSun, uSunCol, uCloud;
     float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y); }
     void main() {
-        vec3 d = normalize(vD); float y = max(d.y, 0.0);
-        vec3 c = mix(vec3(0.70, 0.78, 0.87), vec3(0.24, 0.45, 0.76), pow(y, 0.55));
-        if (d.y > 0.02) { vec2 p = d.xz / (d.y + 0.12) * 1.6; float n = noise(p) * 0.55 + noise(p * 2.3) * 0.3 + noise(p * 5.1) * 0.15; c = mix(c, vec3(0.97), smoothstep(0.52, 0.8, n) * smoothstep(0.02, 0.2, d.y) * 0.75); }
-        float s = max(dot(d, normalize(vec3(0.45, 0.72, 0.38))), 0.0);
-        c += vec3(1.0, 0.9, 0.7) * (pow(s, 900.0) * 1.5 + pow(s, 12.0) * 0.16);
+        vec3 d = normalize(vD); float y = max(d.y, 0.0), s = max(dot(d, uSun), 0.0);
+        vec3 c = mix(uLow, uTop, pow(y, 0.55));
+        c = mix(c, uLow * 1.1, pow(s, 3.0) * (1.0 - y) * 0.5);                // 해가 있는 쪽 지평선이 더 환하다
+        if (d.y > 0.02) { vec2 p = d.xz / (d.y + 0.12) * 1.6; float n = noise(p) * 0.55 + noise(p * 2.3) * 0.3 + noise(p * 5.1) * 0.15; c = mix(c, uCloud, smoothstep(0.52, 0.8, n) * smoothstep(0.02, 0.2, d.y) * 0.75); }
+        c += uSunCol * (pow(s, 900.0) * 2.0 + pow(s, 12.0) * 0.22);
         o = vec4(c, 1.0);
     }`;
 
@@ -770,29 +1722,66 @@
     }
 
     // ---------------------------------------------------------------- 카메라
-    // eye: 차 기준 위치(오른쪽, 위, 앞), look: 바라보는 방향의 아래 기울기, fov: 세로 화각(도)
+    // eye: 차 기준 위치(오른쪽, 위, 앞), down: 바라보는 방향의 아래 기울기, fov: 세로 화각(도)
+    // onboard 는 중계 화면의 온보드처럼 흡기구 위 카메라에서 헬멧 너머로 내려다본다
+    // look 이 있으면 그 자리(차 기준)를 바라본다 — front 는 차 앞에서 돌아보며 도색을, face 는 운전석 바로 앞에서 헤일로 사이로 헬멧을 보여 준다
     const CAMERAS = {
-        onboard: { eye: [0, 1.13, -0.3], down: 0.115, fov: 58 },
-        cockpit: { eye: [0, 0.835, 0.02], down: 0.0, fov: 64, hideHelmet: true },
+        onboard: { eye: [0, 1.22, -0.5], down: 0.27, fov: 50 },
+        cockpit: { eye: [0, 0.86, 0.03], down: 0.06, fov: 64, hideHelmet: true },
+        face: { eye: [0.24, 0.87, 1.05], look: [0, 0.875, 0], fov: 32 },
         chase: { eye: [0, 2.3, -7.6], down: 0.13, fov: 56, loose: true },
+        front: { eye: [1.9, 1.05, 4.7], look: [0, 0.5, 0.2], fov: 40 },
         heli: { eye: [0, 24, -24], down: 0.72, fov: 48, loose: true },
     };
 
     // ---------------------------------------------------------------- 화면 하나
+    const IDENT = basis([1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]);
+    const css = c => `rgb(${c.map(v => Math.round(clamp(v, 0, 1) * 255)).join(',')})`;
+
     function create(canvas, hud, opt) {
         const gl = canvas.getContext('webgl2', { antialias: true, alpha: false, powerPreference: 'high-performance' });
         if (!gl) return null;
         const main = program(gl, VS, FS), sky = program(gl, SKY_VS, SKY_FS), empty = gl.createVertexArray();
-        const car = carMesh().upload(gl), helmet = helmetMesh().upload(gl), wheel = wheelMesh().upload(gl), shadow = shadowMesh().upload(gl);
+        const car = carMesh().upload(gl), helmet = helmetMesh().upload(gl), gloves = glovesMesh().upload(gl), wheel = wheelMesh().upload(gl), shadow = shadowMesh().upload(gl);
         const ctx = hud.getContext('2d');
         const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-        const st = { R: null, world: null, num: null, cam: 'onboard', raf: 0, t: 0, last: 0, spin: {}, eye: null, map: null, lost: false };
+        const st = { R: null, world: null, fx: null, num: null, cam: 'onboard', raf: 0, t: 0, last: 0, spin: {}, eye: null, map: null, lost: false };
+
+        // 헬멧 그림: 모든 차의 것은 작게 그려 한 묶음(층마다 한 대)으로, 내가 탄 차의 것은 크게 따로 올린다
+        const lids = { far: new Lid(LID_FAR), near: new Lid(LID_NEAR), all: null, mine: gl.createTexture(), who: null };
+        const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+        const soften = target => {
+            gl.generateMipmap(target);
+            gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+            gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+            if (aniso) gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+        };
+        function paintAll(list) {               // 묶음 텍스처는 크기를 바꿀 수 없어 녹화가 바뀔 때마다 새로 만든다
+            if (lids.all) gl.deleteTexture(lids.all);
+            lids.all = gl.createTexture(); lids.who = null;
+            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, lids.all);
+            gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(LID_FAR) + 1, gl.RGBA8, LID_FAR, LID_FAR, Math.max(1, list.length));
+            list.forEach((o, i) => { o.lid = i; gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, LID_FAR, LID_FAR, 1, gl.RGBA, gl.UNSIGNED_BYTE, paintLid(lids.far, o.helmet)); });
+            soften(gl.TEXTURE_2D_ARRAY);
+        }
+        function paintMine(o) {
+            lids.who = o ? o.num : null;
+            gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lids.mine);
+            if (o) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, LID_NEAR, LID_NEAR, 0, gl.RGBA, gl.UNSIGNED_BYTE, paintLid(lids.near, o.helmet));
+            else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 178]));
+            soften(gl.TEXTURE_2D);
+        }
+        paintAll([]); paintMine(null);
+        gl.useProgram(main.p); gl.uniform1i(main.u.uLids, 0); gl.uniform1i(main.u.uLid, 1);
 
         function setReplay(data) {
-            if (st.world) { gl.deleteVertexArray(st.world.vao); gl.deleteBuffer(st.world.vb); gl.deleteBuffer(st.world.ib); st.world = null; }
+            for (const k of ['world', 'fx']) if (st[k]) { gl.deleteVertexArray(st[k].vao); gl.deleteBuffer(st[k].vb); gl.deleteBuffer(st[k].ib); st[k] = null; }
             st.R = readReplay(data); st.eye = null; st.spin = {}; st.map = null;
             if (!st.R) return false;
-            st.world = worldMesh(st.R).upload(gl);
+            const w = worldMesh(st.R);
+            st.world = w.solid.upload(gl);
+            if (w.flares.i.length) st.fx = w.flares.upload(gl);
+            paintAll(st.R.list);
             st.t = opt.clock().t;
             if (!st.R.cars[st.num]) st.num = null;
             return true;
@@ -840,7 +1829,7 @@
         }
 
         function cameraOf(me, now, dt, playing) {
-            const C = CAMERAS[st.cam], shake = calm || !playing || C.loose ? 0 : Math.min(1, me.v / 85) * 0.006;
+            const C = CAMERAS[st.cam], shake = calm || !playing || C.loose || C.look ? 0 : Math.min(1, me.v / 85) * 0.006;
             const j = k => (Math.sin(now * 0.041 * k) + Math.sin(now * 0.067 * k + k)) * shake;
             let eye, fwd;
             if (C.loose) {                      // 뒤따르는 카메라: 차의 방향을 조금 늦게 따라간다
@@ -849,6 +1838,10 @@
                 const flat = norm([st.eye[0], st.eye[1] * 0.5, st.eye[2]]);
                 eye = add3([me.p[0], me.p[1] + C.eye[1], me.p[2]], flat, C.eye[2]);
                 fwd = norm([flat[0], flat[1] - C.down, flat[2]]);
+            } else if (C.look) {                // 차에 매달려 차를 돌아보는 카메라
+                st.eye = null;
+                const P = e => add3(add3(add3(me.p, me.r, e[0]), me.u, e[1]), me.f, e[2]);
+                eye = P(C.eye); fwd = norm(add3(P(C.look), eye, -1));
             } else {
                 st.eye = null;
                 eye = add3(add3(add3(me.p, me.r, C.eye[0]), me.u, C.eye[1] + j(1) * 0.7), me.f, C.eye[2]);
@@ -873,6 +1866,7 @@
             const me = poses.find(p => p.o.num === String(st.num));
             if (!me) { gl.clearColor(0.05, 0.05, 0.06, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); drawHud(size, null, poses, null); return; }
 
+            const sec = st.t * R.step, sun = lightAt(R.theme, sec);
             const cam = cameraOf(me, now, dt, playing), view = viewOf(cam.eye, cam.fwd, cam.up);
             const fov = size.w < size.h ? cam.fov * 1.25 : cam.fov, th = Math.tan(fov / 2), asp = canvas.width / canvas.height;
             const VP = mul(perspective(fov, asp, 0.08, 4000), view.m);
@@ -881,22 +1875,38 @@
             gl.disable(gl.DEPTH_TEST); gl.disable(gl.BLEND);
             gl.useProgram(sky.p);
             gl.uniform3fv(sky.u.uF, cam.fwd); gl.uniform3fv(sky.u.uR, view.r.map(v => v * th * asp)); gl.uniform3fv(sky.u.uU, view.u.map(v => v * th));
+            gl.uniform3fv(sky.u.uTop, sun.top); gl.uniform3fv(sky.u.uLow, sun.low); gl.uniform3fv(sky.u.uCloud, sun.cloud);
+            gl.uniform3fv(sky.u.uSun, sun.dir); gl.uniform3fv(sky.u.uSunCol, sun.sun);
             gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3);
 
             gl.enable(gl.DEPTH_TEST);
             gl.useProgram(main.p);
             const U = main.u;
             gl.uniformMatrix4fv(U.uVP, false, VP); gl.uniform3fv(U.uEye, cam.eye); gl.uniform1f(U.uLap, R.T.L);
+            gl.uniform3fv(U.uCamR, view.r); gl.uniform3fv(U.uCamU, view.u);
+            gl.uniform3fv(U.uSun, sun.dir); gl.uniform3fv(U.uSunCol, sun.sun); gl.uniform3fv(U.uAmbUp, sun.up); gl.uniform3fv(U.uAmbDn, sun.down);
+            gl.uniform3fv(U.uHaze, sun.haze); gl.uniform3fv(U.uSkyTop, sun.top); gl.uniform1f(U.uNight, sun.night); gl.uniform1f(U.uFog, sun.fog);
+            gl.uniform1f(U.uTime, calm ? 0 : (now / 1000) % 3600); gl.uniform1f(U.uLanes, R.theme.lanes ? 1 : 0);
+            gl.uniform3fv(U.uKerbA, R.theme.kerb[0]); gl.uniform3fv(U.uKerbB, R.theme.kerb[1]);
             const put = (m, M4) => { gl.uniformMatrix4fv(U.uM, false, M4); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0); };
+            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, lids.all); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lids.mine);
 
             const seen = poses.filter(p => p === me || Math.hypot(p.p[0] - cam.eye[0], p.p[2] - cam.eye[2]) < 700);
             for (const p of seen) {
-                const near = Math.hypot(p.p[0] - cam.eye[0], p.p[2] - cam.eye[2]) < 220, n = Number(p.o.num);
-                const d = R.drivers[p.o.num] || {};
-                gl.uniform3fv(U.uTeam, hex(d.color));
-                gl.uniform3fv(U.uHelm, [0.5 + 0.45 * Math.sin(n * 2.1), 0.5 + 0.45 * Math.sin(n * 2.1 + 2), 0.5 + 0.45 * Math.sin(n * 2.1 + 4)]);
-                put(car, basis(p.r, p.u, p.f, p.p));
-                if (!(p === me && cam.C.hideHelmet) && near) put(helmet, basis(p.r, p.u, p.f, p.p));
+                const o = p.o, near = Math.hypot(p.p[0] - cam.eye[0], p.p[2] - cam.eye[2]) < 220, n = Number(o.num), body = basis(p.r, p.u, p.f, p.p);
+                gl.uniform1i(U.uLivery, o.paint.id); gl.uniform3fv(U.uTeam, o.paint.a); gl.uniform3fv(U.uTeam2, o.paint.b); gl.uniform3fv(U.uTeam3, o.paint.c);
+                gl.uniform3fv(U.uMark, o.tcam);
+                put(car, body);
+                if (near) {
+                    gl.uniform3fv(U.uMark, o.paint.a);                          // 장갑은 팀 색
+                    put(gloves, body);
+                    if (!(p === me && cam.C.hideHelmet)) {
+                        if (p === me && lids.who !== o.num) paintMine(o);         // 탄 차가 바뀌면 그 헬멧을 크게 다시 그린다
+                        gl.uniform1f(U.uLidL, p === me ? -1 : o.lid);
+                        put(helmet, body);
+                    }
+                }
+                gl.uniform3fv(U.uMark, TYRE[tyreAt(R, o.num, sec)] || NO_TYRE);
                 st.spin[n] = ((st.spin[n] || 0) + p.v * dt / WHEEL_R * (playing ? 1 : 0)) % (Math.PI * 2);
                 const c = Math.cos(st.spin[n]), s = Math.sin(st.spin[n]);
                 const steer = clamp(Math.atan(p.curv * AXLE * 2) * 1.6, -0.35, 0.35);
@@ -909,10 +1919,12 @@
             }
             // 풍경은 차 다음에(차에 가려진 부분을 다시 칠하지 않게), 비치는 것(철망·그림자)은 섞어서
             gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
-            put(st.world, basis([1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]));
+            put(st.world, IDENT);
             gl.enable(gl.POLYGON_OFFSET_FILL); gl.polygonOffset(-2, -2); gl.depthMask(false);
             for (const p of seen) put(shadow, basis(p.r, p.u, p.f, p.p));
-            gl.depthMask(true); gl.disable(gl.POLYGON_OFFSET_FILL); gl.disable(gl.BLEND);
+            gl.disable(gl.POLYGON_OFFSET_FILL);
+            if (st.fx && sun.night > 0.02) { gl.blendFunc(gl.ONE, gl.ONE); put(st.fx, IDENT); }      // 조명탑 불빛은 밝기를 더한다
+            gl.depthMask(true); gl.disable(gl.BLEND);
             gl.bindVertexArray(null);
             drawHud(size, me, poses, { VP, eye: cam.eye });
         }
@@ -936,6 +1948,7 @@
                 const X = p.p[0], Y = p.p[1] + 1.55, Z = p.p[2], m = cam.VP, cw = m[3] * X + m[7] * Y + m[11] * Z + m[15];
                 if (cw < 2 || cw > 420) continue;
                 const sx = ((m[0] * X + m[4] * Y + m[8] * Z + m[12]) / cw * 0.5 + 0.5) * w, sy = (0.5 - (m[1] * X + m[5] * Y + m[9] * Z + m[13]) / cw * 0.5) * h;
+                if (st.cam === 'face' && Math.hypot((sx - w / 2) / (h * 0.21 + 26), (sy - 13 - h / 2) / (h * 0.18 + 12)) < 1) continue;    // 헬멧 시점: 헬멧을 가리는 이름표는 뺀다
                 if (sx > -40 && sx < w + 40 && sy > 0 && sy < h) tags.push({ p, cw, sx, sy });
             }
             tags.sort((a, b) => a.cw - b.cw);
@@ -954,14 +1967,20 @@
 
             const i = clamp(Math.floor(st.t), 0, R.F - 1), j = Math.min(i + 1, R.F - 1), k = st.t - i, o = me.o, d = R.drivers[o.num] || {};
             const row = R.frames[i].cars.find(c => String(c.num) === o.num) || {};
-            // 왼쪽 아래: 순위·이름·간격
-            const pw = small ? Math.min(158, w - 132 - 32) : 214, ph = small ? 50 : 58, px = 12, py = h - ph - 12;
+            // 왼쪽 아래: 순위·이름·간격·타이어
+            const tyre = tyreAt(R, o.num, st.t * R.step);
+            const pw = small ? Math.min(158, w - 132 - 32) : (tyre ? 246 : 214), ph = small ? 50 : 58, px = 12, py = h - ph - 12;
             ctx.fillStyle = 'rgba(12,12,15,.78)'; box(px, py, pw, ph, 6); ctx.fill();
             ctx.fillStyle = '#' + (d.color || '888888'); ctx.fillRect(px, py + 6, 4, ph - 12);
             text(String(row.pos || '-'), px + (small ? 24 : 30), py + ph / 2 + 9, small ? 22 : 27, '#fff', 'center', 800);
             const nx = px + (small ? 42 : 54);
             text(small ? (d.acronym || o.num) : opt.name(d), nx, py + ph / 2 - 4, small ? 14 : 15, '#fff');
             text(row.pos === 1 ? '선두' : `앞차 ${row.int || '-'}`, nx, py + ph / 2 + 14, 12, '#b5b5c0', 'left', 500);
+            if (tyre) {                         // 지금 끼운 타이어: 색 고리 안에 컴파운드 글자
+                const r = small ? 8.5 : 12, cx = px + pw - r - (small ? 7 : 12), cy = py + ph / 2;
+                ctx.lineWidth = small ? 2.5 : 3.5; ctx.strokeStyle = css(TYRE[tyre]); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.stroke();
+                text(tyre, cx, cy + (small ? 3.5 : 4.5), small ? 10 : 13, '#fff', 'center', 800);
+            }
 
             // 오른쪽 아래: 속도·기어·회전수
             const speed = Math.round(lerp(o.speed[i], o.speed[j], k)), rpm = lerp(o.rpm[i], o.rpm[j], k), gw = small ? 132 : 176, gx = w - gw - 12, gh = small ? 58 : 70, gy = h - gh - 12;
@@ -1013,5 +2032,5 @@
         };
     }
 
-    window.Onboard3D = { create, CAMERAS, _: { readReplay, carAt, lineAt } };
+    window.Onboard3D = { create, CAMERAS, _: { readReplay, carAt, lineAt, themeOf, lightAt, liveryOf, helmetOf, tyreAt, Lid, paintLid, helmetMesh } };
 })();

@@ -48,13 +48,63 @@ def test_구간을_벗어났거나_수신이_빈_랩으로는_외곽선을_만�
     assert blr.track_outline(loc, [_lap(2, 0, 90.0)], t0, t0 + 300) == []
 
 
+# --- 타이어 컴파운드 ------------------------------------------------------------
+def _stint(num, k, lap, compound):
+    return {"driver_number": num, "stint_number": k, "lap_start": lap, "compound": compound}
+
+
+def _lap_at(num, lap, sec):
+    return {"driver_number": num, "lap_number": lap,
+            "date_start": f"2026-01-01T{sec // 3600:02d}:{sec % 3600 // 60:02d}:{sec % 60:02d}+00:00"}
+
+
+def test_타이어는_스틴트_첫_랩이_시작된_시각에_바뀐다():
+    t0 = blr.iso("2026-01-01T00:00:00")
+    laps = [_lap_at(1, 2, 95), _lap_at(1, 21, 1800), _lap_at(4, 15, 1300)]
+    stints = [_stint(4, 2, 15, "HARD"), _stint(1, 2, 21, "hard"), _stint(1, 1, 1, "MEDIUM"), _stint(4, 1, 1, "SOFT")]
+    assert blr.tyre_changes(stints, laps, t0 + 5) == {"1": [[0.0, "M"], [1795.0, "H"]], "4": [[0.0, "S"], [1295.0, "H"]]}
+
+
+def test_타이어_기록이_모자라면_지어내지_않는다():
+    t0 = blr.iso("2026-01-01T00:00:00")
+    laps = [_lap_at(1, 10, 900), _lap_at(1, 20, 1800), _lap_at(1, 30, 2700), _lap_at(1, 40, 3600)]
+    stints = [_stint(1, 1, 1, "SOFT"),
+              _stint(1, 2, 10, "SOFT"),          # 같은 컴파운드로 갈아 끼움: 색이 그대로라 적지 않는다
+              _stint(1, 3, 20, None),            # 컴파운드를 모른다
+              _stint(1, 4, 25, "HARD"),          # 그 랩이 언제 시작됐는지 모른다
+              _stint(1, 5, 40, "INTERMEDIATE"),
+              _stint(1, 6, 30, "WET"),           # 시각이 앞 기록보다 이르다
+              _stint(2, 1, 1, "UNKNOWN")]        # 아는 컴파운드가 하나도 없는 드라이버는 통째로 빠진다
+    assert blr.tyre_changes(stints, laps, t0) == {"1": [[0.0, "S"], [3600.0, "I"]]}
+    assert blr.tyre_changes([], laps, t0) == {}
+
+
+def test_구간이_시작되기_전에_갈아_끼운_타이어는_처음부터_표시한다():
+    """경기 중반만 잘라 만든 다시보기: 첫 스틴트가 아니라 그때 끼고 있던 타이어가 나와야 한다."""
+    t0 = blr.iso("2026-01-01T00:00:00")
+    laps = [_lap_at(1, 20, 1800), _lap_at(1, 30, 2700), _lap_at(3, 20, 1800)]
+    stints = [_stint(1, 1, 1, "SOFT"), _stint(1, 2, 20, "HARD"), _stint(1, 3, 30, "MEDIUM"),
+              _stint(3, 1, 1, None), _stint(3, 2, 20, "HARD")]
+    assert blr.tyre_changes(stints, laps, t0 + 2000) == {"1": [[0.0, "H"], [700.0, "M"]], "3": [[0.0, "H"]]}
+    # 처음부터 보는 다시보기에서 첫 타이어를 모르면, 아는 시점부터만 표시한다
+    assert blr.tyre_changes(stints, laps, t0)["3"] == [[1800.0, "H"]]
+
+
 # --- 화면 ---------------------------------------------------------------------
+JS = (REPO_ROOT / "static" / "onboard3d.js").read_text(encoding="utf-8")
+
+
+def _table(name, close):
+    """JS 소스에서 `const 이름 = ... 닫는 글자;` 한 덩어리를 잘라 온다."""
+    return re.search(rf"const {name} = (.*?\n    {re.escape(close)});", JS, re.S).group(1)
+
+
 def test_화면의_시점_버튼이_그리기_코드에_모두_있다():
     html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
-    js = (REPO_ROOT / "static" / "onboard3d.js").read_text(encoding="utf-8")
+    js = JS
     cams = re.findall(r"\['(\w+)', '[^']+'\]", re.search(r"const OB_CAMS = (\[.*?\]\]);|const OB_CAMS = (.*?);", html).group(0))
     defined = set(re.findall(r"^        (\w+): \{ eye:", js, re.M))
-    assert len(cams) == 4 and set(cams) == defined
+    assert len(cams) == 6 and set(cams) == defined
 
 
 def test_3D_코드는_켤_때만_불러오고_외부_주소를_쓰지_않는다():
@@ -69,3 +119,71 @@ def test_셰이더가_쓰는_재질이_모두_정의돼_있다():
     js = (REPO_ROOT / "static" / "onboard3d.js").read_text(encoding="utf-8")
     names = set(re.findall(r"(\w+): \d+", re.search(r"const M = \{(.*?)\};", js, re.S).group(1)))
     assert set(re.findall(r"\bM\.([A-Z]+)\b", js)) <= names
+
+
+def test_팀_도색_번호마다_칠하는_코드가_있다():
+    """표에는 있는데 셰이더에 없는 번호는 조용히 '팀 색 한 가지'로 칠해진다."""
+    rows = re.findall(r"^\s*\[/(.+?)/i, (\d+), \[", _table("LIVERIES", "]"), re.M)
+    ids = [int(n) for _, n in rows]
+    assert len(ids) == 11 and sorted(ids) == list(range(1, 12))
+    assert {int(n) for n in re.findall(r"uLivery == (\d+)", JS)} == set(ids)
+    # 2026 시즌 11개 팀 이름이 각각 정확히 한 줄에 걸린다
+    for team in ["McLaren", "Red Bull Racing", "Mercedes", "Ferrari", "Williams", "Aston Martin", "Alpine",
+                 "Racing Bulls", "Audi", "Haas F1 Team", "Cadillac"]:
+        assert sum(bool(re.search(pat, team, re.I)) for pat, _ in rows) == 1, team
+
+
+GRID_2026 = "NOR PIA VER HAD RUS ANT LEC HAM ALB SAI ALO STR GAS COL LAW LIN HUL BOR BEA CAM PER BOT".split()
+
+
+def test_헬멧은_올해_드라이버마다_그림이_있다():
+    table = _table("HELMETS", "}")
+    rows = re.findall(r"^        ([A-Z]{3}): \[(.+?), \(L, n\) => \{$", table, re.M)
+    names = [name for name, _ in rows]
+    assert len(names) == len(set(names)) and set(GRID_2026) <= set(names)
+    for name, head in rows:                       # 바탕 · 바이저 위 · 바이저 아래 · 바이저 띠, 색 네 가지
+        colours = [c.strip() for c in head.split(",")]
+        assert len(colours) == 4, name
+        assert all(c == "WHITE_LID" or re.fullmatch(r"'#[0-9a-f]{6}'", c) for c in colours), name
+    # 표에 없는 드라이버는 팀 색 헬멧으로 그린다
+    assert "HELMETS[h.key] || [h.color," in JS and "function plainLid(L, n)" in JS
+
+
+def test_헬멧_그림이_없는_붓질을_부르지_않는다():
+    """없는 이름을 부르면 그 헬멧을 칠하다 멈춰 3D 화면 전체가 뜨지 않는다."""
+    lid = re.search(r"\n    class Lid \{\n(.*?)\n    \}\n", JS, re.S).group(1)
+    brushes = set(re.findall(r"^        (\w+)\(", lid, re.M))
+    painters = _table("HELMETS", "}") + re.search(r"function plainLid\(L, n\) \{.*?\n    \}", JS, re.S).group(0)
+    used = set(re.findall(r"\bL\.(\w+)\(", painters))
+    assert len(used) > 20 and used <= brushes, used - brushes
+    assert set(re.findall(r"\bthis\.(\w+)\(", lid)) <= brushes
+    for helper in set(re.findall(r"(?<![.\w])(sx|curve|rounded|iris|jack)\(", painters)):
+        assert re.search(rf"^    (?:function {helper}\(|const {helper} = )", JS, re.M), helper
+
+
+def test_헬멧에는_번호_말고_글자를_쓰지_않는다():
+    """스폰서·팀 로고와 글자는 그리지 않는다. 글자를 찍는 붓질에는 드라이버 번호만 넘긴다."""
+    painters = _table("HELMETS", "}")
+    texts = re.findall(r"\bL\.(?:num|top)\(([^,]+),", painters)
+    assert len(texts) >= 15 and set(texts) == {"n"}
+    assert "fillText" not in painters and "strokeText" not in painters
+
+
+def test_서킷_분위기_표가_어긋나지_않는다():
+    themes = _table("THEMES", "]")
+    keys = re.findall(r"\{ key: '(\w+)', re: /", themes)
+    assert len(keys) == len(set(keys)) >= 24
+    assert set(re.findall(r"trees: '(\w+)'", themes)) <= {"pine", "leaf", "palm"}
+    marks = set(re.findall(r"mark: '(\w+)'", themes))
+    assert marks and all(re.search(rf"^            {m}\(\) \{{", JS, re.M) for m in marks)
+    # 같은 나라에 서킷이 여럿이면 랩 길이 구간이 빈틈없이 이어져야 한다
+    for country in ["united states", "spain"]:
+        spans = sorted((int(a), int(float(b))) for a, b in
+                       re.findall(rf"re: /{country}[^/]*/i, lap: \[(\d+), ([\de]+)\]", themes))
+        assert len(spans) >= 2 and spans[0][0] == 0 and spans[-1][1] >= 9e9
+        assert all(a[1] == b[0] for a, b in zip(spans, spans[1:])), country
+
+
+def test_타이어_글자가_녹화와_화면에서_같다():
+    letters = set(re.findall(r"(\w): \[", re.search(r"const TYRE = \{(.*?)\};", JS).group(1)))
+    assert letters == set(blr.COMPOUND_LETTER.values())

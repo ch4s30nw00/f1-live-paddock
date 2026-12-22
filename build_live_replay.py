@@ -152,12 +152,50 @@ def track_outline(loc_raw, laps, t_start, t_end):
     return []
 
 
+COMPOUND_LETTER = {"SOFT": "S", "MEDIUM": "M", "HARD": "H", "INTERMEDIATE": "I", "WET": "W"}
+
+
+def tyre_changes(stints, laps, t_start):
+    """OpenF1 stints + laps → {번호(문자열): [[구간 시작 기준 초, 컴파운드 글자], ...]} (시간 순).
+
+    스틴트는 랩 번호로만 주어져서, 그 스틴트의 첫 랩이 시작된 시각을 laps 에서 찾아 초로 바꾼다.
+    1랩에서 시작한 스틴트는 출발 전부터 끼고 있던 타이어라 0초로 두고, 구간이 시작되기 전에
+    갈아 끼운 타이어도 0초부터 표시한다. 컴파운드를 모르는 스틴트와 시작 시각을 알 수 없는
+    스틴트는 뺀다(지어내지 않는다).
+    3D 온보드가 타이어 옆면의 색 띠와 화면의 타이어 표시에 쓴다."""
+    lap_start = {}
+    for lp in laps:
+        n, k, ds = lp.get("driver_number"), lp.get("lap_number"), lp.get("date_start")
+        if n is not None and isinstance(k, int) and ds:
+            lap_start[(n, k)] = iso(ds)
+    out = {}
+    for st in sorted(stints, key=lambda x: (x.get("driver_number") or 0, x.get("stint_number") or 0)):
+        n, k = st.get("driver_number"), st.get("lap_start")
+        letter = COMPOUND_LETTER.get((st.get("compound") or "").upper())
+        if n is None or not letter:
+            continue
+        t = lap_start.get((n, k))
+        if isinstance(k, int) and k <= 1:      # 1랩은 시작 시각이 비어 있기도 하다
+            t = t_start
+        if t is None:
+            continue
+        t = round(max(0.0, t - t_start), 1)
+        row = out.setdefault(str(n), [])
+        if row and t <= row[-1][0]:
+            if t == 0.0:                       # 구간 시작 전에 이미 갈아 끼웠다 → 이것이 지금 타이어
+                row[:] = [[0.0, letter]]
+            continue                           # 그 밖에 순서가 뒤집힌 기록은 믿지 않는다
+        if not row or row[-1][1] != letter:    # 같은 컴파운드로 갈아 끼운 것은 색이 그대로다
+            row.append([t, letter])
+    return out
+
+
 def build_replay(session_key, win_start, win_end, step, out_file, label):
     """세션의 지정 구간을 내려받아 리플레이 JSON 하나로 합친다.
 
     바레인 폴백(main)과 최근 레이스 녹화 생성(build_recordings.py)이
-    같이 쓴다. {session, session_key, step, drivers, frames} 를 out_file에
-    저장하고 (프레임 수, 드라이버 수)를 반환한다."""
+    같이 쓴다. {session, session_key, step, drivers, track, tyres, frames, ...} 를
+    out_file에 저장하고 (프레임 수, 드라이버 수)를 반환한다."""
     t_start = iso(win_start)
     t_end = iso(win_end)
     print(f"[1/7] 세션 {session_key} 드라이버 목록 조회...")
@@ -268,6 +306,14 @@ def build_replay(session_key, win_start, win_end, step, out_file, label):
             stream.append((t, tuple(state)))
         sect[n] = Fill(stream)
 
+    # ---- 타이어 컴파운드(스틴트) --------------------------------------------
+    # 없어도 다시보기는 되므로, 받지 못하면 비워 둔다.
+    try:
+        tyres = tyre_changes(api("stints", session_key=session_key), laps, t_start)
+    except Exception as e:
+        print(f"      -> 스틴트(타이어) 조회 실패, 타이어 표시 없이 진행: {e}")
+        tyres = {}
+
     # ---- 서킷 외곽선 --------------------------------------------------------
     track = track_outline(loc_raw, laps, t_start, t_end)
     print(f"      -> 서킷 외곽선 {len(track)}점" if track
@@ -332,6 +378,7 @@ def build_replay(session_key, win_start, win_end, step, out_file, label):
         "step": step,
         "drivers": drivers,
         "track": track,        # 서킷 외곽선 [[x,y,z],...] — 서킷 맵과 3D 온보드용
+        "tyres": tyres,        # 타이어 컴파운드 {번호: [[t, "S|M|H|I|W"], ...]} — 3D 온보드용
         "race_control": race_control,   # 깃발·SC·페널티 메시지 [{t,flag,category,num,msg}]
         "radio": radio,                 # 팀 라디오 [{t,num,url}] — 슬라이더 마커에서 재생
         "frames": frames,
