@@ -10,7 +10,8 @@
  * 잔디밭으로 달리지만, s 와 d 를 이으면 차가 항상 노면을 따라간다.
  *
  * 노면 폭·연석·벽·관중석·건물은 데이터에 없어서 서킷 모양을 보고 지어낸 것이다(실제 배치와 다르다).
- * 낮·밤, 런오프와 연석의 색, 팀 도색, 헬멧 무늬는 2026년 경기 영상과 사진을 보고 맞춘 근사치다.
+ * 낮·밤, 런오프와 연석의 색, 차 모양, 팀 도색, 헬멧 무늬는 2026년 경기 영상과 사진을 보고 맞춘 근사치다.
+ * 후원사는 로고 그림을 옮겨 그리지 않고 이름만 평범한 글꼴로 적는다(주류·가상자산·도박·담배 상표는 적지 않는다).
  *
  * 좌표: 데이터는 0.1m 단위의 (x 동, y 북, z 높이). 화면은 1m 단위의 (X 동, Y 위, Z 남).
  */
@@ -210,30 +211,584 @@
         return L;
     }
 
-    // ---------------------------------------------------------------- 팀 도색·헬멧·타이어
-    // 팀 도색 — [팀 이름, 셰이더의 도색 번호, 주색, 둘째 색, 포인트 색]. 2026년 차를 보고 고른 근사치다(후원사 로고는 그리지 않는다).
-    // 피드가 주는 팀 색은 화면 표시용이라 실제 차 색과 다른 팀이 많다(레드불·메르세데스·하스·캐딜락 등).
+    // ---------------------------------------------------------------- F1 차의 모양 (앞이 +z, 바닥이 y=0, 원점은 헬멧 자리)
+    // 2026년 규정 차를 사진과 그림으로 보고 본떴다: 축간 3.4m, 폭 1.9m, 낮고 넓은 노즈, 아래가 파인 사이드포드,
+    // 흡기구에서 꼬리로 가늘어지는 엔진 커버, 앞바퀴 위 덮개와 뒷날개 아래 보조 날개 없음.
+    const FRONT = 1.4, REAR = -2.0, WHEEL_R = 0.36;         // 앞축 · 뒤축의 z, 바퀴 반지름
+    const HEAD_Y = 0.685;                                   // 헬멧 가운데의 높이
+    const WHEELS = [[-0.81, FRONT, 0.28], [0.81, FRONT, 0.28], [-0.7625, REAR, 0.375], [0.7625, REAR, 0.375]];     // [x, z, 타이어 폭]
+
+    // 표의 줄(첫 칸이 z) 사이를 넘치지 않는 곡선으로 잇는다. 돌려주는 함수에 z 를 주면 그 자리의 줄이 나온다
+    function rail(rows) {
+        const n = rows.length, w = rows[0].length, m = rows.map(() => new Array(w).fill(0));
+        for (let i = 0; i < n; i++) for (let k = 1; k < w; k++) {
+            const a = i ? (rows[i][k] - rows[i - 1][k]) / (rows[i][0] - rows[i - 1][0]) : null, b = i + 1 < n ? (rows[i + 1][k] - rows[i][k]) / (rows[i + 1][0] - rows[i][0]) : null;
+            m[i][k] = a == null ? b : b == null ? a : a * b <= 0 ? 0 : 2 * a * b / (a + b);
+        }
+        const at = z => {
+            let i = 0;
+            while (i + 2 < n && (rows[i + 1][0] - z) * (rows[n - 1][0] - rows[0][0]) < 0) i++;
+            const p = rows[i], q = rows[i + 1], h = q[0] - p[0], t = clamp((z - p[0]) / h, 0, 1), t2 = t * t, t3 = t2 * t;
+            return p.map((v, k) => k ? (2 * t3 - 3 * t2 + 1) * v + (t3 - 2 * t2 + t) * h * m[i][k] + (3 * t2 - 2 * t3) * q[k] + (t3 - t2) * h * m[i + 1][k] : z);
+        };
+        at.rows = rows;
+        return at;
+    }
+    // 표의 줄 사이를 d 보다 촘촘하게 나눈 z 들
+    const steps = (rows, d) => rows.flatMap((r, i) => {
+        if (!i) return [r[0]];
+        const a = rows[i - 1][0], n = Math.max(1, Math.round(Math.abs(r[0] - a) / d));
+        return Array.from({ length: n }, (_, k) => a + (r[0] - a) * (k + 1) / n);
+    });
+
+    // 몸통(노즈 → 운전석 → 흡기구 → 엔진 커버)의 단면을 앞에서 뒤로:
+    // [z, 바닥 높이, 절반 폭, 가장 넓은 곳의 높이, 좁아지기 시작하는 목의 높이, 꼭대기 높이, 꼭대기의 절반 폭]
+    const HULL = rail([
+        [2.47, 0.128, 0.055, 0.158, 0.190, 0.192, 0.038],
+        [2.42, 0.126, 0.085, 0.162, 0.205, 0.207, 0.058],
+        [2.25, 0.150, 0.102, 0.190, 0.243, 0.245, 0.070],
+        [1.95, 0.185, 0.118, 0.240, 0.328, 0.330, 0.082],
+        [1.40, 0.170, 0.142, 0.290, 0.443, 0.445, 0.100],
+        [1.00, 0.145, 0.185, 0.330, 0.508, 0.510, 0.135],
+        [0.62, 0.110, 0.245, 0.350, 0.553, 0.555, 0.185],
+        [0.30, 0.085, 0.295, 0.360, 0.583, 0.585, 0.225],
+        [0.00, 0.080, 0.325, 0.370, 0.603, 0.605, 0.245],
+        [-0.24, 0.080, 0.335, 0.390, 0.625, 0.660, 0.225],
+        [-0.36, 0.080, 0.335, 0.400, 0.635, 0.720, 0.160],
+        [-0.41, 0.080, 0.335, 0.405, 0.640, 0.910, 0.135],
+        [-0.60, 0.080, 0.330, 0.405, 0.635, 0.925, 0.122],
+        [-0.90, 0.080, 0.315, 0.390, 0.610, 0.890, 0.085],
+        [-1.30, 0.090, 0.260, 0.360, 0.555, 0.825, 0.040],
+        [-1.70, 0.110, 0.170, 0.320, 0.475, 0.770, 0.016],
+        [-1.90, 0.130, 0.120, 0.300, 0.430, 0.745, 0.013],
+        [-1.97, 0.145, 0.105, 0.292, 0.415, 0.540, 0.013],
+        [-2.16, 0.200, 0.060, 0.280, 0.360, 0.410, 0.013],
+    ]);
+    // 사이드포드(오른쪽)의 단면: [z, 안쪽 x, 바깥쪽 x, 바닥 높이, 꼭대기 높이]. 앞은 흡입구, 뒤로 갈수록 낮아지며 몸통으로 붙는다
+    const POD = rail([
+        [0.34, 0.20, 0.620, 0.400, 0.595],
+        [0.20, 0.20, 0.650, 0.330, 0.610],
+        [-0.10, 0.20, 0.665, 0.230, 0.605],
+        [-0.45, 0.20, 0.660, 0.160, 0.565],
+        [-0.85, 0.20, 0.610, 0.120, 0.475],
+        [-1.25, 0.16, 0.520, 0.105, 0.365],
+        [-1.60, 0.11, 0.400, 0.100, 0.260],
+        [-1.85, 0.08, 0.270, 0.095, 0.170],
+    ]);
+    // 뒷날개의 옆모습 [z, y]: 아래 날개판과 가파른 윗 날개판. 무늬에서는 앞전에서 겉면을 따라 잰 거리로 자리를 적는다(윗 날개판은 RW_GAP 부터)
+    const RW = [[[-2.1, 0.742], [-2.17, 0.708], [-2.26, 0.684], [-2.35, 0.694], [-2.425, 0.728]], [[-2.395, 0.722], [-2.455, 0.772], [-2.51, 0.832], [-2.553, 0.892]]];
+    const RW_GAP = 0.36;
+    const HULL_Z = [-2.16, 2.47], POD_Z = [-1.85, 0.34], HULL_N = 35, POD_N = 28;
+    // 앞날개 세 장(앞에서부터). 장마다 앞전·뒷전의 [가운데에서의 z, 끝으로 가며 더해지는 z, 높이, 끝으로 가며 더해지는 높이]
+    const FW = [[[2.47, 0, 0.105, -0.03], [2.235, 0.04, 0.115, -0.012]], [[2.262, 0.04, 0.135, -0.012], [2.095, 0.065, 0.185, 0]], [[2.118, 0.065, 0.2, 0], [1.978, 0.1, 0.258, 0.01]]];
+    // e 번째 장의 가운데에서 x 만큼 나간 곳, 앞전(c = 0)에서 뒷전(1) 사이의 z. 날개는 끝으로 갈수록 뒤로 젖혀진다
+    const fwZ = (e, x, c) => { const q = Math.abs(x) / 0.9, [a, b] = FW[e]; return lerp(a[0] + a[1] * q, b[0] + b[1] * q, c) - 0.24 * q ** 1.35; };      // 고리의 점 수: 몸통은 한쪽 절반이 0~35, 사이드포드는 한 바퀴가 0~28
+
+    // 꺾은선의 점마다, 처음부터 잰 길이의 비율(0~1)을 셋째 값으로 붙인다
+    function paced(pts) {
+        let L = 0;
+        const out = pts.map((p, i) => { if (i) L += Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]); return [p[0], p[1], L]; });
+        for (const p of out) p[2] /= L || 1;
+        return out;
+    }
+    // 몸통의 고리: 바닥 가운데에서 오른쪽 옆을 타고 올라 꼭대기를 넘어 왼쪽으로 내려온다 — 점마다 [x, y, 둘레에서의 자리(0~1)]
+    function hullRing(z) {
+        const [, yb, hw, ys, yn, yt, tw] = HULL(z);
+        const half = curve([[0, yb], [hw * 0.78, yb], [hw, lerp(yb, ys, 0.5)], [hw, ys], [lerp(tw, hw, 0.34), lerp(ys, yn, 0.5)], [tw, yn],
+                            [tw, lerp(yn, yt, 0.75)], [tw * 0.8, yt], [0, yt]], 2);
+        return paced(half.concat(half.slice(0, -1).reverse().map(p => [-p[0], p[1]])));
+    }
+    // 사이드포드의 고리(오른쪽 것): 몸통 쪽에서 시작해 바닥 → 바깥 옆면 → 윗면을 돌아 몸통 쪽으로. 아래쪽 모서리는 둥글게 파이고 위쪽은 각지다
+    function podRing(z) {
+        const [, xi, xo, yb, yt] = POD(z), pts = [];
+        for (let k = 0; k <= POD_N; k++) {
+            const a = Math.PI + k / POD_N * Math.PI * 2, c = Math.cos(a), s = Math.sin(a), p = s < 0 ? 0.85 : 0.5;
+            pts.push([(xi + xo) / 2 + Math.sign(c) * Math.abs(c) ** p * (xo - xi) / 2, (yb + yt) / 2 + Math.sign(s) * Math.abs(s) ** p * (yt - yb) / 2]);
+        }
+        return paced(pts);
+    }
+    // 도색을 그릴 때는 같은 고리를 여러 번 찾으므로 5mm 간격으로 기억해 둔다
+    const rings = new Map();
+    function ringAt(pod, z) {
+        const q = Math.round(z * 200), key = pod ? q + 1e6 : q;
+        let r = rings.get(key);
+        if (!r) rings.set(key, r = pod ? podRing(q / 200) : hullRing(q / 200));
+        return r;
+    }
+    // 고리의 lo~hi 번째 점 사이에서 좌표(k = 0: x, 1: y)가 v 인 곳의 자리(0~1). 없으면 null
+    function crossing(ring, k, v, lo, hi) {
+        for (let i = lo; i < hi; i++) {
+            const a = ring[i][k], b = ring[i + 1][k];
+            if (a !== b && (a - v) * (b - v) <= 0) return lerp(ring[i][2], ring[i + 1][2], (v - a) / (b - a));
+        }
+        return null;
+    }
+    // 고리 위의 자리 t 에 있는 점 [x, y]
+    function ringPoint(ring, t) {
+        let i = 0;
+        while (i + 2 < ring.length && ring[i + 1][2] < t) i++;
+        const a = ring[i], b = ring[i + 1], k = b[2] > a[2] ? clamp((t - a[2]) / (b[2] - a[2]), 0, 1) : 0;
+        return [lerp(a[0], b[0], k), lerp(a[1], b[1], k)];
+    }
+
+    // 도색 그림 한 장 안에서 부품마다 차지하는 자리 [u0, v0, u1, v1]
+    const ATLAS = {
+        hull: [0, 0, 1, 0.335], podR: [0, 0.34, 0.5, 0.555], podL: [0.5, 0.34, 1, 0.555],
+        fw: [0, 0.56, 0.5, 0.79], rwTop: [0.5, 0.56, 1, 0.675], rwBack: [0.5, 0.675, 1, 0.79],
+        rweR: [0, 0.795, 0.147, 1], rweL: [0.15, 0.795, 0.297, 1], fweR: [0.3, 0.795, 0.447, 0.875], fweL: [0.3, 0.88, 0.447, 0.96],
+        halo: [0.45, 0.795, 0.75, 0.83], mirror: [0.76, 0.795, 0.8, 0.835],
+    };
+    const slot = (A, p, q) => [lerp(A[0], A[2], p), lerp(A[1], A[3], q)];
+    const frac = (a, b, v) => (v - a) / (b - a);
+    // 부품 위의 자리 → 그림 안의 자리. 차 메시와 도색 붓질이 같은 식을 쓴다.
+    // t 는 고리 둘레에서의 자리, s 는 +1 오른쪽 · -1 왼쪽, c 는 뒷날개 앞전에서 겉면을 따라 잰 거리
+    const UV = {
+        hull: (z, t) => slot(ATLAS.hull, frac(-2.2, 2.5, z), t),
+        pod: (s, z, t) => slot(s > 0 ? ATLAS.podR : ATLAS.podL, frac(-1.92, 0.4, z), t),
+        fw: (x, z) => slot(ATLAS.fw, frac(-1, 1, x), frac(2.5, 1.78, z)),
+        fwe: (s, z, y) => slot(s > 0 ? ATLAS.fweR : ATLAS.fweL, frac(1.76, 2.36, z), frac(0.33, 0.01, y)),
+        rwTop: (x, c) => slot(ATLAS.rwTop, frac(-0.64, 0.64, x), frac(0, 0.6, c)),
+        rwBack: (x, c) => slot(ATLAS.rwBack, frac(-0.64, 0.64, x), frac(0, 0.6, c)),
+        rwe: (s, z, y) => slot(s > 0 ? ATLAS.rweR : ATLAS.rweL, frac(-2.63, -2.03, z), frac(0.95, 0.15, y)),
+        halo: t => slot(ATLAS.halo, t, 0.5),
+        spot: name => slot(ATLAS[name], 0.5, 0.5),
+    };
+    // 옆·위에서 본 좌표 → 그림 안의 자리. 몸통과 사이드포드의 겉면은 둥글어서 고리에서 그 높이(또는 그 폭)인 곳을 찾는다
+    const SURF = {
+        // 몸통 옆면: 높이 y 인 곳. 바닥보다 낮으면 바닥 가운데, 꼭대기보다 높으면 꼭대기 가운데로 붙는다
+        hull(s, z, y) {
+            z = clamp(z, HULL_Z[0], HULL_Z[1]);
+            const r = ringAt(0, z), t = crossing(r, 1, y, 0, HULL_N) ?? (y <= r[0][1] ? 0 : 0.5);
+            return UV.hull(z, s > 0 ? t : 1 - t);
+        },
+        // 몸통 윗면: 가운데에서 옆으로 x 만큼 나간 곳
+        top(x, z) {
+            z = clamp(z, HULL_Z[0], HULL_Z[1]);
+            const r = ringAt(0, z), ax = Math.abs(x);
+            let w = 0;
+            for (let i = 1; i <= HULL_N; i++) if (r[i][0] >= r[w][0]) w = i;
+            const t = crossing(r, 0, ax, w, HULL_N) ?? (ax >= r[w][0] ? r[w][2] : 0.5);
+            return UV.hull(z, x >= 0 ? t : 1 - t);
+        },
+        pod(s, z, y) {
+            z = clamp(z, POD_Z[0], POD_Z[1]);
+            const r = ringAt(1, z), q = POD_N / 4;
+            return UV.pod(s, z, crossing(r, 1, y, q, q * 3) ?? r[y <= r[q][1] ? q : q * 3][2]);
+        },
+        podTop(x, z) {
+            z = clamp(z, POD_Z[0], POD_Z[1]);
+            const r = ringAt(1, z), h = POD_N / 2, ax = Math.abs(x);
+            return UV.pod(Math.sign(x) || 1, z, crossing(r, 0, ax, h, POD_N) ?? (ax >= r[h][0] ? r[h][2] : 1));
+        },
+    };
+    // 몸통 윗면의 높이(가운데에서 옆으로 x 만큼 나간 곳)
+    function hullTopY(z, x) {
+        const r = hullRing(z), ax = Math.abs(x);
+        let w = 0;
+        for (let i = 1; i <= HULL_N; i++) if (r[i][0] >= r[w][0]) w = i;
+        return ringPoint(r, crossing(r, 0, ax, w, HULL_N) ?? (ax >= r[w][0] ? r[w][2] : 0.5))[1];
+    }
+
+    // ---------------------------------------------------------------- 팀 도색
+    // 차 한 대의 도색을 그림 한 장(Skin)에 그려 텍스처로 올린다. 색 배치와 줄무늬는 2026년 차를 사진 여러 장으로 보고 따라 그린 근사치다.
+    // 후원사는 로고 그림을 옮겨 그리지 않고, 실제 차에서 눈에 띄는 자리에 이름만 평범한 글꼴로 적는다(주류·가상자산·도박·담배 상표는 적지 않는다).
+    // 붓질 좌표는 차를 옆에서 본 [z, y] (몸통·사이드포드·날개 끝판) 또는 위에서 본 [x, z] (윗면·앞날개), 뒷날개는 [x, 앞전에서 잰 거리] 다.
+    // 앞날개에 적는 이름은 젖혀진 날개를 따라가도록 [x, 날개 가운데 줄에서 잰 거리] 로 적는다(flap).
+    const SKIN_NEAR = 2048, SKIN_FAR = 512;      // 내가 탄 차의 도색은 크게, 나머지는 작게 그린다
+    const NAME_FONT = '700 100px Arial, Helvetica, sans-serif', NUM_FONT = 'italic 900 100px "Arial Black", Arial, Helvetica, sans-serif';
+    const CARBON = '#0d0d10';
+    // 붓질 좌표 → 그림 안의 자리. 옆면은 s(+1 오른쪽 · -1 왼쪽)마다 따로 있고, 윗면은 s 가 -1 이면 좌우를 뒤집어 그린다
+    const SITE = {
+        hull: s => (z, y) => SURF.hull(s, z, y), pod: s => (z, y) => SURF.pod(s, z, y),
+        rwe: s => (z, y) => UV.rwe(s, z, y), fwe: s => (z, y) => UV.fwe(s, z, y),
+        top: s => (x, z) => SURF.top(s * x, z), podTop: s => (x, z) => SURF.podTop(s * x, z), fw: s => (x, z) => UV.fw(s * x, z),
+        // 앞날개의 맨 뒷장: 젖혀진 날개를 따라가는 좌표 (x, 날개 가운데 줄에서 앞으로 잰 거리). 앞 장에 가리지 않는 곳이다
+        flap: s => (x, w) => UV.fw(s * x, fwZ(2, x, 0.58) + w),
+        rwTop: s => (x, c) => UV.rwTop(s * x, c), rwBack: s => (x, c) => UV.rwBack(s * x, c),
+    };
+    const SIDE_VIEW = { hull: 1, pod: 1, rwe: 1, fwe: 1 };          // 옆에서 본 좌표를 쓰는 자리
+
+    class Skin {
+        constructor(size) { const c = document.createElement('canvas'); c.width = c.height = size; this.S = size; this.cv = c; this.g = c.getContext('2d'); }
+        reset(base) {
+            const g = this.g;
+            g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.lineJoin = g.lineCap = 'round';
+            g.fillStyle = base; g.fillRect(0, 0, this.S, this.S);
+            for (const k of ['halo', 'mirror']) this.patch(k, CARBON);
+        }
+        // 부품 하나를 통째로 칠한다(옆면이 두 장인 부품은 둘 다)
+        patch(name, col) {
+            const g = this.g, S = this.S;
+            for (const A of ATLAS[name] ? [ATLAS[name]] : [ATLAS[name + 'R'], ATLAS[name + 'L']]) { g.fillStyle = col; g.fillRect(A[0] * S - 1, A[1] * S - 1, (A[2] - A[0]) * S + 2, (A[3] - A[1]) * S + 2); }
+        }
+        // 헤일로: 왼쪽 뒤 끝(0)에서 앞머리(0.5)를 지나 오른쪽 뒤 끝(1)까지
+        halo(col, a = 0, b = 1) {
+            const g = this.g, S = this.S, A = ATLAS.halo, x0 = lerp(A[0], A[2], a) * S, x1 = lerp(A[0], A[2], b) * S;
+            g.fillStyle = col; g.fillRect(x0, A[1] * S - 1, x1 - x0, (A[3] - A[1]) * S + 2);
+        }
+        // 길: 꼭짓점 사이를 잘게 나눠 둥근 겉면을 따라가게 한다
+        trace(at, pts) {
+            const g = this.g, n = pts.length, S = this.S;
+            g.beginPath();
+            for (let i = 0; i < n; i++) {
+                const a = pts[i], b = pts[(i + 1) % n], k = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.04));
+                for (let j = i ? 1 : 0; j <= k; j++) {
+                    const p = at(a[0] + (b[0] - a[0]) * j / k, a[1] + (b[1] - a[1]) * j / k);
+                    if (i || j) g.lineTo(p[0] * S, p[1] * S); else g.moveTo(p[0] * S, p[1] * S);
+                }
+            }
+            g.closePath();
+            return g;
+        }
+        // 다각형. side 가 0 이면 좌우 대칭으로 양쪽에, +1·-1 이면 그쪽에만. col 은 색이거나, s 를 받아 색을 돌려주는 함수(fade)
+        fill(where, col, pts, side = 0) {
+            for (const s of side ? [side] : [1, -1]) { const g = this.trace(SITE[where](s), pts); g.fillStyle = typeof col === 'function' ? col(s) : col; g.fill(); }
+        }
+        // 굵기 w(m)인 줄
+        line(where, col, w, pts, side = 0) {
+            const n = pts.length, A = [], B = [];
+            pts.forEach((p, i) => {
+                const a = pts[Math.max(0, i - 1)], b = pts[Math.min(n - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, nx = -(b[1] - a[1]) / l * w / 2, ny = (b[0] - a[0]) / l * w / 2;
+                A.push([p[0] + nx, p[1] + ny]); B.push([p[0] - nx, p[1] - ny]);
+            });
+            this.fill(where, col, A.concat(B.reverse()), side);
+        }
+        // z 를 따라 z0 에서 z1 로 가며 바뀌는 색(몸통·사이드포드에 쓴다)
+        fade(where, z0, z1, ...cols) {
+            return s => {
+                const S = this.S, u = z => (where === 'pod' ? UV.pod(s, z, 0) : UV.hull(z, 0))[0] * S, gr = this.g.createLinearGradient(u(z0), 0, u(z1), 0);
+                cols.forEach((c, i) => gr.addColorStop(i / (cols.length - 1), c));
+                return gr;
+            };
+        }
+        // 글자를 한 자씩 겉면에 눕힌다. F(u, w) 는 글줄 가운데에서 읽는 방향으로 u, 글자 위쪽으로 w 미터 간 곳의 그림 자리, h 는 대문자 높이(m).
+        // o.fit: 줄이 이보다 길면 그만큼 줄인다 · o.num: 번호 글꼴 · o.edge: 테두리 색 · o.gap: 자간
+        write(str, F, h, col, o) {
+            const g = this.g, S = this.S, em = h / 0.716, e = 0.012;
+            g.font = o.num ? NUM_FONT : NAME_FONT; g.textAlign = 'center'; g.textBaseline = 'alphabetic'; g.lineJoin = 'round';
+            const chars = [...String(str)], ws = chars.map(ch => (g.measureText(ch).width / 100 + (o.gap || 0)) * em), W = ws.reduce((a, b) => a + b, 0);
+            const k = o.fit && W > o.fit ? o.fit / W : 1, m = em * k / 100 * S / (2 * e);
+            let u = -W * k / 2;
+            chars.forEach((ch, i) => {
+                const c = u + ws[i] * k / 2;
+                u += ws[i] * k;
+                if (ch === ' ') return;
+                const p = F(c, 0), a = F(c + e, 0), b = F(c - e, 0), q = F(c, e), r = F(c, -e);
+                const ax = (a[0] - b[0]) * m, ay = (a[1] - b[1]) * m, bx = (q[0] - r[0]) * m, by = (q[1] - r[1]) * m;
+                if (Math.abs(ax * by - ay * bx) < 1e-9) return;
+                g.setTransform(ax, ay, -bx, -by, p[0] * S, p[1] * S);
+                if (o.edge) { g.lineWidth = 14; g.strokeStyle = o.edge; g.strokeText(ch, 0, 36); }
+                g.fillStyle = col; g.fillText(ch, 0, 36);
+            });
+            g.setTransform(1, 0, 0, 1, 0, 0);
+        }
+        // 이름을 (a, b) 에 가운데를 맞춰 적는다. 옆면에는 양쪽에 같은 자리로(o.side 로 한쪽만), o.rise 는 앞으로 갈수록 올라가는 기울기.
+        // 윗면에서는 o.ang(도)이 읽는 방향이다: 0 은 뒤에서, 180 은 앞에서, 90 은 오른쪽에서, -90 은 왼쪽에서 읽힌다. o.both 면 좌우 두 군데에 적는다.
+        // 뒷날개 윗면은 앞에서, 뒷면은 뒤에서 읽히게 적는다
+        name(str, where, a, b, h, col, o = {}) {
+            if (SIDE_VIEW[where]) {
+                const l = Math.hypot(1, o.rise || 0), c = 1 / l, r = (o.rise || 0) / l;
+                for (const s of o.side ? [o.side] : [1, -1]) { const at = SITE[where](s); this.write(str, (u, w) => at(a + s * c * u - r * w, b + s * r * u + c * w), h, col, o); }
+            } else if (where === 'rwTop' || where === 'rwBack') {
+                const at = SITE[where](1), d = where === 'rwTop' ? -1 : 1;
+                this.write(str, (u, w) => at(a + d * u, b + w), h, col, o);
+            } else {
+                const t = (o.ang || 0) * RAD, dx = Math.cos(t), dz = Math.sin(t), at = SITE[where](1);
+                for (const s of o.both ? [1, -1] : [1]) this.write(str, (u, w) => at(s * a + dx * u - dz * w, b + dz * u + dx * w), h, col, o);
+            }
+        }
+        // 차 번호
+        num(n, where, a, b, h, col, o = {}) { this.name(n, where, a, b, h, col, { ...o, num: true }); }
+    }
+
+    // [팀 이름, 주색(장갑에도 쓴다), 바탕색, 그리는 함수(S 그림판, n 차 번호)]
+    const INK = '#101114', CHALK = '#f6f6f4';
     const LIVERIES = [
-        [/mclaren/i, 1, [0.96, 0.44, 0.02], [0.05, 0.05, 0.06], [0.05, 0.5, 0.78]],
-        [/red bull/i, 2, [0.05, 0.1, 0.3], [0.82, 0.07, 0.1], [1.0, 0.78, 0.0]],
-        [/mercedes/i, 3, [0.74, 0.76, 0.78], [0.04, 0.04, 0.045], [0.0, 0.8, 0.7]],
-        [/ferrari/i, 4, [0.8, 0.04, 0.06], [0.94, 0.94, 0.94], [0.04, 0.04, 0.045]],
-        [/williams/i, 5, [0.05, 0.18, 0.7], [0.94, 0.95, 0.97], [0.25, 0.62, 0.98]],
-        [/aston/i, 6, [0.0, 0.32, 0.27], [0.0, 0.13, 0.11], [0.75, 0.98, 0.1]],
-        [/alpine/i, 7, [0.05, 0.22, 0.82], [0.98, 0.45, 0.72], [0.03, 0.04, 0.1]],
-        [/racing bulls|rb f1|visa/i, 8, [0.95, 0.95, 0.96], [0.1, 0.2, 0.72], [0.88, 0.1, 0.12]],
-        [/audi|sauber/i, 9, [0.7, 0.7, 0.68], [0.92, 0.13, 0.05], [0.04, 0.04, 0.045]],
-        [/haas/i, 10, [0.94, 0.94, 0.94], [0.85, 0.06, 0.1], [0.04, 0.04, 0.045]],
-        [/cadillac/i, 11, [0.9, 0.9, 0.9], [0.04, 0.04, 0.045], [0.6, 0.62, 0.66]],
+        // 맥라렌: 파파야 주황, 엔진 덮개와 사이드포드 가운데는 검정, 뒤쪽에 비스듬한 주황 면
+        [/mclaren/i, [1, 0.5, 0], '#ff8000', (S, n) => {
+            const P = '#ff8000', K = '#15161a';
+            S.fill('hull', K, [[2.5, -1], [2.5, 0.165], [2.1, 0.2], [1.2, 0.27], [0.4, 0.33], [0.4, -1]]);
+            S.fill('hull', K, [[0.4, -1], [0.4, 0.33], [-0.22, 0.5], [-0.3, 1.3], [-1.66, 1.3], [-1.19, 0.3], [-2.2, 0.3], [-2.2, -1]]);
+            S.fill('hull', '#0b2c33', [[-0.37, 0.76], [-0.37, 1.3], [-0.98, 1.3], [-0.82, 0.8]]);
+            S.fill('pod', K, [[0.4, -1], [0.4, 0.37], [0.05, 0.37], [-0.2, 0.7], [-1.9, 0.7], [-1.9, 0.36], [-1.24, 0.36], [-0.82, 0.2], [-0.92, 0.16], [-1.9, 0.16], [-1.9, -1]]);
+            S.fill('podTop', K, [[0, 0.4], [0.36, 0.4], [0.4, -0.3], [0.3, -1.0], [0.7, -1.3], [0.7, -1.95], [0, -1.95]]);
+            S.name('Gemini', 'hull', -0.98, 0.7, 0.1, CHALK);
+            S.name('Mastercard', 'pod', -0.5, 0.33, 0.085, CHALK, { fit: 1 });
+            S.name('DELL', 'hull', -1.47, 0.5, 0.065, INK);
+            S.name('DP World', 'hull', 0.8, 0.43, 0.04, INK);
+            S.name('Cisco', 'pod', 0.17, 0.47, 0.045, INK);
+            S.num(n, 'hull', -1.6, 0.71, 0.08, INK);
+            S.num(n, 'top', 0, 1.86, 0.1, INK, { ang: 180, fit: 0.17 });
+            S.name('Hilton', 'top', 0, 1.25, 0.04, INK, { ang: 180, fit: 0.2 });
+            S.patch('fw', K); S.patch('fwe', K); S.patch('rwTop', K); S.patch('rwBack', K);
+            S.name('Dropbox', 'rwe', -2.33, 0.8, 0.055, INK, { fit: 0.44 });
+            S.name('Mastercard', 'flap', 0.52, 0, 0.05, CHALK, { ang: 180, both: true, fit: 0.6 });
+            S.name('Workday', 'fwe', 2.07, 0.14, 0.04, CHALK, { fit: 0.4 });
+        }],
+        // 레드불: 짙은 파랑, 노란 노즈 끝과 흡기구 위, 빨간 글자
+        [/red bull/i, [0.1, 0.16, 0.42], '#16246a', (S, n) => {
+            const B = '#16246a', N = '#0b1233', Y = '#ffcc00', R = '#e2001a';
+            S.fill('hull', N, [[2.5, -1], [2.5, 0.16], [1.4, 0.22], [0.4, 0.24], [-2.2, 0.3], [-2.2, -1]]);
+            S.fill('pod', N, [[0.4, -1], [0.4, 0.36], [-0.1, 0.24], [-0.85, 0.16], [-1.9, 0.14], [-1.9, -1]]);
+            S.fill('hull', Y, [[2.5, -1], [2.5, 1.3], [2.3, 1.3], [2.22, -1]]);
+            S.fill('hull', Y, [[-0.37, 0.78], [-0.37, 1.3], [-0.92, 1.3], [-0.78, 0.82]]);
+            S.name('ORACLE', 'pod', -0.5, 0.31, 0.12, CHALK, { fit: 1.05 });
+            S.name('Red Bull', 'hull', -1.0, 0.69, 0.1, R, { edge: CHALK });
+            S.name('Ford', 'hull', -1.45, 0.5, 0.06, CHALK);
+            S.name('CARLYLE', 'hull', 0.82, 0.45, 0.04, CHALK);
+            S.name('1Password', 'hull', 0.8, 0.37, 0.03, CHALK);
+            S.num(n, 'hull', -1.6, 0.71, 0.08, CHALK);
+            S.num(n, 'top', 0, 1.9, 0.1, R, { ang: 180, fit: 0.17, edge: CHALK });
+            S.name('TAG Heuer', 'top', 0, 1.25, 0.035, CHALK, { ang: 180, fit: 0.2 });
+            S.patch('fw', N); S.patch('fwe', N); S.patch('rwe', B); S.patch('rwTop', N); S.patch('rwBack', N);
+            S.name('Mobil 1', 'rwe', -2.33, 0.8, 0.055, CHALK, { fit: 0.44 });
+            S.name('VISA', 'flap', 0.52, 0, 0.055, CHALK, { ang: 180, both: true });
+            S.name('AT&T', 'fwe', 2.07, 0.14, 0.045, CHALK, { fit: 0.4 });
+            S.halo(B);
+        }],
+        // 메르세데스: 앞은 은색, 뒤로 가며 검정, 청록 줄과 사이드포드의 비스듬한 은색 막대
+        [/mercedes/i, [0, 0.82, 0.75], '#0b0c0e', (S, n) => {
+            const K = '#0b0c0e', A = '#c9ced3', T = '#00d2be';
+            S.fill('hull', S.fade('hull', 1.0, -0.35, A, K), [[2.5, 0.16], [2.5, 1.3], [-0.4, 1.3], [-0.4, 0.5], [0.4, 0.3], [1.2, 0.26], [2.1, 0.2]]);
+            S.line('hull', T, 0.022, [[2.42, 0.165], [2.1, 0.195], [1.2, 0.255], [0.4, 0.295]]);
+            for (let i = 0; i < 5; i++) { const z = -1.02 + i * 0.17, k = 0.5 + i * 0.125; S.fill('pod', A, [[z, 0.39], [z + 0.085 * k, 0.39], [z + (0.085 + 0.1) * k, 0.39 + 0.13 * k], [z + 0.1 * k, 0.39 + 0.13 * k]]); }
+            S.line('pod', T, 0.025, [[0.3, 0.39], [0.1, 0.31], [-0.1, 0.255], [-0.45, 0.19], [-0.85, 0.15], [-1.6, 0.125]]);
+            S.line('top', T, 0.018, [[0.27, 0.8], [0.3, 0.3], [0.3, -0.25]]);
+            S.name('PETRONAS', 'pod', -0.5, 0.27, 0.095, CHALK, { fit: 1 });
+            S.name('TeamViewer', 'pod', -0.05, 0.52, 0.04, CHALK);
+            S.name('Microsoft', 'hull', -0.63, 0.81, 0.045, CHALK, { fit: 0.42 });
+            S.name('SOLERA', 'hull', -1.02, 0.7, 0.05, CHALK, { gap: 0.25 });
+            S.name('AMD', 'hull', -1.45, 0.5, 0.05, CHALK);
+            S.name('Signify', 'hull', 0.8, 0.42, 0.04, INK);
+            S.num(n, 'hull', -1.6, 0.71, 0.08, T);
+            S.num(n, 'top', 0, 1.9, 0.1, T, { ang: 180, fit: 0.17 });
+            S.name('PETRONAS', 'top', 0, 1.25, 0.03, INK, { ang: 180, fit: 0.2 });
+            S.patch('fw', K); S.patch('fwe', K);
+            S.fill('fw', T, [[0.8, 1.7], [1, 1.7], [1, 2.6], [0.8, 2.6]]);
+            S.name('Snapdragon', 'rwe', -2.33, 0.8, 0.045, CHALK, { fit: 0.44 });
+            S.name('PETRONAS', 'rwTop', 0, 0.17, 0.1, CHALK, { fit: 1 });
+            S.name('PETRONAS', 'rwBack', 0, 0.48, 0.09, CHALK, { fit: 1 });
+            S.name('PETRONAS', 'flap', 0.5, 0, 0.045, CHALK, { ang: 180, both: true, fit: 0.55 });
+            S.name('IWC', 'fwe', 2.07, 0.14, 0.05, CHALK);
+        }],
+        // 페라리: 빨강, 운전석 뒤 엔진 덮개 위쪽은 하양, 날개와 아랫도리는 검정
+        [/ferrari/i, [0.86, 0, 0.09], '#dc0018', (S, n) => {
+            const R = '#dc0018', K = '#101012', HP = '#0a5bd3';
+            S.fill('hull', K, [[2.5, -1], [2.5, 0.16], [1.4, 0.21], [0.4, 0.2], [-2.2, 0.26], [-2.2, -1]]);
+            S.fill('pod', K, [[0.4, -1], [0.4, 0.36], [-0.1, 0.235], [-0.85, 0.15], [-1.9, 0.13], [-1.9, -1]]);
+            S.fill('hull', CHALK, [[0.36, 0.56], [-0.35, 0.615], [-1.0, 0.6], [-1.42, 0.56], [-1.55, 1.3], [0.36, 1.3]]);
+            S.name('HP', 'hull', -0.9, 0.74, 0.13, HP);
+            S.name('IBM', 'hull', -0.56, 0.83, 0.04, INK);
+            S.name('UniCredit', 'hull', -1.38, 0.47, 0.055, CHALK, { fit: 0.62 });
+            S.name('Shell', 'pod', 0.08, 0.47, 0.065, '#ffd400');
+            S.name('CEVA', 'pod', -0.6, 0.29, 0.08, CHALK, { gap: 0.1 });
+            S.name('Richard Mille', 'hull', 0.82, 0.44, 0.032, CHALK);
+            S.num(n, 'hull', -1.6, 0.71, 0.08, CHALK);
+            S.num(n, 'top', 0, 1.8, 0.11, CHALK, { ang: 180, fit: 0.18 });
+            S.patch('fw', K); S.patch('fwe', K); S.patch('rwe', K); S.patch('rwTop', K); S.patch('rwBack', K);
+            S.name('HP', 'rwTop', 0, 0.17, 0.13, CHALK);
+            S.name('HP', 'rwBack', 0, 0.48, 0.11, CHALK);
+            S.name('V-Power', 'rwe', -2.33, 0.8, 0.05, CHALK, { fit: 0.44 });
+            S.name('Ray-Ban', 'flap', 0.52, 0, 0.045, CHALK, { ang: 180, both: true });
+            S.name('UniCredit', 'fwe', 2.07, 0.14, 0.04, CHALK, { fit: 0.42 });
+            S.halo(R);
+        }],
+        // 윌리엄스: 파랑, 사이드포드 아래로 흰 띠와 하늘색 띠, 흡기구는 검정과 구릿빛
+        [/williams/i, [0.07, 0.25, 0.77], '#1140c4', (S, n) => {
+            const B = '#1140c4', D = '#0a1f6e', L = '#59c5f2', K = '#101114';
+            S.fill('hull', K, [[2.5, -1], [2.5, 0.16], [1.4, 0.21], [0.4, 0.2], [-2.2, 0.26], [-2.2, -1]]);
+            S.fill('pod', L, [[-0.95, 0.3], [0.4, 0.46], [0.4, 0.38], [-0.9, 0.2]]);
+            S.fill('pod', CHALK, [[-1.6, 0.13], [0.4, 0.38], [0.4, 0.3], [-0.1, 0.2], [-0.9, 0.11]]);
+            S.fill('pod', K, [[0.4, -1], [0.4, 0.3], [-0.1, 0.2], [-0.9, 0.11], [-1.9, 0.09], [-1.9, -1]]);
+            S.fill('hull', K, [[-0.37, 0.8], [-0.37, 1.3], [-0.95, 1.3], [-0.8, 0.84]]);
+            S.fill('hull', '#c47a3d', [[-0.37, 0.76], [-0.37, 0.8], [-0.8, 0.84], [-0.82, 0.8]]);
+            S.name('ATLASSIAN', 'hull', -1.02, 0.69, 0.075, CHALK, { fit: 0.85 });
+            S.name('KOMATSU', 'pod', -0.52, 0.25, 0.055, D, { rise: 0.125 });
+            S.name('BARCLAYS', 'pod', -0.1, 0.395, 0.04, D, { rise: 0.125 });
+            S.name('Gulf', 'hull', -1.45, 0.5, 0.06, '#ff8a1e');
+            S.name('DURACELL', 'hull', -0.63, 0.87, 0.03, '#c47a3d', { fit: 0.4 });
+            S.name('Stephens', 'hull', 0.82, 0.44, 0.045, CHALK);
+            S.num(n, 'hull', -1.6, 0.71, 0.08, CHALK);
+            S.num(n, 'top', 0, 1.86, 0.1, CHALK, { ang: 180, fit: 0.17 });
+            S.name('BNY', 'top', 0, 1.25, 0.045, CHALK, { ang: 180 });
+            S.patch('fw', K); S.patch('fwe', K); S.patch('rwTop', D); S.patch('rwBack', D);
+            S.name('ATLASSIAN', 'rwTop', 0, 0.17, 0.09, CHALK, { fit: 1 });
+            S.name('ATLASSIAN', 'rwBack', 0, 0.48, 0.085, CHALK, { fit: 1 });
+            S.name('KOMATSU', 'rwe', -2.33, 0.8, 0.045, CHALK, { fit: 0.44 });
+            S.name('Keeper', 'flap', 0.52, 0, 0.05, CHALK, { ang: 180, both: true });
+            S.name('Stephens', 'fwe', 2.07, 0.14, 0.04, CHALK, { fit: 0.4 });
+            S.halo(B);
+        }],
+        // 애스턴 마틴: 짙은 초록, 검은 아랫도리와 그 경계의 연두색 줄
+        [/aston/i, [0, 0.42, 0.37], '#00665a', (S, n) => {
+            const G = '#00665a', K = '#0d0f10', Y = '#cedc00';
+            S.fill('hull', K, [[2.5, -1], [2.5, 0.16], [1.4, 0.22], [0.4, 0.26], [-2.2, 0.34], [-2.2, -1]]);
+            S.line('hull', Y, 0.016, [[2.42, 0.168], [1.4, 0.228], [0.4, 0.268]]);
+            S.fill('pod', K, [[0.4, -1], [0.4, 0.4], [-0.1, 0.38], [-0.9, 0.34], [-1.9, 0.3], [-1.9, -1]]);
+            S.line('pod', Y, 0.016, [[0.34, 0.408], [-0.1, 0.388], [-0.9, 0.348], [-1.85, 0.308]]);
+            S.name('Aramco', 'pod', -0.62, 0.25, 0.085, CHALK);
+            S.name('BOSS', 'pod', 0.04, 0.48, 0.055, CHALK);
+            S.name('MAADEN', 'hull', -0.98, 0.72, 0.055, CHALK, { gap: 0.1 });
+            S.name('CoreWeave', 'hull', -0.63, 0.83, 0.035, CHALK, { fit: 0.42 });
+            S.name('HRC', 'hull', -1.45, 0.5, 0.065, CHALK);
+            S.name('Cognizant', 'hull', 0.82, 0.44, 0.04, CHALK);
+            S.num(n, 'hull', -1.6, 0.71, 0.08, Y);
+            S.num(n, 'top', 0, 1.86, 0.1, Y, { ang: 180, fit: 0.17 });
+            S.name('Aston Martin', 'top', 0, 1.25, 0.03, CHALK, { ang: 180, fit: 0.2 });
+            S.patch('fw', K); S.patch('fwe', K); S.patch('rwTop', K); S.patch('rwBack', K);
+            S.name('Aramco', 'rwTop', 0, 0.17, 0.11, CHALK);
+            S.name('Aramco', 'rwBack', 0, 0.48, 0.1, CHALK);
+            S.name('ServiceNow', 'rwe', -2.33, 0.8, 0.045, CHALK, { fit: 0.44 });
+            S.name('Aramco', 'flap', 0.52, 0, 0.055, CHALK, { ang: 180, both: true });
+            S.name('Cognizant', 'fwe', 2.07, 0.14, 0.04, CHALK, { fit: 0.42 });
+            S.halo(G);
+        }],
+        // 알핀: 파랑에 분홍(앞·뒷날개, 헤일로, 사이드포드 글자), 뒤쪽 아래는 검정
+        [/alpine/i, [0.1, 0.36, 0.86], '#1a5cd8', (S, n) => {
+            const B = '#1a5cd8', P = '#ff87bc', K = '#0e0f12';
+            S.fill('hull', K, [[-0.9, -1], [-0.95, 0.2], [-1.5, 0.42], [-2.2, 0.5], [-2.2, -1]]);
+            S.fill('pod', K, [[-0.85, -1], [-0.95, 0.17], [-1.9, 0.32], [-1.9, -1]]);
+            S.fill('hull', P, [[2.5, -1], [2.5, 0.165], [1.9, 0.23], [1.3, 0.2], [1.3, -1]]);
+            S.line('pod', P, 0.03, [[0.32, 0.41], [0.1, 0.325], [-0.1, 0.265], [-0.45, 0.2], [-0.9, 0.16]]);
+            S.line('top', P, 0.035, [[0, 1.62], [0, 0.72]], 1);
+            S.name('BWT', 'pod', -0.45, 0.34, 0.14, P);
+            S.name('Eni', 'hull', -0.98, 0.7, 0.1, CHALK);
+            S.name('MSC', 'pod', 0.1, 0.5, 0.04, CHALK);
+            S.name('H. Moser', 'hull', 0.82, 0.44, 0.035, CHALK);
+            S.num(n, 'hull', -1.6, 0.71, 0.08, CHALK);
+            S.num(n, 'top', 0, 1.9, 0.1, CHALK, { ang: 180, fit: 0.17 });
+            S.patch('fw', P); S.patch('fwe', P); S.patch('rwe', P); S.patch('rwTop', P); S.patch('rwBack', P);
+            S.name('BWT', 'rwTop', 0, 0.17, 0.13, CHALK);
+            S.name('BWT', 'rwBack', 0, 0.48, 0.11, CHALK);
+            S.name('Eni', 'rwe', -2.33, 0.8, 0.07, INK);
+            S.name('BWT', 'flap', 0.52, 0, 0.055, CHALK, { ang: 180, both: true });
+            S.name('MSC', 'fwe', 2.07, 0.14, 0.05, INK);
+            S.halo(P);
+        }],
+        // 레이싱 불스: 하양, 아래와 뒤로 감기는 파랑, 노란 노즈 끝과 흡기구 위, 빨간 글자
+        [/racing bulls|rb f1|visa cash/i, [0.2, 0.3, 0.85], '#f3f4f6', (S, n) => {
+            const B = '#1c2fbd', N = '#0d1440', Y = '#ffcc00', R = '#e2001a';
+            S.fill('hull', B, [[2.5, -1], [2.5, 0.16], [1.4, 0.2], [0.4, 0.22], [0.4, -1]]);
+            S.fill('hull', N, [[0.4, -1], [0.4, 0.22], [-1.2, 0.3], [-1.75, 1.3], [-2.2, 1.3], [-2.2, -1]]);
+            S.fill('pod', B, [[0.4, -1], [0.4, 0.35], [-0.2, 0.22], [-0.9, 0.2], [-1.5, 0.3], [-1.9, 0.42], [-1.9, -1]]);
+            S.fill('hull', Y, [[2.5, -1], [2.5, 1.3], [2.3, 1.3], [2.22, -1]]);
+            S.fill('hull', Y, [[-0.37, 0.78], [-0.37, 1.3], [-0.9, 1.3], [-0.76, 0.82]]);
+            S.name('VISA', 'pod', -0.4, 0.36, 0.14, B);
+            S.name('Red Bull', 'hull', -1.02, 0.69, 0.09, R);
+            S.name('Cash App', 'pod', 0.1, 0.52, 0.04, INK);
+            S.name('Ford', 'hull', -1.45, 0.5, 0.06, CHALK);
+            S.name('HUGO', 'hull', 0.82, 0.45, 0.05, R);
+            S.name('Mobil', 'hull', 0.8, 0.35, 0.035, INK);
+            S.num(n, 'hull', -1.62, 0.71, 0.08, CHALK);
+            S.num(n, 'top', 0, 1.9, 0.1, B, { ang: 180, fit: 0.17 });
+            S.name('VISA', 'top', 0, 1.25, 0.05, B, { ang: 180 });
+            S.patch('fwe', B); S.patch('rwe', N); S.patch('rwTop', N); S.patch('rwBack', N);
+            S.name('Cash App', 'rwTop', 0, 0.17, 0.1, CHALK);
+            S.name('Cash App', 'rwBack', 0, 0.48, 0.09, CHALK);
+            S.name('TUDOR', 'rwe', -2.33, 0.8, 0.055, CHALK, { fit: 0.44 });
+            S.name('HUGO', 'flap', 0.52, 0, 0.055, R, { ang: 180, both: true });
+            S.name('Cash App', 'fwe', 2.07, 0.14, 0.04, CHALK, { fit: 0.42 });
+            S.halo(CHALK);
+        }],
+        // 아우디: 앞은 티타늄 은색, 엔진 덮개와 뒤는 검정, 사이드포드 뒤쪽에 비스듬한 빨강
+        [/audi|sauber/i, [0.72, 0.73, 0.75], '#b7babe', (S, n) => {
+            const A = '#b7babe', K = '#0e0f11', R = '#ff3a1c';
+            S.fill('hull', K, [[2.5, -1], [2.5, 0.16], [1.4, 0.2], [0.4, 0.2], [0.4, -1]]);
+            S.fill('hull', K, [[0.4, -1], [0.4, 0.2], [-0.3, 0.55], [-0.3, 1.3], [-2.2, 1.3], [-2.2, -1]]);
+            S.fill('pod', K, [[-0.95, -1], [-1.3, 0.7], [-1.9, 0.7], [-1.9, -1]]);
+            S.fill('pod', R, [[-0.5, 0.08], [-0.95, 0.62], [-1.5, 0.45], [-1.38, 0.08]]);
+            S.fill('pod', K, [[0.4, -1], [0.4, 0.34], [-0.1, 0.22], [-0.5, 0.165], [-0.5, -1]]);
+            S.fill('podTop', K, [[0, 0.4], [0.33, 0.4], [0.33, -0.6], [0.7, -1.15], [0.7, -1.95], [0, -1.95]]);
+            S.name('Revolut', 'pod', -0.18, 0.37, 0.1, INK, { fit: 0.72 });
+            S.name('Audi', 'hull', -1.0, 0.7, 0.1, R);
+            S.name('Castrol', 'hull', -0.63, 0.83, 0.035, CHALK, { fit: 0.42 });
+            S.name('bp', 'hull', -1.45, 0.5, 0.07, '#8dc63f');
+            S.name('NinjaOne', 'hull', 0.82, 0.44, 0.035, INK);
+            S.num(n, 'hull', -1.6, 0.71, 0.08, R);
+            S.num(n, 'top', 0, 1.86, 0.1, R, { ang: 180, fit: 0.17 });
+            S.name('adidas', 'top', 0, 1.25, 0.04, INK, { ang: 180, fit: 0.2 });
+            S.patch('fwe', K); S.patch('rwe', K); S.patch('rwTop', K); S.patch('rwBack', K);
+            S.fill('fw', K, [[0.62, 1.7], [1, 1.7], [1, 2.6], [0.62, 2.6]]);
+            S.name('Audi', 'rwTop', 0, 0.17, 0.12, CHALK);
+            S.name('Audi', 'rwBack', 0, 0.48, 0.1, R);
+            S.name('Revolut', 'rwe', -2.33, 0.8, 0.05, CHALK, { fit: 0.44 });
+            S.name('Revolut', 'flap', 0.36, 0, 0.05, INK, { ang: 180, both: true });
+            S.name('Visit Qatar', 'fwe', 2.07, 0.14, 0.035, CHALK, { fit: 0.42 });
+            S.halo(A);
+        }],
+        // 하스: 하양, 빨간 흡기구와 노즈 끝, 뒤로 올라가는 검은 아랫도리
+        [/haas/i, [0.9, 0, 0.17], '#f5f5f5', (S, n) => {
+            const K = '#111113', R = '#e6002b';
+            S.fill('hull', K, [[2.5, -1], [2.5, 0.16], [1.4, 0.2], [0.4, 0.22], [-1.2, 0.36], [-2.2, 0.7], [-2.2, -1]]);
+            S.fill('pod', K, [[0.4, -1], [0.4, 0.39], [-0.3, 0.26], [-1.0, 0.235], [-1.5, 0.37], [-1.9, 0.52], [-1.9, -1]]);
+            S.fill('hull', R, [[2.5, -1], [2.5, 1.3], [2.16, 1.3], [2.08, -1]]);
+            S.fill('hull', R, [[-0.37, 0.72], [-0.37, 1.3], [-0.98, 1.3], [-0.82, 0.78]]);
+            S.line('hull', R, 0.03, [[2.1, 0.215], [1.4, 0.24], [0.42, 0.265]]);
+            S.name('HAAS', 'pod', -0.45, 0.35, 0.15, K, { gap: 0.04 });
+            S.name('GR', 'hull', -1.15, 0.69, 0.12, K);
+            S.name('TOYOTA GAZOO Racing', 'hull', -1.2, 0.545, 0.028, K, { fit: 0.62 });
+            S.name('Orion180', 'hull', 0.82, 0.44, 0.04, K);
+            S.num(n, 'hull', -1.6, 0.71, 0.08, K);
+            S.num(n, 'top', 0, 1.82, 0.1, K, { ang: 180, fit: 0.17 });
+            S.name('Vellamo', 'top', 0, 1.25, 0.035, K, { ang: 180, fit: 0.2 });
+            S.patch('fwe', K); S.patch('rwTop', R); S.patch('rwBack', R);
+            S.fill('rwe', R, [[-2.7, 0.84], [-2, 0.84], [-2, 1], [-2.7, 1]]);
+            S.fill('fw', K, [[0.8, 1.7], [1, 1.7], [1, 2.6], [0.8, 2.6]]);
+            S.name('HAAS', 'rwTop', 0, 0.17, 0.12, CHALK);
+            S.name('HAAS', 'rwBack', 0, 0.48, 0.1, CHALK);
+            S.name('GR', 'flap', 0.5, 0, 0.055, K, { ang: 180, both: true });
+            S.name('HAAS', 'fwe', 2.07, 0.14, 0.05, CHALK);
+            S.halo(CHALK);
+        }],
+        // 캐딜락: 오른쪽은 검정, 왼쪽은 하양에서 은색으로
+        [/cadillac/i, [0.75, 0.76, 0.78], '#0b0b0d', (S, n) => {
+            const K = '#0b0b0d', all = [[2.6, -1], [2.6, 1.4], [-2.3, 1.4], [-2.3, -1]];
+            S.fill('hull', S.fade('hull', 2.3, -2.1, '#ffffff', '#d6d8dc', '#8f9399'), all, -1);
+            S.fill('pod', S.fade('pod', 0.3, -1.8, '#eceef0', '#a9adb3'), [[0.5, -1], [0.5, 1], [-2, 1], [-2, -1]], -1);
+            S.fill('podTop', S.fade('pod', 0.3, -1.8, '#eceef0', '#a9adb3'), [[0, 0.5], [0.8, 0.5], [0.8, -2], [0, -2]], -1);
+            S.fill('hull', K, [[2.5, -1], [2.5, 0.16], [1.4, 0.2], [0.4, 0.2], [-2.2, 0.26], [-2.2, -1]]);
+            S.fill('hull', K, [[2.5, -1], [2.5, 1.3], [1.55, 1.3], [1.45, -1]]);
+            S.fill('pod', K, [[0.4, -1], [0.4, 0.35], [-0.1, 0.235], [-0.85, 0.15], [-1.9, 0.13], [-1.9, -1]]);
+            for (const s of [1, -1]) {
+                const c = s > 0 ? CHALK : INK;
+                S.name('TWG', 'pod', -0.5, 0.36, 0.13, c, { side: s, gap: 0.05 });
+                S.name('Cadillac', 'hull', -1.0, 0.7, 0.075, c, { side: s });
+                S.name('Claro', 'hull', 0.82, 0.44, 0.04, c, { side: s });
+                S.num(n, 'hull', -1.6, 0.71, 0.08, c, { side: s });
+            }
+            S.num(n, 'top', 0, 1.9, 0.1, CHALK, { ang: 180, fit: 0.17 });
+            S.name('Tommy Hilfiger', 'top', 0, 2.15, 0.022, CHALK, { ang: 180, fit: 0.17 });
+            S.patch('fw', K); S.patch('fwe', K); S.patch('rweR', K); S.patch('rweL', '#e4e6e9'); S.patch('rwTop', K); S.patch('rwBack', K);
+            S.name('Cadillac', 'rwTop', 0, 0.17, 0.1, CHALK);
+            S.name('Cadillac', 'rwBack', 0, 0.48, 0.09, CHALK);
+            S.name('IFS', 'rwe', -2.33, 0.8, 0.075, CHALK, { side: 1 });
+            S.name('IFS', 'rwe', -2.33, 0.8, 0.075, INK, { side: -1 });
+            S.name('Cadillac', 'flap', 0.52, 0, 0.05, CHALK, { ang: 180, both: true });
+        }],
     ];
+    // 표에 없는 팀: 팀 색 바탕에 검은 아랫도리와 번호
+    function plainSkin(S, n) {
+        S.fill('hull', CARBON, [[2.5, -1], [2.5, 0.24], [0.6, 0.3], [-2.2, 0.3], [-2.2, -1]]);
+        S.fill('pod', CARBON, [[0.4, -1], [0.4, 0.3], [-1.9, 0.2], [-1.9, -1]]);
+        S.patch('fw', CARBON); S.patch('fwe', CARBON);
+        S.num(n, 'top', 0, 1.86, 0.1, CHALK, { ang: 180, fit: 0.17, edge: INK });
+        S.num(n, 'hull', -1.6, 0.71, 0.08, CHALK, { edge: INK });
+    }
     function liveryOf(d) {
-        const hit = LIVERIES.find(l => l[0].test(d.team || ''));
-        return hit ? { id: hit[1], a: hit[2], b: hit[3], c: hit[4] } : { id: 0, a: hex(d.color), b: [0.05, 0.05, 0.06], c: [0.9, 0.9, 0.9] };
+        const k = LIVERIES.findIndex(l => l[0].test(d.team || ''));
+        return { id: k + 1, a: k < 0 ? hex(d.color) : LIVERIES[k][1] };
+    }
+    // 차 한 대의 도색을 그림판 S 에 그리고 그 그림을 돌려준다
+    function paintSkin(S, paint, num) {
+        const row = LIVERIES[paint.id - 1];
+        S.reset(row ? row[2] : css(paint.a));
+        (row ? row[3] : plainSkin)(S, String(num));
+        return S.cv;
     }
 
     // ---------------------------------------------------------------- 헬멧
     // 드라이버마다 2026년 시즌에 주로 쓴 기본 헬멧을 사진 여러 장으로 보고 색 배치와 무늬를 따라 그린다.
-    // 후원사·팀 로고와 글자는 그리지 않고(그 자리는 색 면으로만 둔다), 경기마다 바뀐 특별 헬멧은 따르지 않는다.
+    // 후원사·팀 로고 그림은 그리지 않고(그 자리는 색 면으로만 둔다) 후원사 이름만 평범한 글꼴로 적는다. 경기마다 바뀐 특별 헬멧은 따르지 않는다.
     // 그림은 헬멧을 위에서 내려다보며 펼친 모양이다: 한가운데가 정수리, 위쪽이 앞(바이저), 바깥 원이 아래 테두리.
     // 자리는 경도(0 앞, +는 드라이버의 오른쪽, 180 뒤)와 위도(90 정수리, 0 바이저 축 높이, -56 아래 테두리)로 적고,
     // 정수리 둘레는 위에서 본 평면 좌표(오른쪽, 뒤쪽; 단위는 도)로도 적는다.
@@ -344,6 +899,28 @@
                 g.restore();
             });
         }
+        // 이름: 번호처럼 위도선을 따라 한 자씩 세우되 평범한 글꼴로 적는다(후원사 이름에 쓴다). fit(경도, 도)보다 길면 그만큼 줄인다
+        name(str, lon, lat, h, col, fit = 0, edge = '') {
+            const g = this.g, t = (90 - lat) * RAD, c = Math.max(0.3, Math.cos(lat * RAD)), s = [...String(str)];
+            let px = h * this.K;
+            g.font = `700 ${px}px Arial, Helvetica, sans-serif`;
+            let ws = s.map(ch => g.measureText(ch).width / this.K / c), W = ws.reduce((a, b) => a + b, 0);
+            if (fit && W > fit) { const k = fit / W; px *= k; ws = ws.map(w => w * k); W = fit; g.font = `700 ${px}px Arial, Helvetica, sans-serif`; }
+            g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+            let a = lon + W / 2;
+            s.forEach((ch, i) => {
+                a -= ws[i] / 2;
+                if (ch !== ' ') {
+                    const p = this.xy(a, lat);
+                    g.save(); g.translate(p[0], p[1]); g.rotate(a * RAD + Math.PI); g.scale(t / Math.sin(t), 1);
+                    if (edge) { g.lineWidth = px * 0.13; g.strokeStyle = this.flat || edge; g.strokeText(ch, 0, 0); }
+                    g.fillStyle = this.flat || col; g.fillText(ch, 0, 0);
+                    g.restore();
+                }
+                a -= ws[i] / 2;
+            });
+        }
+        names(str, lon, lat, h, col, fit = 0, edge = '') { this.name(str, lon, lat, h, col, fit, edge); this.name(str, -lon, lat, h, col, fit, edge); }
         // 앞에서 정수리를 넘어 뒤로 가는 가운데 줄. w 는 헬멧 겉면에서 잰 절반 폭(도), front·rear 는 줄이 끝나는 위도
         stripe(col, w, front, rear) {
             const d = lat => Math.asin(Math.min(1, Math.sin(w * RAD) / Math.cos(lat * RAD))) / RAD, top = 90 - w, R = [];
@@ -814,11 +1391,81 @@
         L.stripe(WHITE_LID, 9, 26, -56); L.stripe('#111114', 3, 26, -56); L.slab(WHITE_LID, 7, -56, -14);
         for (const s of [-1, 1]) L.num(n, s * 124, 2, 19, WHITE_LID, '#111114', 0.07);
     }
+    // 헬멧에 적는 후원사 이름. 로고 그림은 옮겨 그리지 않고, 실제 헬멧에서 눈에 띄는 자리에 이름만 평범한 글꼴로 적는다
+    // (주류·가상자산·도박·담배 상표는 적지 않는다). 바이저와 테두리까지 그린 다음 맨 위에 얹는다.
+    // L.name(이름, 경도, 위도, 글자 크기(도), 색, 길이 제한(도), 테두리 색) · L.names 는 양옆에 같은 자리로
+    const STRIP = 20.8;                         // 바이저 위쪽 띠의 한가운데(위도)
+    const energy = (L, lat, back) => { L.names('MONSTER ENERGY', 105, lat, 7.5, CHALK, 84, INK); L.name('MONSTER ENERGY', 180, back, 7, CHALK, 70, INK); };
+    const bulls = (L, red, tab, edge) => {
+        L.name('ORACLE', 0, STRIP, 6.5, CHALK, 60);
+        L.names('Red Bull', 62, 36, 9, red, 44, CHALK);
+        L.names('Mobil 1', 62, -24, 5.5, tab, 30, edge);
+        L.names('Ford', 118, 30, 6, tab, 0, edge);
+    };
+    const arrows = (L, col, edge) => {
+        L.name('PETRONAS', 0, STRIP, 6.5, CHALK, 62);
+        L.names('SOLERA', 105, 38, 8, col, 50, edge); L.names('CROWDSTRIKE', 105, 27, 5, col, 50, edge); L.name('SOLERA', 180, 34, 8, col, 50, edge);
+    };
+    const horse = (L, col, edge, back) => {
+        L.name('Richard Mille', 0, STRIP, 5, col, 60);
+        L.names('UniCredit', 105, 40, 8, col, 50, edge); L.names('Bitdefender', 105, 28, 6, col, 50, edge); L.name('UniCredit', 180, back, 8, col, 50, edge);
+    };
+    const juniors = L => {
+        L.name('Cash App', 0, STRIP, 6, INK, 60);
+        L.name('VISA', 0, 42, 9, CHALK, 0, INK);
+        L.names('Ford', 112, 40, 6, '#1c3fb0', 0, CHALK); L.names('HUGO', 108, 24, 7.5, '#e2001a', 0, CHALK);
+        L.names('Mobil 1', 62, -24, 5.5, '#1c3fb0', 30, CHALK); L.names('Red Bull', 128, -4, 6.5, '#e2001a', 40, CHALK);
+    };
+    const gazoo = (L, col, edge, strip) => {
+        L.name('Haas Automation', 0, STRIP, 5, strip, 62);
+        L.name('HAAS', 0, 44, 9, col, 0, edge); L.names('TOYOTA GAZOO Racing', 108, 30, 6.5, col, 80, edge);
+    };
+    const crest = L => { L.name('CADILLAC', 0, STRIP, 5.5, CHALK, 62); L.names('CADILLAC', 108, 22, 6.5, CHALK, 56, INK); L.names('TWG', 140, 2, 7, CHALK, 0, INK); };
+    const LID_NAMES = {
+        NOR: L => { energy(L, 40, 10); L.name('Android', 0, -36, 6.5, INK, 0, '#d3f01f'); },
+        PIA: L => { energy(L, 34, 6); L.name('Android', 0, -36, 6, CHALK, 0, INK); },
+        VER: L => bulls(L, '#d5001c', '#1c3fb0', CHALK),
+        HAD: L => bulls(L, '#e2001a', CHALK, '#131a45'),
+        RUS: L => arrows(L, CHALK, INK),
+        ANT: L => arrows(L, INK, CHALK),
+        LEC: L => horse(L, CHALK, '#b01a20', 40),
+        HAM: L => horse(L, INK, '', 18),
+        ALB: L => {
+            L.name('BARCLAYS', 0, STRIP, 6, '#0a1f6e', 60); L.name('KOMATSU', 0, 62, 8, CHALK, 84);
+            L.names('ATLASSIAN', 105, 34, 7.5, '#0a1f6e', 56, CHALK); L.name('ATLASSIAN', 180, 8, 7.5, '#0a1f6e', 56, CHALK);
+            L.names('DURACELL', 64, -25, 4.5, CHALK, 30, INK);
+        },
+        SAI: L => {
+            L.name('BARCLAYS', 0, STRIP, 6, CHALK, 60); L.name('KOMATSU', 0, 62, 8, CHALK, 84);
+            L.names('ATLASSIAN', 105, 36, 7.5, CHALK, 56, '#0a1f6e'); L.name('ATLASSIAN', 180, 32, 7.5, CHALK, 56, '#0a1f6e');
+        },
+        ALO: L => {
+            L.name('ASTON MARTIN', 0, STRIP, 5.5, CHALK, 64); L.name('Aramco', 0, 40, 9, CHALK, 50, '#1b3fa0');
+            L.names('Valvoline', 108, 34, 7.5, CHALK, 50, '#1b3fa0'); L.names('Finetwork', 100, 21, 5.5, CHALK, 40, '#1b3fa0');
+        },
+        STR: L => {
+            L.name('ASTON MARTIN', 0, STRIP, 5.5, CHALK, 64); L.name('Aramco', 0, 40, 9, CHALK, 50);
+            L.names('Valvoline', 108, 34, 7.5, CHALK, 50); L.names('JCB', 122, 20, 6.5, '#f7b500');
+        },
+        GAS: L => { L.name('MSC', 0, STRIP, 6.5, CHALK); L.name('BWT', 180, 28, 10, '#ff5fa8', 0, CHALK); L.names('Eni', 78, 32, 5.5, CHALK, 0, INK); },
+        COL: L => { L.name('MSC', 0, STRIP, 6.5, CHALK); L.names('BWT', 105, 36, 10, INK, 0, CHALK); L.name('BWT', 180, 34, 10, INK, 0, CHALK); L.names('Eni', 72, -24, 5, CHALK, 0, INK); },
+        LAW: juniors, LIN: juniors,
+        HUL: L => { L.name('Audi', 0, STRIP, 6.5, CHALK); L.names('Revolut', 50, 38, 8, '#4a4d52', 44, CHALK); L.names('Castrol', 66, -26, 5.5, '#00843d', 32, CHALK); },
+        BOR: L => {
+            L.name('Audi', 0, STRIP, 6.5, INK); L.names('Revolut', 50, 36, 8, CHALK, 44, '#0a7a3a');
+            L.names('Castrol', 66, -26, 5.5, '#00843d', 32, CHALK); L.names('KitKat', 100, -6, 6, '#e2001a', 30, CHALK);
+        },
+        BEA: L => gazoo(L, CHALK, INK, INK),
+        CAM: L => { gazoo(L, INK, CHALK, CHALK); L.names('Bradesco', 100, 16, 5.5, '#cc092f', 40, CHALK); L.names('Orion180', 66, -25, 4.5, INK, 30, CHALK); },
+        OCO: L => gazoo(L, CHALK, '#8a0f0c', CHALK),
+        PER: crest, BOT: crest,
+    };
     function helmetOf(d, num) { return { key: HELMETS[d.acronym] ? d.acronym : null, num: String(num), color: '#' + (/^[0-9a-f]{6}$/i.test(d.color || '') ? d.color : '888888') }; }
     // 헬멧 한 개를 그림판 L 에 그리고 픽셀(RGBA, A 는 반들거림)을 돌려준다
     function paintLid(L, h) {
         const row = HELMETS[h.key] || [h.color, '#191b23', '#454a55', WHITE_LID, plainLid];
         L.reset(row[0]); row[4](L, h.num); L.visor(row[1], row[2], row[3]); L.trim();
+        if (LID_NAMES[h.key]) LID_NAMES[h.key](L);
         return L.pixels();
     }
 
@@ -994,8 +1641,9 @@
     // ---------------------------------------------------------------- 메시 만들기
     class Mesh {
         // lit: 지금부터 넣는 꼭짓점이 밤에 조명탑 빛을 얼마나 받는지(노면 가까이는 1, 멀리 있는 나무·건물은 0 쪽)
-        constructor() { this.p = []; this.c = []; this.m = []; this.u = []; this.a = []; this.i = []; this.lit = 1; }
-        v(p, c, m, u = 0, w = 0) { this.p.push(p[0], p[1], p[2]); this.c.push(c[0], c[1], c[2]); this.m.push(m); this.u.push(u, w); this.a.push(this.lit); return this.m.length - 1; }
+        // fix: 값이 있으면 지금부터 넣는 꼭짓점의 무늬 자리를 그 한 곳으로 고정한다(한 가지 색으로 칠하는 부품)
+        constructor() { this.p = []; this.c = []; this.m = []; this.u = []; this.a = []; this.i = []; this.lit = 1; this.fix = null; }
+        v(p, c, m, u = 0, w = 0) { if (this.fix) [u, w] = this.fix; this.p.push(p[0], p[1], p[2]); this.c.push(c[0], c[1], c[2]); this.m.push(m); this.u.push(u, w); this.a.push(this.lit); return this.m.length - 1; }
         tri(a, b, c) { this.i.push(a, b, c); }
         quad(a, b, c, d, col, m, uv = [[0, 0], [1, 0], [1, 1], [0, 1]]) {
             const q = [a, b, c, d].map((p, i) => this.v(p, col, m, uv[i][0], uv[i][1]));
@@ -1031,13 +1679,14 @@
                 for (let k = 0; k < seg; k++) this.i.push(c, ring[k], ring[(k + 1) % seg]);
             }
         }
-        tube(path, r, col, m, seg = 8) {
+        // 길을 따라가는 대롱. uv 를 주면 길 위의 자리(0~1)마다 무늬 자리를 정한다
+        tube(path, r, col, m, seg = 8, uv = null) {
             const rows = path.map((p, i) => {
                 const f = norm(add3(path[Math.min(i + 1, path.length - 1)], path[Math.max(i - 1, 0)], -1));
-                const a = norm(cross(f, Math.abs(f[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), b = cross(a, f);
+                const a = norm(cross(f, Math.abs(f[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), b = cross(a, f), q = uv ? uv(i / (path.length - 1)) : [0, 0];
                 return Array.from({ length: seg }, (_, k) => {
                     const t = k / seg * Math.PI * 2;
-                    return this.v(add3(add3(p, a, Math.cos(t) * r), b, Math.sin(t) * r), col, m);
+                    return this.v(add3(add3(p, a, Math.cos(t) * r), b, Math.sin(t) * r), col, m, q[0], q[1]);
                 });
             });
             for (let i = 0; i + 1 < rows.length; i++) for (let k = 0; k < seg; k++) {
@@ -1058,6 +1707,38 @@
             }
         }
         ball(c, r, col, m, sx = 1, sy = 1, sz = 1, R = 10, S = 16) { this.shell(c, [r * sx, 0, 0], [0, r * sy, 0], [0, 0, r * sz], col, m, R, S); }
+        // 고리(점 수가 같은 줄)를 차례로 이어 붙인 껍데기. 점은 [x, y, z, u, v]
+        sweep(rows, col, m) {
+            const id = rows.map(r => r.map(p => this.v(p, col, m, p[3], p[4])));
+            for (let r = 0; r + 1 < id.length; r++) for (let k = 0; k + 1 < id[r].length; k++)
+                this.i.push(id[r][k], id[r][k + 1], id[r + 1][k + 1], id[r][k], id[r + 1][k + 1], id[r + 1][k]);
+        }
+        // 고리의 끝을 한 점으로 모아 막는다. 무늬 자리는 uv 한 곳만 쓴다(막은 면은 한 가지 색)
+        fan(ring, uv, col, m) {
+            const n = ring.length, c = [0, 1, 2].map(k => ring.reduce((s, p) => s + p[k], 0) / n), o = this.v(c, col, m, uv[0], uv[1]), id = ring.map(p => this.v(p, col, m, uv[0], uv[1]));
+            for (let k = 0; k + 1 < n; k++) this.i.push(o, id[k], id[k + 1]);
+        }
+        // 얇은 날개판. rows[i][j] 는 폭 방향 i · 시위 방향 j 의 윗면 점 [x, y, z, u, v, 아랫면 u, 아랫면 v], t 는 두께
+        plate(rows, t, col, m) {
+            const low = p => [p[0], p[1] - t, p[2], p[5] ?? p[3], p[6] ?? p[4]], n = rows.length, k = rows[0].length;
+            this.sweep(rows, col, m); this.sweep(rows.map(r => r.map(low)), col, m);
+            const edge = (a, b) => { const c = low(b), d = low(a); this.quad(a, b, c, d, col, m, [a, b, c, d].map(p => [p[3], p[4]])); };
+            for (let i = 0; i + 1 < n; i++) { edge(rows[i][0], rows[i + 1][0]); edge(rows[i][k - 1], rows[i + 1][k - 1]); }
+            for (let j = 0; j + 1 < k; j++) { edge(rows[0][j], rows[0][j + 1]); edge(rows[n - 1][j], rows[n - 1][j + 1]); }
+        }
+        // 평면 다각형을 두께만큼 밀어낸 판. at(a, b, d) 는 다각형 좌표 (a, b) 와 면(d = 0 또는 1)을 공간의 점 [x, y, z, u, v] 로 바꾼다
+        // (오목한 다각형은 모든 꼭짓점이 보이는 자리 c 를 준다)
+        prism(poly, at, col, m, c = [0, 1].map(k => poly.reduce((s, p) => s + p[k], 0) / poly.length)) {
+            const n = poly.length;
+            for (const d of [0, 1]) {
+                const o = at(c[0], c[1], d), id = poly.map(p => { const q = at(p[0], p[1], d); return this.v(q, col, m, q[3], q[4]); }), mid = this.v(o, col, m, o[3], o[4]);
+                for (let k = 0; k < n; k++) this.i.push(mid, id[k], id[(k + 1) % n]);
+            }
+            for (let k = 0; k < n; k++) {
+                const a = poly[k], b = poly[(k + 1) % n], q = [at(a[0], a[1], 0), at(b[0], b[1], 0), at(b[0], b[1], 1), at(a[0], a[1], 1)];
+                this.quad(q[0], q[1], q[2], q[3], col, m, q.map(p => [p[3], p[4]]));
+            }
+        }
         upload(gl) {
             const n = this.m.length, N = new Float32Array(n * 3), P = this.p, I = this.i;
             for (let t = 0; t < I.length; t += 3) {
@@ -1086,65 +1767,98 @@
         }
     }
 
-    // ---------------------------------------------------------------- F1 차 (앞이 +z, 바닥이 y=0, 원점은 축간 가운데)
-    // 2026년 규정 차를 본떴다: 폭 1.9m, 앞바퀴 위 덮개 없음, 뒷날개 아래 보조 날개 없음.
-    const AXLE = 1.8, WHEEL_R = 0.36;
-    const WHEELS = [[-0.805, AXLE, 0.29], [0.805, AXLE, 0.29], [-0.76, -AXLE, 0.38], [0.76, -AXLE, 0.38]];
-    // 도색 셰이더가 읽는 부품 표시: 차체 · 헤일로 · 날개 · 거울
-    const BODY = [1, 1, 1], HALO = [1, 0, 0], WING = [0, 1, 0], MIRROR = [0, 0, 1];
-
-    function carMesh() {
-        const g = new Mesh(), P = M.PAINT, G = M.GLOSS, C = [0.07, 0.07, 0.08], K = [0.12, 0.12, 0.13];
-        // 노즈~콕핏, 엔진 커버
-        g.loft([[2.72, 0, 0.25, 0.17, 0.07], [2.5, 0, 0.29, 0.24, 0.12], [2.1, 0, 0.37, 0.31, 0.2], [1.7, 0, 0.44, 0.4, 0.29],
-                [1.2, 0, 0.47, 0.5, 0.4], [0.7, 0, 0.47, 0.6, 0.47], [0.3, 0, 0.47, 0.72, 0.52], [-0.3, 0, 0.47, 0.76, 0.56]], BODY, P);
-        g.loft([[-0.22, 0, 0.74, 0.3, 0.5], [-0.45, 0, 0.72, 0.36, 0.6], [-0.9, 0, 0.62, 0.44, 0.62], [-1.5, 0, 0.5, 0.36, 0.5], [-2.1, 0, 0.4, 0.16, 0.26]], BODY, P);
-        g.loft([[-0.19, 0, 0.88, 0.2, 0.15], [-0.225, 0, 0.88, 0.2, 0.15]], [0.01, 0.01, 0.01], M.MATTE);              // 흡기구
-        g.box(0, 0.8, -1.35, 0.018, 0.34, 1.1, BODY, P);                                                            // 상어 지느러미
-        g.tube([[0, 0.6, 1.32], [0, 0.82, 1.32]], 0.006, K, G, 5);                                                  // 노즈 위 속도 센서
-        // 사이드포드
-        for (const s of [-1, 1]) {
-            g.loft([[0.62, s * 0.56, 0.45, 0.36, 0.3], [0.45, s * 0.58, 0.43, 0.46, 0.36], [-0.1, s * 0.57, 0.4, 0.48, 0.38],
-                    [-0.8, s * 0.47, 0.34, 0.4, 0.32], [-1.5, s * 0.32, 0.27, 0.22, 0.2]], BODY, P);
-            g.loft([[0.66, s * 0.57, 0.46, 0.3, 0.2], [0.6, s * 0.57, 0.46, 0.3, 0.2]], [0.01, 0.01, 0.01], M.MATTE);
-            g.box(s * 0.64, 0.74, 0.62, 0.18, 0.09, 0.05, MIRROR, P);                                               // 거울
-            g.box(s * 0.64, 0.74, 0.592, 0.15, 0.06, 0.01, [0.55, 0.62, 0.7], G);
-            g.box3([s * 0.48, 0.68, 0.6], [0.11, 0.03, 0], [0, 0.008, 0], [0, 0, 0.02], C, G);
-            g.box(s * 0.36, 0.72, 0.05, 0.1, 0.07, 0.72, C, G);                                                     // 콕핏 옆 보호대
-            // 서스펜션
-            for (const [z, x0, y0, y1] of [[AXLE, 0.18, 0.5, 0.42], [AXLE, 0.18, 0.34, 0.26], [-AXLE, 0.12, 0.44, 0.44], [-AXLE, 0.12, 0.26, 0.24]])
-                for (const dz of [-0.22, 0.2]) g.tube([[s * x0, y0, z + dz], [s * 0.68, y1, z]], 0.016, C, G, 6);
-            g.box(s * 0.515, 0.6, -2.63, 0.022, 0.12, 0.02, [1, 0.05, 0.03], M.GLOW);                               // 뒷날개 끝판의 등
+    // ---------------------------------------------------------------- F1 차의 메시
+    // 모양은 위의 HULL·POD 표에서, 도색이 칠해지는 면의 무늬 좌표는 UV 에서 온다. 검은 탄소 부품은 무늬 없이 꼭짓점 색으로 칠한다.
+    const FULL = [1, 1, 1];                     // 색을 꼭짓점이 아니라 그림·셰이더가 정하는 면
+    // lite 면 멀리 있는 차에 쓰는 성긴 메시: 단면을 절반만 쓰고 몸통을 덜 나누며 대롱의 모를 줄인다
+    function carMesh(lite = false) {
+        const g = new Mesh(), P = M.PAINT, G = M.GLOSS, W = FULL, C = [0.07, 0.07, 0.08], K = [0.12, 0.12, 0.13], DARK = [0.012, 0.012, 0.015], LAMP = [1, 0.05, 0.03];
+        const thin = row => lite ? row.filter((_, i) => i % 2 === 1 || i === 0 || i === row.length - 1) : row;
+        const shell = (rows, uv) => { const a = uv(rows[0]), b = uv(rows[rows.length - 1]); rows = rows.map(thin); g.sweep(rows, W, P); g.fan(rows[0], a, W, P); g.fan(rows[rows.length - 1], b, W, P); };
+        if (lite) { const tube = g.tube.bind(g); g.tube = (path, r, col, m, seg = 8, uv = null) => tube(path, r, col, m, Math.min(seg, 4), uv); }
+        const spot = (name, fn) => { g.fix = UV.spot(name); fn(); g.fix = null; };            // 한 가지 색으로 칠하는 작은 부품
+        // 몸통: 노즈 끝에서 엔진 커버 꼬리까지 한 덩어리
+        shell(steps(HULL.rows, lite ? 0.34 : 0.11).map(z => hullRing(z).map(p => [p[0], p[1], z, ...UV.hull(z, p[2])])), r => r[HULL_N].slice(3));
+        // 운전석 구멍: 몸통 윗면에 바짝 붙인 검은 판, 그 둘레의 머리 받침
+        const hole = [];
+        for (let i = 0; i <= 10; i++) {
+            const z = 0.58 - i * 0.082, w = 0.19 * Math.sqrt(Math.max(0, 1 - ((z - 0.17) / 0.42) ** 2)) + 0.02;
+            hole.push([-3, -2, -1, 0, 1, 2, 3].map(k => [k / 3 * w, hullTopY(z, k / 3 * w) + 0.006, z, 0, 0]));
         }
-        g.loft([[0.52, 0, 0.71, 0.3, 0.05], [0.2, 0, 0.735, 0.42, 0.05], [-0.18, 0, 0.745, 0.42, 0.05]], [0.015, 0.015, 0.02], M.MATTE);  // 콕핏 구멍
-        // 바닥판·디퓨저
-        g.box(0, 0.07, -0.45, 1.46, 0.03, 2.9, C, G);
-        g.box3([0, 0.17, -2.1], [0.5, 0, 0], [0, 0.012, 0], [0, -0.09, 0.28], C, G);
-        // 앞날개
-        g.box3([0, 0.12, 2.6], [0.94, 0, 0], [0, 0.012, 0.002], [0, 0.012, 0.13], WING, P);
+        g.sweep(hole, DARK, M.MATTE);
+        g.tube(Array.from({ length: 13 }, (_, k) => { const a = (k / 12 - 0.5) * 3.9; return [Math.sin(a) * 0.2, HEAD_Y - 0.075 + 0.02 * Math.cos(a), -0.02 - Math.cos(a) * 0.2]; }), 0.034, K, M.MATTE, 8);
+        g.loft([[-0.372, 0, 0.815, 0.2, 0.14], [-0.4, 0, 0.815, 0.2, 0.14]], DARK, M.MATTE);                           // 흡기구
+        g.tube([[0, 0.5, 0.95], [0, 0.66, 0.95]], 0.006, K, G, 5);                                                  // 노즈 위 속도 센서
+        g.box(0, 0.955, -0.52, 0.03, 0.07, 0.08, C, G);
+        g.box(0, 1.01, -0.52, 0.2, 0.05, 0.11, W, M.MARK);                                                         // T-카메라(팀의 첫째 차는 검정, 둘째 차는 노랑)
         for (const s of [-1, 1]) {
-            g.box3([s * 0.54, 0.17, 2.42], [0.4, 0.012, 0], [0, 0.009, 0.004], [0, -0.03, 0.09], WING, P);
-            g.box3([s * 0.54, 0.225, 2.27], [0.4, 0.018, 0], [0, 0.009, 0.004], [0, -0.035, 0.08], WING, P);
-            g.box(s * 0.945, 0.19, 2.44, 0.02, 0.22, 0.5, WING, P);
-            g.box(s * 0.09, 0.2, 2.5, 0.025, 0.12, 0.22, C, G);
+            // 사이드포드와 흡입구
+            shell(steps(POD.rows, lite ? 0.36 : 0.12).map(z => podRing(z).map(p => [s * p[0], p[1], z, ...UV.pod(s, z, p[2])])), r => r[POD_N / 2].slice(3));
+            g.loft([[0.349, s * 0.455, 0.5, 0.27, 0.125], [0.33, s * 0.455, 0.5, 0.27, 0.125]], DARK, M.MATTE, 0.5);
+            // 거울
+            spot('mirror', () => g.box(s * 0.6, 0.63, 0.45, 0.17, 0.08, 0.05, W, P));
+            g.box(s * 0.6, 0.63, 0.423, 0.145, 0.058, 0.008, [0.55, 0.62, 0.7], G);
+            g.tube([[s * 0.23, 0.555, 0.47], [s * 0.53, 0.62, 0.455]], 0.009, C, G, 5);
+            g.tube([[s * 0.5, 0.59, 0.33], [s * 0.57, 0.605, 0.45]], 0.007, C, G, 5);
+            g.box(s * 0.15, 0.36, 1.62, 0.07, 0.03, 0.13, C, G);                                                    // 노즈 옆 카메라
+            // 서스펜션: 위·아래 삼각 팔, 밀대, 조향 막대(앞) · 구동축(뒤)
+            for (const [a, b, r] of [
+                [[0.11, 0.4, 1.56], [0.66, 0.5, 1.42], 0.014], [[0.13, 0.43, 1.12], [0.66, 0.5, 1.38], 0.014],
+                [[0.11, 0.2, 1.6], [0.67, 0.2, 1.42], 0.014], [[0.12, 0.19, 1.1], [0.67, 0.2, 1.38], 0.014],
+                [[0.12, 0.39, 1.43], [0.64, 0.22, 1.4], 0.011], [[0.12, 0.36, 1.63], [0.66, 0.42, 1.53], 0.009],
+                [[0.08, 0.43, -1.75], [0.6, 0.47, -1.98], 0.014], [[0.045, 0.42, -2.12], [0.6, 0.47, -2.02], 0.014],
+                [[0.1, 0.19, -1.7], [0.6, 0.2, -1.98], 0.014], [[0.05, 0.215, -2.13], [0.6, 0.2, -2.02], 0.014],
+                [[0.09, 0.4, -1.9], [0.58, 0.22, -1.99], 0.011], [[0.06, 0.34, -2.0], [0.6, 0.36, -2.0], 0.022]])
+                g.tube([[s * a[0], a[1], a[2]], [s * b[0], b[1], b[2]]], r, C, G, 6);
+            // 바닥 앞 귀퉁이의 세로 판, 디퓨저 옆벽
+            g.box3([s * 0.768, 0.175, 0.47], [0.007, 0, 0], [0, 0.11, 0], [s * 0.02, 0, 0.17], C, G);
+            g.box3([s * 0.7, 0.15, 0.56], [0.006, 0, 0], [0, 0.08, 0], [s * 0.03, 0, 0.1], C, G);
+            g.box(s * 0.5, 0.165, -2.16, 0.014, 0.2, 0.42, C, G);
+            g.box(s * 0.2, 0.15, -2.2, 0.01, 0.16, 0.32, C, G);
+            g.tube([[s * 0.07, 0.43, -2.1], [s * 0.07, 0.6, -2.2], [s * 0.07, 0.7, -2.21]], 0.014, C, G, 6);         // 뒷날개 기둥
+            g.box(s * 0.607, 0.66, -2.612, 0.02, 0.14, 0.016, LAMP, M.GLOW);                                          // 뒷날개 끝판의 등
         }
-        // 뒷날개
-        g.box3([0, 0.86, -2.36], [0.5, 0, 0], [0, 0.014, 0], [0, -0.02, 0.15], WING, P);
-        g.box3([0, 0.96, -2.5], [0.5, 0, 0], [0, 0.01, 0.004], [0, -0.055, 0.09], WING, P);
-        for (const s of [-1, 1]) g.box(s * 0.515, 0.72, -2.4, 0.02, 0.58, 0.46, WING, P);
-        g.box(0, 0.62, -2.34, 0.05, 0.5, 0.14, C, G);
-        g.box(0, 0.34, -2.52, 0.08, 0.16, 0.04, [1, 0.05, 0.03], M.GLOW);                                           // 후미등
+        // 바닥판과 디퓨저
+        const floor = [[0.26, 0.72], [0.72, 0.62], [0.79, 0.3], [0.79, -1.15], [0.74, -1.5], [0.56, -1.66], [0.5, -1.95]];
+        g.prism(floor.concat(floor.map(p => [-p[0], p[1]]).reverse()), (x, z, d) => [x, 0.048 + d * 0.03, z, 0, 0], C, G);
+        g.box3([0, 0.175, -2.155], [0.5, 0, 0], [0, 0.012, 0.005], [0, 0.095, -0.205], C, G);
+        // 뒤 충돌 구조물, 후미등, 배기구
+        g.box(0, 0.3, -2.3, 0.1, 0.11, 0.34, C, G);
+        g.box(0, 0.3, -2.478, 0.07, 0.09, 0.016, LAMP, M.GLOW);
+        g.tube([[0, 0.43, -2.1], [0, 0.44, -2.27]], 0.05, DARK, M.MATTE, 10);
+        // 앞날개: 뒤로 젖혀진 날개판 세 장. 가운데는 노즈 아래로 지나가고, 나머지 두 장은 노즈 옆에서 끝판까지
+        const wing = (e, x) => {
+            const q = Math.abs(x) / 0.9, [a, b] = FW[e];
+            return [0, 0.5, 1].map(c => { const z = fwZ(e, x, c); return [x, lerp(a[2] + a[3] * q, b[2] + b[3] * q, c) - 0.012 * Math.sin(Math.PI * c), z, ...UV.fw(x, z)]; });
+        };
+        const out = [0.105, 0.2, 0.34, 0.5, 0.66, 0.8, 0.9];
+        g.plate([...out.map(x => -x).reverse(), 0, ...out].map(x => wing(0, x)), 0.014, W, P);
+        for (const s of [-1, 1]) {
+            for (const e of [1, 2]) g.plate(out.map(x => wing(e, s * x)), 0.012, W, P);
+            // 끝판(안쪽 면에는 반대쪽 끝판의 그림을 써서 글자가 뒤집히지 않게)과 발판
+            g.prism([[2.33, 0.05], [2.345, 0.13], [2.26, 0.21], [2.05, 0.26], [1.8, 0.275], [1.79, 0.05]], (z, y, d) => [s * (0.9 + d * 0.012), y, z, ...UV.fwe(d ? s : -s, z, y)], W, P);
+            g.prism([[0.9, 2.3], [0.98, 2.2], [0.98, 1.85], [0.9, 1.8]], (x, z, d) => [s * x, 0.05 + d * 0.012, z, ...UV.fw(s * x, z)], W, P);
+            // 뒷날개 끝판: 뒷바퀴 위로는 얕게 지나가고, 바퀴 뒤에서 아래로 깊어진다
+            g.prism([[-2.06, 0.755], [-2.06, 0.87], [-2.3, 0.895], [-2.585, 0.915], [-2.605, 0.5], [-2.56, 0.36], [-2.43, 0.33], [-2.39, 0.5], [-2.32, 0.62], [-2.2, 0.71]],
+                    (z, y, d) => [s * (0.6 + d * 0.014), y, z, ...UV.rwe(d ? s : -s, z, y)], W, P, [-2.47, 0.78]);
+        }
+        // 뒷날개: 아래 날개판과 가파른 윗 날개판. 윗면(앞·위에서 보이는 면)과 뒷면(뒤에서 보이는 면)의 그림이 따로다
+        let c0 = 0;
+        for (const sec of RW) {
+            const cs = sec.map((p, i) => i ? Math.hypot(p[0] - sec[i - 1][0], p[1] - sec[i - 1][1]) : 0).map((d, i, a) => c0 + a.slice(0, i + 1).reduce((x, y) => x + y, 0));
+            g.plate([-0.6, -0.3, 0, 0.3, 0.6].map(x => sec.map((p, i) => [x, p[1], p[0], ...UV.rwTop(x, cs[i]), ...UV.rwBack(x, cs[i])])), 0.016, W, P);
+            c0 = RW_GAP;
+        }
         // 헤일로
-        const ring = [];
-        for (let i = 0; i <= 16; i++) { const a = i / 16 * Math.PI; ring.push([Math.cos(a) * 0.36, 0.8 + Math.sin(a) * 0.17, -0.24 + Math.sin(a) * 0.8]); }
-        g.tube(ring, 0.023, HALO, P, 10);
-        g.tube([[0, 0.965, 0.555], [0, 0.88, 0.63], [0, 0.68, 0.76]], 0.017, HALO, P);
+        const hoop = Array.from({ length: 21 }, (_, i) => { const a = i / 20 * Math.PI, s = Math.sin(a); return [0.25 * Math.cos(a) + 0.09 * Math.sin(2 * a), 0.6 + 0.205 * Math.sqrt(s), -0.3 + 0.74 * s]; });
+        g.tube(hoop, 0.026, W, P, 10, t => UV.halo(t));
+        g.tube([[0, 0.805, 0.44], [0, 0.75, 0.5], [0, 0.52, 0.6]], 0.02, W, P, 8, () => UV.halo(0.5));
         // 스티어링 휠과 화면
-        g.box3([0, 0.75, 0.43], [0.13, 0, 0], [0, 0.055, -0.025], [0, 0.005, 0.012], K, M.MATTE);
-        g.box3([0, 0.76, 0.407], [0.05, 0, 0], [0, 0.022, -0.01], [0, 0.001, 0.0024], [0.1, 0.5, 0.3], M.GLOW);
+        const dy = HEAD_Y - 0.845;
+        g.box3([0, 0.75 + dy, 0.43], [0.13, 0, 0], [0, 0.055, -0.025], [0, 0.005, 0.012], K, M.MATTE);
+        g.box3([0, 0.76 + dy, 0.407], [0.05, 0, 0], [0, 0.022, -0.01], [0, 0.001, 0.0024], [0.1, 0.5, 0.3], M.GLOW);
         for (let k = -4; k <= 4; k++)
-            g.box3([k * 0.014, 0.789, 0.394], [0.005, 0, 0], [0, 0.0045, -0.002], [0, 0.001, 0.0024], k < -1 ? [0.1, 0.9, 0.3] : k < 2 ? [1, 0.15, 0.1] : [0.3, 0.45, 1], M.GLOW);
-        g.box(0, 1.03, -0.6, 0.2, 0.05, 0.1, BODY, M.MARK);                                                        // T-카메라(팀의 첫째 차는 검정, 둘째 차는 노랑)
+            g.box3([k * 0.014, 0.789 + dy, 0.394], [0.005, 0, 0], [0, 0.0045, -0.002], [0, 0.001, 0.0024], k < -1 ? [0.1, 0.9, 0.3] : k < 2 ? [1, 0.15, 0.1] : [0.3, 0.45, 1], M.GLOW);
         return g;
     }
     // 헬멧: 위쪽 절반은 달걀꼴, 아래쪽은 옆이 거의 곧게 내려오다 테두리에서 오므라든다(옆이 앞뒤보다 더 많이). 턱은 앞으로 내밀고 뒤 아래는 목 쪽으로 당긴다.
@@ -1156,7 +1870,7 @@
             const y = a < 90 ? Math.cos(a * RAD) : -0.97 * s, chin = 1 + 0.12 * smooth(0, 0.6, s) * smooth(0.3, 0.95, cb), neck = 1 - 0.1 * smooth(0.3, 1, s) * smooth(0.2, -0.7, cb);
             const wall = lerp(1 - 0.18 * Math.pow(s, 2.4), 1 - 0.3 * Math.pow(s, 1.8), sb * sb);
             const h = i > R ? 0 : (a < 90 ? Math.sin(a * RAD) : wall) * chin * neck, q = (i > R ? LID_MAX : a) / LID_MAX * LID_R;
-            id.push(g.v([0.127 * h * sb, 0.845 + 0.14 * y, 0.158 * h * cb], [1, 1, 1], M.HELMET, 0.5 + q * sb, 0.5 - q * cb));
+            id.push(g.v([0.127 * h * sb, HEAD_Y + 0.14 * y, 0.158 * h * cb], [1, 1, 1], M.HELMET, 0.5 + q * sb, 0.5 - q * cb));
         }
         for (let i = 0; i <= R; i++) for (let j = 0; j < S; j++) {
             const p = i * (S + 1) + j, q = p + S + 1;
@@ -1166,31 +1880,38 @@
     }
     function glovesMesh() {                     // 핸들을 잡은 장갑(운전석 시점에서는 헬멧 없이 이것만 그린다)
         const g = new Mesh();
-        for (const s of [-1, 1]) g.ball([s * 0.128, 0.752, 0.405], 0.044, [1, 1, 1], M.MARK, 1, 1.15, 1);
+        for (const s of [-1, 1]) g.ball([s * 0.128, HEAD_Y - 0.093, 0.405], 0.044, FULL, M.MARK, 1, 1.15, 1);
         return g;
     }
-    function wheelMesh() {                      // 축이 x, 가운데가 원점, 폭 1
-        const g = new Mesh(), S = 28, T = [0.045, 0.045, 0.05];
-        const ringAt = (x, r, c, m) => Array.from({ length: S }, (_, k) => { const a = k / S * Math.PI * 2; return g.v([x, Math.sin(a) * r, Math.cos(a) * r], c, m); });
-        const join = (a, b) => { for (let k = 0; k < S; k++) { const n = (k + 1) % S; g.i.push(a[k], a[n], b[n], a[k], b[n], b[k]); } };
-        join(ringAt(-0.42, WHEEL_R, T, M.MATTE), ringAt(0.42, WHEEL_R, T, M.MATTE));
+    function wheelMesh(S = 32) {                // 축이 x, 가운데가 원점, 폭 1. S 는 둘레를 나누는 수
+        const g = new Mesh(), T = [0.045, 0.045, 0.05];
+        const ring = (x, r, c, m) => Array.from({ length: S }, (_, k) => { const a = k / S * Math.PI * 2; return g.v([x, Math.sin(a) * r * WHEEL_R, Math.cos(a) * r * WHEEL_R], c, m); });
+        const skin = (pts, c, m) => pts.map(([x, r]) => ring(x, r, c, m)).forEach((b, i, all) => {
+            if (!i) return;
+            const a = all[i - 1];
+            for (let k = 0; k < S; k++) { const n = (k + 1) % S; g.i.push(a[k], a[n], b[n], a[k], b[n], b[k]); }
+        });
+        // 접지면과 둥근 어깨
+        skin([[-0.5, 0.9], [-0.488, 0.95], [-0.445, 0.985], [-0.37, 1], [0.37, 1], [0.445, 0.985], [0.488, 0.95], [0.5, 0.9]], T, M.MATTE);
         for (const s of [-1, 1]) {
-            join(ringAt(s * 0.42, WHEEL_R, T, M.MATTE), ringAt(s * 0.5, WHEEL_R * 0.94, T, M.MATTE));
-            join(ringAt(s * 0.5, WHEEL_R * 0.94, T, M.MATTE), ringAt(s * 0.5, WHEEL_R * 0.88, T, M.MATTE));
-            join(ringAt(s * 0.5, WHEEL_R * 0.88, BODY, M.MARK), ringAt(s * 0.5, WHEEL_R * 0.81, BODY, M.MARK));      // 컴파운드 색 띠
-            join(ringAt(s * 0.5, WHEEL_R * 0.81, T, M.MATTE), ringAt(s * 0.5, WHEEL_R * 0.66, T, M.MATTE));
-            // 휠 덮개: 도는 것이 보이게 살을 번갈아 조금 밝게
-            const c = g.v([s * 0.45, 0, 0], [0.1, 0.1, 0.11], M.GLOSS);
-            const rim = Array.from({ length: 20 }, (_, k) => { const a = k / 20 * Math.PI * 2, d = k % 4 < 2 ? 0.1 : 0.2; return g.v([s * 0.49, Math.sin(a) * WHEEL_R * 0.66, Math.cos(a) * WHEEL_R * 0.66], [d, d, d * 1.04], M.GLOSS); });
-            for (let k = 0; k < 20; k++) g.i.push(c, rim[k], rim[(k + 1) % 20]);
+            skin([[s * 0.5, 0.9], [s * 0.5, 0.865]], T, M.MATTE);
+            skin([[s * 0.5, 0.865], [s * 0.498, 0.8]], FULL, M.MARK);                                          // 컴파운드 색 띠
+            skin([[s * 0.498, 0.8], [s * 0.48, 0.7], [s * 0.455, 0.645]], T, M.MATTE);
+            skin([[s * 0.455, 0.645], [s * 0.462, 0.61]], [0.3, 0.3, 0.32], M.GLOSS);                               // 휠 테두리
+            // 휠 덮개: 도는 것이 보이게 살을 번갈아 조금 밝게, 가운데는 너트
+            const rim = Array.from({ length: S }, (_, k) => { const a = k / S * Math.PI * 2, d = k % (S / 4) < S / 8 ? 0.075 : 0.14; return g.v([s * 0.462, Math.sin(a) * WHEEL_R * 0.61, Math.cos(a) * WHEEL_R * 0.61], [d, d, d * 1.04], M.GLOSS); });
+            const hub = Array.from({ length: S }, (_, k) => { const a = k / S * Math.PI * 2, d = k % (S / 4) < S / 8 ? 0.075 : 0.14; return g.v([s * 0.475, Math.sin(a) * WHEEL_R * 0.16, Math.cos(a) * WHEEL_R * 0.16], [d, d, d * 1.04], M.GLOSS); });
+            for (let k = 0; k < S; k++) { const n = (k + 1) % S; g.i.push(rim[k], rim[n], hub[n], rim[k], hub[n], hub[k]); }
+            skin([[s * 0.475, 0.16], [s * 0.49, 0.1], [s * 0.492, 0]], [0.42, 0.42, 0.45], M.GLOSS);
         }
         return g;
     }
     function shadowMesh() {
         const g = new Mesh();
-        g.quad([-1.35, 0.02, 3.1], [1.35, 0.02, 3.1], [1.35, 0.02, -2.9], [-1.35, 0.02, -2.9], [0, 0, 0], M.SHADOW, [[-1, 1], [1, 1], [1, -1], [-1, -1]]);
+        g.quad([-1.35, 0.02, 2.85], [1.35, 0.02, 2.85], [1.35, 0.02, -3.0], [-1.35, 0.02, -3.0], [0, 0, 0], M.SHADOW, [[-1, 1], [1, 1], [1, -1], [-1, -1]]);
         return g;
     }
+
 
     // ---------------------------------------------------------------- 서킷과 주변 풍경
     const hashI = (a, b) => { let h = Math.imul(a + 374761393, 668265263) ^ Math.imul(b + 1, 1274126177); h = Math.imul(h ^ (h >>> 13), 1103515245); return (h ^ (h >>> 16)) >>> 0; };
@@ -1271,7 +1992,7 @@
             };
             const near = i => th.band && !pitSide(i) ? th.band : floor(i);              // 노면에 붙은 색 띠
             const edge = i => Math.min(w[i], HALF + KERB + (th.band ? 2.4 : 0));
-            strip(K(sg * HALF), K(sg * (HALF + KERB)), 0, 0.05, i => kerbOn(i) ? BODY : near(i), i => kerbOn(i) ? M.KERB : floorOf(near(i)));
+            strip(K(sg * HALF), K(sg * (HALF + KERB)), 0, 0.05, i => kerbOn(i) ? FULL : near(i), i => kerbOn(i) ? M.KERB : floorOf(near(i)));
             if (th.band) strip(K(sg * (HALF + KERB)), i => sg * edge(i), -0.02, -0.03, near, i => floorOf(near(i)));
             strip(i => sg * edge(i), i => sg * w[i], th.band ? -0.03 : -0.02, -0.08, floor, i => floorOf(floor(i)));
             strip(i => sg * w[i], i => sg * (w[i] + 7), -0.08, -0.7, K(th.ground), K(floorOf(th.ground)));
@@ -1322,7 +2043,7 @@
             const put = (d0, d1, lo, hi, m, c) => g.quad(at(i, sg * d0, lo), at(j, sg * d1, lo), at(j, sg * d1, hi), at(i, sg * d0, hi), c, m, [[s, 0], [e, 0], [e, hi - lo], [s, hi - lo]]);
             const r = pit && pit.sign === sg ? inPit(i) : null;
             put(w[i], w[j], -0.7, 1.05, M.WALL, scale(base, tone));
-            if (r == null) put(w[i], w[j], 1.05, street ? 4.4 : 3.4, M.FENCE, BODY);
+            if (r == null) put(w[i], w[j], 1.05, street ? 4.4 : 3.4, M.FENCE, FULL);
             else if (pit.at(r) > HALF + 6 && r > pit.from + 60 && r < pit.to - 60) {   // 노면과 피트레인 사이의 낮은 벽
                 const m = (HALF + pit.at(r) - 3) / 2;
                 put(m, m, -0.1, 1.05, M.WALL, [0.8, 0.8, 0.82]);
@@ -1370,7 +2091,7 @@
             for (const e of [-len / 2, 0, len / 2]) for (const d of [w, w + 8, w + 16]) { const c = add3(add3(o, r, d), f, e); if (!clear(c, HALF + 5) || !free(c)) return; }
             const P = (d, h, e) => { const p = add3(add3(o, r, w + d), f, e); p[1] += h; return p; };
             const a = -len / 2, b = len / 2;
-            g.quad(P(0, 1.6, a), P(0, 1.6, b), P(13, 9, b), P(13, 9, a), BODY, M.CROWD, [[0, 0], [len, 0], [len, 15], [0, 15]]);
+            g.quad(P(0, 1.6, a), P(0, 1.6, b), P(13, 9, b), P(13, 9, a), FULL, M.CROWD, [[0, 0], [len, 0], [len, 15], [0, 15]]);
             g.quad(P(0, -1, a), P(0, -1, b), P(0, 1.6, b), P(0, 1.6, a), [0.3, 0.32, 0.36], M.MATTE);
             g.quad(P(13, -1, a), P(13, -1, b), P(13, 12, b), P(13, 12, a), [0.42, 0.44, 0.48], M.MATTE);
             for (const e of [a, b]) g.quad(P(0, -1, e), P(13, -1, e), P(13, 9, e), P(0, 1.6, e), [0.36, 0.38, 0.42], M.MATTE);
@@ -1514,13 +2235,13 @@
     const FS = `#version 300 es
     precision highp float;
     in vec3 vW, vN, vC, vO; in vec2 vU; in float vL; flat in int vM;
-    uniform vec3 uEye, uTeam, uTeam2, uTeam3, uMark, uSun, uSunCol, uAmbUp, uAmbDn, uHaze, uSkyTop, uKerbA, uKerbB;
-    uniform float uLap, uNight, uTime, uLanes, uFog, uLidL;
-    uniform int uLivery;
+    uniform vec3 uEye, uMark, uSun, uSunCol, uAmbUp, uAmbDn, uHaze, uSkyTop, uKerbA, uKerbB;
+    uniform float uLap, uNight, uTime, uLanes, uFog, uLidL, uSkinL;
     uniform mediump sampler2DArray uLids;       // 모든 차의 헬멧 그림(작게), 층 번호는 uLidL
     uniform mediump sampler2D uLid;             // 내가 탄 차의 헬멧 그림(크게) — uLidL 이 음수일 때 쓴다
+    uniform mediump sampler2DArray uSkins;      // 모든 차의 도색 그림(작게), 층 번호는 uSkinL
+    uniform mediump sampler2D uSkin;            // 내가 탄 차의 도색 그림(크게) — uSkinL 이 음수일 때 쓴다
     out vec4 o;
-    const vec3 CARBON = vec3(0.045, 0.045, 0.05);
     float hash(vec2 p) { p = fract(p * vec2(123.34, 456.21)); p += dot(p, p + 45.32); return fract(p.x * p.y); }
     float noise(vec2 p) {
         vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -1528,73 +2249,6 @@
     }
     // 가는 줄무늬가 멀리서 반짝이지 않게 화면 픽셀 크기만큼 번지게 한다
     float band(float v, float a, float b, float w) { return smoothstep(a - w, a + w, v) - smoothstep(b - w, b + w, v); }
-
-    // 팀 도색. p 는 차체 좌표(x 오른쪽, y 위, z 앞), tag 는 부품 표시(흰색 차체 · 빨강 헤일로 · 초록 날개 · 파랑 거울)
-    vec3 livery(vec3 p, vec3 tag) {
-        vec3 A = uTeam, B = uTeam2, C = uTeam3;
-        float ax = abs(p.x);
-        float low = 1.0 - smoothstep(0.25, 0.3, p.y);                                       // 바닥 쪽
-        float side = smoothstep(0.38, 0.46, ax);                                            // 사이드포드 바깥면
-        float rear = 1.0 - smoothstep(-1.35, -0.75, p.z);                                   // 엔진 커버 뒤쪽
-        float top = smoothstep(0.66, 0.74, p.y) * (1.0 - smoothstep(-0.12, 0.05, p.z));     // 흡기구와 엔진 커버 윗부분
-        float plate = smoothstep(0.86, 0.9, ax) + step(p.z, 0.0) * smoothstep(0.49, 0.5, ax);   // 날개 끝판
-        vec3 c = A, halo = CARBON, mirror = A, w1 = CARBON, w2 = A;                           // 차체 · 헤일로 · 거울 · 날개 · 날개 끝판
-        if (uLivery == 1) {                     // 맥라렌: 주황 + 검은 옆구리 + 콕핏 옆 파란 판
-            c = mix(A, B, max(low, side * (1.0 - smoothstep(0.5, 0.6, p.y))));
-            c = mix(c, B, rear * (1.0 - smoothstep(0.6, 0.75, p.y)));
-            c = mix(c, C, band(ax, 0.3, 0.62, 0.02) * band(p.z, -0.3, 0.5, 0.03) * step(0.55, p.y));
-        } else if (uLivery == 2) {              // 레드불: 짙은 파랑 + 노란 코끝 + 엔진 커버의 노란 원
-            c = mix(A, C, smoothstep(2.28, 2.4, p.z));
-            c = mix(c, C, (1.0 - smoothstep(0.17, 0.2, length(vec2(p.z + 0.8, (p.y - 0.6) * 1.2)))) * step(0.15, ax) * step(ax, 0.27));
-            c = mix(c, B, band(p.y, 0.32, 0.36, 0.008) * step(0.3, ax));
-            w1 = A; w2 = mix(A, B, step(p.z, 0.0));
-        } else if (uLivery == 3) {              // 메르세데스: 위는 은색, 아래는 검정, 경계에 청록 줄
-            float h = 0.44 + 0.05 * sin(p.z * 1.3);
-            c = mix(B, A, smoothstep(h - 0.02, h + 0.02, p.y));
-            c = mix(c, B, rear * 0.9);
-            c = mix(c, C, band(p.y, h - 0.04, h - 0.012, 0.006));
-            w1 = B; w2 = C; mirror = C;
-            halo = mix(CARBON, C, smoothstep(0.47, 0.52, p.z) * smoothstep(0.93, 0.95, p.y));   // 헤일로 앞머리만 청록
-        } else if (uLivery == 4) {              // 페라리: 빨강 + 흰 엔진 커버 윗부분 + 검은 날개
-            c = mix(A, B, top);
-            w1 = C; w2 = A; halo = A;
-        } else if (uLivery == 5) {              // 윌리엄스: 파랑 + 흰 엔진 커버 + 하늘색 옆구리
-            c = mix(A, B, top);
-            c = mix(c, C, side * band(p.z, -0.9, 0.4, 0.2) * (1.0 - low));
-            c = mix(c, B, band(p.y, 0.3, 0.33, 0.008) * step(0.3, ax));
-            w1 = B; w2 = A;
-        } else if (uLivery == 6) {              // 애스턴 마틴: 초록 + 사이드포드 위 형광 줄
-            c = mix(A, B, max(rear * 0.8, low));
-            c = mix(c, C, band(p.y, 0.575, 0.6, 0.008) * step(0.3, ax) * step(p.z, 0.7));
-            w1 = A; w2 = mix(A, C, band(p.y, 0.24, 0.3, 0.01)); mirror = C;
-        } else if (uLivery == 7) {              // 알핀: 파랑 + 분홍 옆구리와 뒤쪽
-            c = mix(A, B, max(side * (1.0 - low), rear));
-            c = mix(c, C, low);
-            w1 = A; w2 = B; halo = B; mirror = B;
-        } else if (uLivery == 8) {              // 레이싱 불스: 흰색 + 옆구리의 파란 물결
-            c = mix(A, B, side * band(p.y + 0.12 * sin(p.z * 2.2), 0.3, 0.46, 0.02));
-            c = mix(c, B, low);
-            c = mix(c, C, band(p.z, -1.25, -1.0, 0.01) * step(0.62, p.y));
-            w1 = B; w2 = A;
-        } else if (uLivery == 9) {              // 아우디: 앞은 은색, 뒤는 붉은색(비스듬히 나뉜다)
-            c = mix(A, B, 1.0 - smoothstep(-0.75, -0.6, p.z + (p.y - 0.5) * 0.9));
-            c = mix(c, C, low);
-            w1 = p.z > 0.0 ? C : B; w2 = p.z > 0.0 ? A : B;
-        } else if (uLivery == 10) {             // 하스: 흰색 + 검은 노즈 옆 + 빨간 줄
-            c = mix(A, C, max(low, band(p.z, 1.1, 2.3, 0.05) * step(0.1, ax)));
-            c = mix(c, B, band(p.y, 0.5, 0.56, 0.01) * side);
-            c = mix(c, B, rear * step(0.62, p.y));
-            w1 = C; w2 = B;
-        } else if (uLivery == 11) {             // 캐딜락: 왼쪽은 흰색, 오른쪽은 검정
-            c = mix(A, B, smoothstep(-0.03, 0.03, p.x));
-            c = mix(c, C, band(p.y, 0.3, 0.325, 0.006) * step(0.3, ax));
-            w1 = c; w2 = c; mirror = c;
-        } else c = mix(A, CARBON, low);         // 표에 없는 팀: 팀 색 + 검은 바닥
-        if (tag.r > 0.5 && tag.g < 0.5) return halo;
-        if (tag.b > 0.5 && tag.r < 0.5) return mirror;
-        if (tag.g > 0.5 && tag.r < 0.5) return mix(w1, w2, clamp(plate, 0.0, 1.0));
-        return c;
-    }
 
     void main() {
         vec3 V = uEye - vW; float dist = length(V); V /= dist;
@@ -1656,7 +2310,7 @@
             c = mix(c, vec3(0.16, 0.22, 0.3) * (0.7 + 0.7 * h), win); gloss = win * 0.3;
             // 밤에는 불 켜진 창이 보인다. 멀리서는 창 하나하나 대신 평균 밝기로
             glow = (step(0.45, h) * mix(vec3(1.0, 0.8, 0.5), vec3(0.65, 0.85, 1.0), step(0.85, h)) * win * 0.9 + vec3(0.5, 0.42, 0.3) * 0.22 * blur * wallK) * uNight;
-        } else if (vM == ${M.PAINT}) { c = livery(vO, vC); gloss = 0.55; }
+        } else if (vM == ${M.PAINT}) { c = (uSkinL < 0.0 ? texture(uSkin, vU) : texture(uSkins, vec3(vU, uSkinL))).rgb; gloss = 0.55; }      // 팀 도색은 그림에서
         else if (vM == ${M.GLOSS}) gloss = 0.4;
         else if (vM == ${M.MARK}) { c = uMark; gloss = 0.2; }
         else if (vM == ${M.HELMET}) { vec4 t = uLidL < 0.0 ? texture(uLid, vU) : texture(uLids, vec3(vU, uLidL)); c = t.rgb; gloss = t.a; }   // 색은 그림에서, 반들거림은 알파에서
@@ -1726,10 +2380,10 @@
     // onboard 는 중계 화면의 온보드처럼 흡기구 위 카메라에서 헬멧 너머로 내려다본다
     // look 이 있으면 그 자리(차 기준)를 바라본다 — front 는 차 앞에서 돌아보며 도색을, face 는 운전석 바로 앞에서 헤일로 사이로 헬멧을 보여 준다
     const CAMERAS = {
-        onboard: { eye: [0, 1.22, -0.5], down: 0.27, fov: 50 },
-        cockpit: { eye: [0, 0.86, 0.03], down: 0.06, fov: 64, hideHelmet: true },
-        face: { eye: [0.24, 0.87, 1.05], look: [0, 0.875, 0], fov: 32 },
-        chase: { eye: [0, 2.3, -7.6], down: 0.13, fov: 56, loose: true },
+        onboard: { eye: [0, 1.07, -0.45], down: 0.27, fov: 50 },
+        cockpit: { eye: [0, HEAD_Y + 0.015, 0.03], down: 0.06, fov: 64, hideHelmet: true },
+        face: { eye: [0.24, HEAD_Y + 0.025, 1.05], look: [0, HEAD_Y + 0.03, 0], fov: 32 },
+        chase: { eye: [0, 1.95, -6.5], down: 0.14, fov: 56, loose: true },
         front: { eye: [1.9, 1.05, 4.7], look: [0, 0.5, 0.2], fov: 40 },
         heli: { eye: [0, 24, -24], down: 0.72, fov: 48, loose: true },
     };
@@ -1743,12 +2397,14 @@
         if (!gl) return null;
         const main = program(gl, VS, FS), sky = program(gl, SKY_VS, SKY_FS), empty = gl.createVertexArray();
         const car = carMesh().upload(gl), helmet = helmetMesh().upload(gl), gloves = glovesMesh().upload(gl), wheel = wheelMesh().upload(gl), shadow = shadowMesh().upload(gl);
+        const carFar = carMesh(true).upload(gl), wheelFar = wheelMesh(12).upload(gl);          // 60m 밖의 차는 성긴 메시로
         const ctx = hud.getContext('2d');
         const calm = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
         const st = { R: null, world: null, fx: null, num: null, cam: 'onboard', raf: 0, t: 0, last: 0, spin: {}, eye: null, map: null, lost: false };
 
-        // 헬멧 그림: 모든 차의 것은 작게 그려 한 묶음(층마다 한 대)으로, 내가 탄 차의 것은 크게 따로 올린다
+        // 헬멧과 도색 그림: 모든 차의 것은 작게 그려 한 묶음(층마다 한 대)으로, 내가 탄 차의 것은 크게 따로 올린다
         const lids = { far: new Lid(LID_FAR), near: new Lid(LID_NEAR), all: null, mine: gl.createTexture(), who: null };
+        const skins = { far: new Skin(SKIN_FAR), near: new Skin(SKIN_NEAR), all: null, mine: gl.createTexture() };
         const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
         const soften = target => {
             gl.generateMipmap(target);
@@ -1756,13 +2412,20 @@
             gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
             if (aniso) gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
         };
-        function paintAll(list) {               // 묶음 텍스처는 크기를 바꿀 수 없어 녹화가 바뀔 때마다 새로 만든다
-            if (lids.all) gl.deleteTexture(lids.all);
-            lids.all = gl.createTexture(); lids.who = null;
-            gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, lids.all);
-            gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(LID_FAR) + 1, gl.RGBA8, LID_FAR, LID_FAR, Math.max(1, list.length));
-            list.forEach((o, i) => { o.lid = i; gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, LID_FAR, LID_FAR, 1, gl.RGBA, gl.UNSIGNED_BYTE, paintLid(lids.far, o.helmet)); });
+        // 묶음 텍스처는 크기를 바꿀 수 없어 녹화가 바뀔 때마다 새로 만든다. draw(o, i) 는 i 번째 층에 올릴 그림을 돌려준다
+        function stack(unit, old, size, list, draw) {
+            if (old) gl.deleteTexture(old);
+            const tex = gl.createTexture();
+            gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D_ARRAY, tex);
+            gl.texStorage3D(gl.TEXTURE_2D_ARRAY, Math.log2(size) + 1, gl.RGBA8, size, size, Math.max(1, list.length));
+            list.forEach((o, i) => gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, 0, 0, 0, i, size, size, 1, gl.RGBA, gl.UNSIGNED_BYTE, draw(o, i)));
             soften(gl.TEXTURE_2D_ARRAY);
+            return tex;
+        }
+        function paintAll(list) {
+            lids.who = null;
+            lids.all = stack(0, lids.all, LID_FAR, list, (o, i) => { o.layer = i; return paintLid(lids.far, o.helmet); });
+            skins.all = stack(2, skins.all, SKIN_FAR, list, o => paintSkin(skins.far, o.paint, o.num));
         }
         function paintMine(o) {
             lids.who = o ? o.num : null;
@@ -1770,9 +2433,13 @@
             if (o) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, LID_NEAR, LID_NEAR, 0, gl.RGBA, gl.UNSIGNED_BYTE, paintLid(lids.near, o.helmet));
             else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 178]));
             soften(gl.TEXTURE_2D);
+            gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, skins.mine);
+            if (o) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paintSkin(skins.near, o.paint, o.num));
+            else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([128, 128, 128, 255]));
+            soften(gl.TEXTURE_2D);
         }
         paintAll([]); paintMine(null);
-        gl.useProgram(main.p); gl.uniform1i(main.u.uLids, 0); gl.uniform1i(main.u.uLid, 1);
+        gl.useProgram(main.p); gl.uniform1i(main.u.uLids, 0); gl.uniform1i(main.u.uLid, 1); gl.uniform1i(main.u.uSkins, 2); gl.uniform1i(main.u.uSkin, 3);
 
         function setReplay(data) {
             for (const k of ['world', 'fx']) if (st[k]) { gl.deleteVertexArray(st[k].vao); gl.deleteBuffer(st[k].vb); gl.deleteBuffer(st[k].ib); st[k] = null; }
@@ -1890,31 +2557,31 @@
             gl.uniform3fv(U.uKerbA, R.theme.kerb[0]); gl.uniform3fv(U.uKerbB, R.theme.kerb[1]);
             const put = (m, M4) => { gl.uniformMatrix4fv(U.uM, false, M4); gl.bindVertexArray(m.vao); gl.drawElements(gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0); };
             gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D_ARRAY, lids.all); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, lids.mine);
+            gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D_ARRAY, skins.all); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, skins.mine);
 
             const seen = poses.filter(p => p === me || Math.hypot(p.p[0] - cam.eye[0], p.p[2] - cam.eye[2]) < 700);
             for (const p of seen) {
-                const o = p.o, near = Math.hypot(p.p[0] - cam.eye[0], p.p[2] - cam.eye[2]) < 220, n = Number(o.num), body = basis(p.r, p.u, p.f, p.p);
-                gl.uniform1i(U.uLivery, o.paint.id); gl.uniform3fv(U.uTeam, o.paint.a); gl.uniform3fv(U.uTeam2, o.paint.b); gl.uniform3fv(U.uTeam3, o.paint.c);
-                gl.uniform3fv(U.uMark, o.tcam);
-                put(car, body);
+                const o = p.o, far = Math.hypot(p.p[0] - cam.eye[0], p.p[2] - cam.eye[2]), near = far < 220, fine = p === me || far < 60, n = Number(o.num), body = basis(p.r, p.u, p.f, p.p);
+                if (p === me && lids.who !== o.num) paintMine(o);             // 탄 차가 바뀌면 그 차의 도색과 헬멧을 크게 다시 그린다
+                gl.uniform1f(U.uSkinL, p === me ? -1 : o.layer); gl.uniform3fv(U.uMark, o.tcam);
+                put(fine ? car : carFar, body);
                 if (near) {
                     gl.uniform3fv(U.uMark, o.paint.a);                          // 장갑은 팀 색
                     put(gloves, body);
                     if (!(p === me && cam.C.hideHelmet)) {
-                        if (p === me && lids.who !== o.num) paintMine(o);         // 탄 차가 바뀌면 그 헬멧을 크게 다시 그린다
-                        gl.uniform1f(U.uLidL, p === me ? -1 : o.lid);
+                        gl.uniform1f(U.uLidL, p === me ? -1 : o.layer);
                         put(helmet, body);
                     }
                 }
                 gl.uniform3fv(U.uMark, TYRE[tyreAt(R, o.num, sec)] || NO_TYRE);
                 st.spin[n] = ((st.spin[n] || 0) + p.v * dt / WHEEL_R * (playing ? 1 : 0)) % (Math.PI * 2);
                 const c = Math.cos(st.spin[n]), s = Math.sin(st.spin[n]);
-                const steer = clamp(Math.atan(p.curv * AXLE * 2) * 1.6, -0.35, 0.35);
+                const steer = clamp(Math.atan(p.curv * (FRONT - REAR)) * 1.6, -0.35, 0.35);
                 for (const [x, z, w] of WHEELS) {
                     let r = p.r, f = p.f;
                     if (z > 0) { r = norm(add3(p.r, p.f, -steer)); f = norm(add3(p.f, p.r, steer)); }
                     const up = [0, 1, 2].map(k => p.u[k] * c + f[k] * s), fw = [0, 1, 2].map(k => f[k] * c - p.u[k] * s);
-                    put(wheel, basis(r.map(v => v * w), up, fw, add3(add3(add3(p.p, p.r, x), p.u, WHEEL_R), p.f, z)));
+                    put(fine ? wheel : wheelFar, basis(r.map(v => v * w), up, fw, add3(add3(add3(p.p, p.r, x), p.u, WHEEL_R), p.f, z)));
                 }
             }
             // 풍경은 차 다음에(차에 가려진 부분을 다시 칠하지 않게), 비치는 것(철망·그림자)은 섞어서
@@ -2032,5 +2699,5 @@
         };
     }
 
-    window.Onboard3D = { create, CAMERAS, _: { readReplay, carAt, lineAt, themeOf, lightAt, liveryOf, helmetOf, tyreAt, Lid, paintLid, helmetMesh } };
+    window.Onboard3D = { create, CAMERAS, _: { readReplay, carAt, lineAt, themeOf, lightAt, liveryOf, helmetOf, tyreAt, Lid, paintLid, helmetMesh, Skin, paintSkin, carMesh, wheelMesh, WHEELS, WHEEL_R } };
 })();

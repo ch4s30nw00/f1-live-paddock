@@ -121,16 +121,31 @@ def test_셰이더가_쓰는_재질이_모두_정의돼_있다():
     assert set(re.findall(r"\bM\.([A-Z]+)\b", js)) <= names
 
 
-def test_팀_도색_번호마다_칠하는_코드가_있다():
-    """표에는 있는데 셰이더에 없는 번호는 조용히 '팀 색 한 가지'로 칠해진다."""
-    rows = re.findall(r"^\s*\[/(.+?)/i, (\d+), \[", _table("LIVERIES", "]"), re.M)
-    ids = [int(n) for _, n in rows]
-    assert len(ids) == 11 and sorted(ids) == list(range(1, 12))
-    assert {int(n) for n in re.findall(r"uLivery == (\d+)", JS)} == set(ids)
-    # 2026 시즌 11개 팀 이름이 각각 정확히 한 줄에 걸린다
-    for team in ["McLaren", "Red Bull Racing", "Mercedes", "Ferrari", "Williams", "Aston Martin", "Alpine",
-                 "Racing Bulls", "Audi", "Haas F1 Team", "Cadillac"]:
-        assert sum(bool(re.search(pat, team, re.I)) for pat, _ in rows) == 1, team
+TEAMS_2026 = ["McLaren", "Red Bull Racing", "Mercedes", "Ferrari", "Williams", "Aston Martin", "Alpine",
+              "Racing Bulls", "Audi", "Haas F1 Team", "Cadillac"]
+
+
+def test_팀마다_도색_그림이_있다():
+    """표에 없는 팀은 조용히 '팀 색 한 가지'로 칠해진다. 2026 시즌 11개 팀 이름이 각각 정확히 한 줄에 걸려야 한다."""
+    table = _table("LIVERIES", "]")
+    rows = re.findall(r"^        \[/(.+?)/i, \[[^\]]+\], '#[0-9a-f]{6}', \(S, n\) => \{$", table, re.M)
+    assert len(rows) == 11
+    for team in TEAMS_2026:
+        assert sum(bool(re.search(pat, team, re.I)) for pat in rows) == 1, team
+
+
+def test_도색_붓질이_없는_자리를_부르지_않는다():
+    """없는 자리 이름을 부르면 그 차를 칠하다 멈춰 3D 화면 전체가 뜨지 않는다."""
+    sites = set(re.findall(r"(\w+): s =>", _table("SITE", "}")))
+    charts = set(re.findall(r"(\w+): \[", _table("ATLAS", "}")))
+    paint = _table("LIVERIES", "]") + re.search(r"function plainSkin\(S, n\) \{.*?\n    \}", JS, re.S).group(0)
+    used = set(re.findall(r"\bS\.(?:fill|line|fade)\('(\w+)'", paint)) | set(re.findall(r"\bS\.(?:name|num)\((?:'[^']*'|n), '(\w+)'", paint))
+    assert len(used) >= 8 and used <= sites | {"rwTop", "rwBack"}, used - sites
+    for name in set(re.findall(r"\bS\.patch\('(\w+)'", paint)):
+        assert name in charts or {name + "R", name + "L"} <= charts, name
+    skin = re.search(r"\n    class Skin \{\n(.*?)\n    \}\n", JS, re.S).group(1)
+    brushes = set(re.findall(r"^        (\w+)\(", skin, re.M))
+    assert set(re.findall(r"\bS\.(\w+)\(", paint)) <= brushes
 
 
 GRID_2026 = "NOR PIA VER HAD RUS ANT LEC HAM ALB SAI ALO STR GAS COL LAW LIN HUL BOR BEA CAM PER BOT".split()
@@ -161,12 +176,43 @@ def test_헬멧_그림이_없는_붓질을_부르지_않는다():
         assert re.search(rf"^    (?:function {helper}\(|const {helper} = )", JS, re.M), helper
 
 
-def test_헬멧에는_번호_말고_글자를_쓰지_않는다():
-    """스폰서·팀 로고와 글자는 그리지 않는다. 글자를 찍는 붓질에는 드라이버 번호만 넘긴다."""
+# 2026년 차와 헬멧에 실제로 붙어 있지만 이 사이트에는 적지 않는 상표: 주류, 가상자산·차액거래, 도박·복권, 담배
+LEFT_OUT = ["Heineken", "Player 0.0", "Jack Daniel", "Peroni", "Michelob", "Glenfiddich", "Singha", "Jim Beam", "Johnnie Walker",
+            "OKX", "Gate", "Kraken", "Coinbase", "Circle", "eToro", "NEXO", "ZOOMEX", "BingX", "Core Scientific", "Crypto.com", "Bybit", "FxPro",
+            "allwyn", "betway", "Jackpot City", "Stake", "VELO", "ZYN"]
+
+
+def test_후원사는_로고_없이_이름만_적는다():
+    """후원사·팀 로고 그림은 그리지 않는다. 글자는 이름을 적는 붓으로만 찍고, 헬멧 무늬에는 드라이버 번호만 넘긴다."""
     painters = _table("HELMETS", "}")
     texts = re.findall(r"\bL\.(?:num|top)\(([^,]+),", painters)
     assert len(texts) >= 15 and set(texts) == {"n"}
-    assert "fillText" not in painters and "strokeText" not in painters
+    liveries = _table("LIVERIES", "]")
+    for block in (painters, _table("LID_NAMES", "}"), liveries):
+        assert "fillText" not in block and "strokeText" not in block and "drawImage" not in block
+    # 붓 두 개(차의 Skin.write, 헬멧의 Lid.name)는 모든 이름을 같은 평범한 글꼴로 찍는다
+    assert re.search(r"NAME_FONT = '700 100px Arial, Helvetica, sans-serif'", JS)
+    assert len(re.findall(r"`700 \$\{px\}px Arial, Helvetica, sans-serif`", JS)) == 2
+    for team in liveries.split("\n        [/")[1:]:
+        assert len(re.findall(r"\bS\.name\('", team)) >= 8, team[:30]
+
+
+def test_적지_않기로_한_상표가_들어_있지_않다():
+    names = re.findall(r"\b[SL]\.names?\('([^']+)'", JS)
+    assert len(names) > 150 and len(set(names)) > 60
+    for name in set(names):
+        for brand in LEFT_OUT:
+            assert not re.search(rf"(?<![a-z]){re.escape(brand)}(?![a-z])", name, re.I), (name, brand)
+
+
+def test_헬멧마다_후원사_이름이_있다():
+    table = _table("LID_NAMES", "}")
+    keys = set(re.findall(r"\b([A-Z]{3}): ", table))
+    assert set(GRID_2026) <= keys <= set(re.findall(r"^        ([A-Z]{3}): \[", _table("HELMETS", "}"), re.M))
+    lid = re.search(r"\n    class Lid \{\n(.*?)\n    \}\n", JS, re.S).group(1)
+    brushes = set(re.findall(r"^        (\w+)\(", lid, re.M))
+    start = JS.index("const STRIP = ")
+    assert set(re.findall(r"\bL\.(\w+)\(", JS[start:JS.index("function helmetOf", start)])) <= brushes & {"name", "names"}
 
 
 def test_서킷_분위기_표가_어긋나지_않는다():
