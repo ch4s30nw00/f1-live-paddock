@@ -39,6 +39,20 @@ FastAPI + SQLite + 바닐라 JS로 만들었고, 외부 F1 데이터 API(OpenF1,
 | ![드라이버 순위](docs/screenshots/standings.jpg) | ![선수 라인업](docs/screenshots/lineup.jpg) |
 | ![경기 일정](docs/screenshots/schedule.jpg) | ![홈](docs/screenshots/home.jpg) |
 
+### 3D 온보드
+
+타이밍 보드에서 **3D 온보드**를 누르면 다시보기를 고른 드라이버의 차에 탄 시점으로 볼 수 있습니다.
+
+| 온보드 | 뒤에서 |
+|---|---|
+| ![3D 온보드 화면: 조지 러셀의 차에서 앞의 레드불 두 대를 보는 시점](docs/screenshots/onboard-3d.jpg) | ![뒤에서 보는 시점: 출발 직후의 샤를 르클레르](docs/screenshots/onboard-3d-chase.jpg) |
+
+- **시점 네 가지** — 온보드 · 운전석 · 뒤에서 · 위에서. 전체 화면도 됩니다.
+- **드라이버 바꾸기** — 드라이버 버튼이나 순위표의 줄을 누르면 그 차로 옮겨 탑니다.
+- **화면 표시** — 속도 · 기어 · 회전수, 앞차와의 간격, 주변 차 이름표, 작은 지도.
+- **실제 데이터** — 차의 위치와 속도, 서킷 모양과 고저차. 벽 · 관중석 · 나무 · 차의 세부 모양과 나란히 달릴 때의 좌우 간격은 데이터에 없어 지어낸 것입니다.
+- 다시보기에서만 됩니다. 녹화가 없으면 `python build_recordings.py` 로 최근 3개 레이스를 받으세요.
+
 ## 아키텍처
 
 ```mermaid
