@@ -190,6 +190,28 @@
         .trackmap-wrap { flex: 1 1 340px; min-width: 300px; min-height: 320px; max-height: 470px; border: 1px solid var(--border); border-radius: var(--r2); background: var(--bg); position: relative; overflow: hidden; }
         .trackmap-wrap canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
         .trackmap-label { position: absolute; top: var(--s3); left: var(--s4); color: var(--text-3); font-size: var(--fs-2xs); letter-spacing: 1px; text-transform: uppercase; pointer-events: none; font-weight: 600; }
+        /* 3D 온보드 */
+        .view-toggle { margin: 0 0 var(--s3); }
+        .ob-wrap { margin-bottom: var(--s4); border: 1px solid var(--border); border-radius: var(--r2); background: var(--bg); overflow: hidden; }
+        .ob-stage { position: relative; height: min(62vh, 560px); min-height: 300px; background: #0d0d10; }
+        .ob-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+        .ob-stage canvas + canvas { pointer-events: none; }
+        .ob-msg { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--s5); text-align: center; color: var(--text-2); font-size: var(--fs-md); line-height: 1.6; background: #0d0d10; word-break: keep-all; }
+        .ob-msg[hidden] { display: none; }
+        .ob-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2); padding: var(--s3); border-top: 1px solid var(--border); }
+        .ob-cams { display: flex; flex-wrap: wrap; gap: var(--s1); }
+        .ob-bar .spacer { flex: 1; }
+        .ob-drivers { display: flex; gap: var(--s1); overflow-x: auto; margin: 0 var(--s3) var(--s3); padding-bottom: var(--s1); scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; }
+        .ob-drv { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); border-radius: var(--r1); padding: var(--s1) var(--s2); font: 600 var(--fs-sm) inherit; font-family: inherit; cursor: pointer; }
+        .ob-drv i { width: 3px; height: 12px; border-radius: 1px; background: var(--team); }
+        .ob-drv:hover { color: var(--text); border-color: var(--border-2); }
+        .ob-drv.active { color: var(--text); background: var(--surface-3); border-color: var(--team); }
+        .ob-note { margin: 0; padding: 0 var(--s3) var(--s3); color: var(--text-3); font-size: var(--fs-sm); line-height: 1.5; word-break: keep-all; }
+        .ob-wrap:fullscreen { display: flex; flex-direction: column; border: none; border-radius: 0; }
+        .ob-wrap:fullscreen .ob-stage { flex: 1; height: auto; }
+        .ob-wrap:fullscreen .ob-note { display: none; }
+        #board-body.ob-on tr { cursor: pointer; }
+        #board-body tr.ob-sel td { background: var(--surface-3); }
         .timing-table { width: 100%; border-collapse: collapse; font-size: var(--fs-md); }
         .timing-table th { position: sticky; top: 0; background: var(--surface-2); color: var(--text-3); font-size: var(--fs-2xs); text-transform: uppercase; letter-spacing: .8px; padding: var(--s2); text-align: left; z-index: 1; border-bottom: 1px solid var(--border-2); }
         .timing-table td { padding: var(--s2); border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -726,7 +748,27 @@
                     <label for="replay-select">경기 선택</label>
                     <select id="replay-select" class="source-select" onchange="onSelectChange()"></select>
                 </div>
+                <div class="seg-toggle view-toggle" id="view-toggle">
+                    <button id="view-2d" class="active" aria-pressed="true" onclick="obToggle(false)">서킷 맵</button>
+                    <button id="view-3d" aria-pressed="false" onclick="obToggle(true)">3D 온보드</button>
+                </div>
                 <div id="rc-banner" class="rc-banner" style="display:none;"></div>
+                <div class="ob-wrap" id="ob-wrap" hidden>
+                    <div class="ob-stage">
+                        <canvas id="ob-gl"></canvas>
+                        <canvas id="ob-hud"></canvas>
+                        <div class="ob-msg" id="ob-msg">3D 화면을 준비하는 중...</div>
+                    </div>
+                    <div class="ob-bar">
+                        <div class="ob-cams" id="ob-cams"></div>
+                        <span class="spacer"></span>
+                        <button class="tel-chip" onclick="obStep(-1)">◀ 앞 순위</button>
+                        <button class="tel-chip" onclick="obStep(1)">뒤 순위 ▶</button>
+                        <button class="tel-chip" id="ob-full" onclick="obFullscreen()">전체 화면</button>
+                    </div>
+                    <div class="ob-drivers" id="ob-drivers"></div>
+                    <p class="ob-note">차의 위치·속도와 서킷 모양·고저차는 실제 데이터입니다. 나란히 달릴 때의 좌우 간격, 벽·관중석·나무, 차의 세부 모양은 분위기를 내려고 그린 것이라 실제와 다릅니다.</p>
+                </div>
                 <div class="live-layout">
                 <div class="trackmap-wrap" id="trackmap-wrap" style="display:none;">
                     <canvas id="trackmap"></canvas>
@@ -2044,10 +2086,11 @@
         const hasTelemetry = cars.some(c => (c.speed || 0) > 0 || (c.rpm || 0) > 0);
         document.getElementById('timing-table').classList.toggle('no-telem', !hasTelemetry);
         const seg = (s) => `<span class="seg ${s || ''}"></span>`;
+        obDrivers(cars);
         body.innerHTML = cars.map(c => {
             const m = driverMeta[c.num] || { acronym: '#' + c.num, team: '', color: '888888' };
             return `
-                <tr>
+                <tr data-num="${Number(c.num)}" class="${ob.on && String(c.num) === ob.num ? 'ob-sel' : ''}">
                     <td class="pos-num">${c.pos ?? '-'}</td>
                     <td><div class="drv"><span class="team-bar" style="background:#${m.color}"></span>${drvLink(drvIdOfCode(m.acronym), esc(m.acronym))}</div></td>
                     <td class="gap-col">${c.gap}</td>
@@ -2134,7 +2177,7 @@
             d.t0 = now; d.dur = Math.max(50, dur * 1000);
             d.color = '#' + (m.color || '888888');
             d.acr = m.acronym || ('#' + c.num);
-            d.pos = c.pos;
+            d.pos = c.pos; d.num = String(c.num);
             if (!tmap.track) {                     // 외곽선 없음 → 궤적을 쌓아 트랙 형성
                 const tr = tmap.trails[c.num] || (tmap.trails[c.num] = []);
                 const last = tr[tr.length - 1];
@@ -2208,6 +2251,10 @@
         for (const d of dots) {
             const [x, y] = tmapDotPos(d, now);
             const px = X(x), py = Y(y);
+            if (ob.on && d.num === ob.num) {       // 3D 로 보고 있는 차
+                ctx.beginPath(); ctx.arc(px, py, r * 1.9, 0, Math.PI * 2);
+                ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.5, r * 0.4); ctx.stroke();
+            }
             ctx.beginPath();
             ctx.arc(px, py, r, 0, Math.PI * 2);
             ctx.fillStyle = d.color; ctx.fill();
@@ -2220,8 +2267,127 @@
         }
     }
 
+    // ---- 3D 온보드: 그리기는 static/onboard3d.js 가 한다. 처음 켤 때만 불러온다 --------
+    const OB_CAMS = [['onboard', '온보드'], ['cockpit', '운전석'], ['chase', '뒤에서'], ['heli', '위에서']];
+    const ob = { on: false, num: null, cam: 'onboard', view: null, data: null, order: [], loading: null };
+
+    function obMsg(text) {
+        const el = document.getElementById('ob-msg');
+        el.hidden = !text;
+        if (text) el.textContent = text;
+    }
+
+    function obToggle(on) {
+        ob.on = on;
+        for (const [id, sel] of [['view-2d', !on], ['view-3d', on]]) {
+            const b = document.getElementById(id);
+            b.classList.toggle('active', sel); b.setAttribute('aria-pressed', sel);
+        }
+        document.getElementById('ob-wrap').hidden = !on;
+        document.getElementById('board-body').classList.toggle('ob-on', on);
+        if (on) { obCams(); obSync(); }
+        else {
+            if (document.fullscreenElement) document.exitFullscreen();
+            if (ob.view) ob.view.stop();
+        }
+        if (player.data) renderLiveBoard(player.data.frames[player.idx].cars);     // 고른 줄 표시를 맞춘다
+    }
+
+    function obScript() {
+        if (!ob.loading) ob.loading = new Promise((ok, fail) => {
+            const s = document.createElement('script');
+            s.src = '/static/onboard3d.js'; s.onload = ok;
+            s.onerror = () => { ob.loading = null; s.remove(); fail(new Error('onboard3d.js')); };
+            document.head.appendChild(s);
+        });
+        return ob.loading;
+    }
+
+    // 지금 고른 경기를 3D 화면에 맞춘다(켤 때, 경기를 바꿀 때)
+    async function obSync() {
+        if (!ob.on) return;
+        const data = player.data;
+        if (!data || liveMode) {
+            if (ob.view) ob.view.stop();
+            ob.data = null;
+            return obMsg(liveMode ? '3D 온보드는 다시보기에서 볼 수 있어요. 라이브 중에는 차 위치가 드문드문 와서 온보드로 그릴 수 없습니다.'
+                : '다시보기를 고르면 3D 화면이 나옵니다.');
+        }
+        if (ob.data !== data) {
+            obMsg('서킷을 만드는 중...');
+            try {
+                await obScript();
+                await new Promise(r => setTimeout(r, 30));          // 안내 글이 먼저 보이게
+                if (!ob.on || player.data !== data) return;
+                if (!ob.view) ob.view = Onboard3D.create(document.getElementById('ob-gl'), document.getElementById('ob-hud'), {
+                    clock: obClock, name: d => ko.driver(d.name || d.acronym),
+                    lost: () => obMsg('그래픽 장치 연결이 끊겼습니다. 페이지를 새로고침해 주세요.'),
+                });
+            } catch (e) { console.error('3D 온보드 준비 실패', e); return obMsg('3D 화면을 불러오지 못했습니다. 잠시 후 다시 켜 주세요.'); }
+            if (!ob.view) return obMsg('이 브라우저에서는 3D(WebGL2)를 쓸 수 없습니다.');
+            if (!ob.view.setReplay(data)) { ob.view.stop(); return obMsg('이 다시보기에는 서킷 좌표가 없어 3D 로 볼 수 없습니다.'); }
+            ob.data = data;
+            if (!data.drivers[ob.num]) ob.num = null;
+        }
+        ob.view.setCamera(ob.cam);
+        obPick(ob.num || (player.data.frames[player.idx].cars[0] || {}).num);
+        obMsg('');
+        ob.view.start();
+    }
+
+    // 재생 위치(프레임 번호, 소수). 한 칸 안에서 얼마나 지났는지는 마지막으로 그린 시각으로 센다
+    function obClock() {
+        const step = (player.data && player.data.step) || 1;
+        const k = player.playing ? Math.min(1, (performance.now() - player.at) / (step * 1000)) : 0;
+        return { t: player.idx + k, playing: player.playing };
+    }
+
+    function obPick(num) {
+        if (num == null) return;
+        ob.num = String(num);
+        if (ob.view) ob.view.setDriver(ob.num);
+        document.querySelectorAll('#board-body tr[data-num]').forEach(tr => tr.classList.toggle('ob-sel', tr.dataset.num === ob.num));
+        let sel = null;
+        document.querySelectorAll('#ob-drivers .ob-drv').forEach(b => { b.classList.toggle('active', b.dataset.num === ob.num); if (b.dataset.num === ob.num) sel = b; });
+        if (sel) { const box = sel.parentElement; box.scrollLeft = sel.offsetLeft - box.offsetLeft - (box.clientWidth - sel.offsetWidth) / 2; }
+    }
+    function obStep(d) {
+        const i = ob.order.indexOf(ob.num), n = ob.order.length;
+        if (n) obPick(ob.order[Math.min(n - 1, Math.max(0, i + d))]);
+    }
+    function obSetCam(cam) { ob.cam = cam; if (ob.view) ob.view.setCamera(cam); obCams(); }
+    function obCams() {
+        document.getElementById('ob-cams').innerHTML = OB_CAMS.map(([id, name]) =>
+            `<button class="tel-chip ${ob.cam === id ? 'active' : ''}" onclick="obSetCam('${id}')">${name}</button>`).join('');
+    }
+    function obFullscreen() {
+        const el = document.getElementById('ob-wrap');
+        if (document.fullscreenElement) document.exitFullscreen();
+        else if (el.requestFullscreen) el.requestFullscreen().catch(() => { });
+    }
+    // 드라이버 고르기 버튼(순위 순). 순서가 바뀐 때만 다시 그린다 → 누르는 도중 버튼이 바뀌지 않게
+    function obDrivers(cars) {
+        if (!ob.on) return;
+        const order = cars.map(c => String(c.num));
+        const box = document.getElementById('ob-drivers');
+        if (box.childElementCount && order.join() === ob.order.join()) return;
+        ob.order = order;
+        box.innerHTML = order.map(n => {
+            const m = driverMeta[n] || {};
+            return `<button class="ob-drv ${n === ob.num ? 'active' : ''}" data-num="${Number(n)}" style="--team:#${esc(m.color || '888888')}" onclick="obPick(this.dataset.num)" title="${esc(ko.driver(m.name || ''))}"><i></i>${esc(m.acronym || '#' + n)}</button>`;
+        }).join('');
+    }
+    // 보드의 줄을 눌러도 그 차로 바뀐다(이름 링크는 드라이버 페이지로 간다)
+    document.getElementById('board-body').addEventListener('click', e => {
+        const tr = e.target.closest('tr[data-num]');
+        if (ob.on && tr && !e.target.closest('a')) obPick(tr.dataset.num);
+    });
+    document.addEventListener('fullscreenchange', () => {
+        document.getElementById('ob-full').textContent = document.fullscreenElement ? '전체 화면 끝내기' : '전체 화면';
+    });
+
     // 다시보기 로컬 플레이어 (녹화 전체를 받아 브라우저에서 재생·스크럽)
-    const player = { data: null, idx: 0, timer: null, playing: false };
+    const player = { data: null, idx: 0, at: 0, timer: null, playing: false };
 
     function fmtClock(sec) {
         sec = Math.max(0, Math.floor(sec));
@@ -2233,6 +2399,7 @@
     function playerRenderFrame() {
         if (!player.data || !player.data.frames.length) return;
         const f = player.data.frames[player.idx];
+        player.at = performance.now();
         if (f) {
             renderLiveBoard(f.cars);
             // 재생 중엔 다음 프레임까지 보간, 스크럽/일시정지 땐 바로 이동
@@ -2256,6 +2423,7 @@
     function playerPlay() {
         if (!player.data) return;
         player.playing = true;
+        player.at = performance.now();
         document.getElementById('play-btn').innerHTML = ICON_PAUSE;
         if (player.timer) clearInterval(player.timer);
         player.timer = setInterval(playerTick, (player.data.step || 0.5) * 1000);
@@ -2569,6 +2737,7 @@
             st.style.color = '#ffcc00';
             playerRenderFrame();
             playerPlay();
+            obSync();
         } catch (e) { console.error("다시보기 로드 실패", e); }
     }
 
@@ -2583,6 +2752,7 @@
         const dd = document.getElementById('replay-select');
         if (dd) dd.value = '__live__';
         document.getElementById('player-bar').style.display = 'none';   // 라이브엔 스크럽 없음
+        obSync();                                                       // 3D 는 다시보기 전용 → 안내로 바꾼다
         document.getElementById('live-title').innerHTML = '<span class="dot dot-live"></span>라이브 · ' + esc(ko.label(liveSession));
         const st = document.getElementById('ws-status');
         st.innerHTML = '<span class="dot dot-live"></span>LIVE · ' + esc(ko.label(liveSession));

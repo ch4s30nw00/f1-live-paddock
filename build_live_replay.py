@@ -92,6 +92,25 @@ class Fill:
         return self.vals[self.i] if self.i >= 0 else None
 
 
+class Lerp(Fill):
+    """좌표 스트림의 선형 보간 조회. 조회 시각은 Fill 처럼 단조 증가해야 한다.
+
+    좌표는 초당 3.7회쯤만 온다. 직전 표본을 그대로 쓰면 시속 300km 에서 실제보다 최대 20m
+    뒤처지고 그 정도가 프레임마다 달라져서, 3D 온보드 화면에서 차가 울컥거린다."""
+    MAX_GAP = 5.0       # 표본이 이보다 오래 비면(수신 끊김) 사이를 지어내지 않는다
+
+    def at(self, t):
+        a = super().at(t)
+        j = self.i + 1
+        if a is None or j >= self.n:
+            return a
+        t0, t1 = self.times[self.i], self.times[j]
+        if not t0 < t1 <= t0 + self.MAX_GAP:
+            return a
+        k = (t - t0) / (t1 - t0)
+        return tuple(u + (v - u) * k for u, v in zip(a, self.vals[j]))
+
+
 def fmt_gap(g):
     if g is None:
         return "-"
@@ -111,31 +130,26 @@ def fmt_int(v, pos):
 
 
 def track_outline(loc_raw, laps, t_start, t_end):
-    """구간 안에서 '완주한 랩 하나'의 좌표 궤적으로 서킷 외곽선을 만든다.
+    """구간 안에서 '완주한 랩 하나'의 좌표 궤적으로 서킷 외곽선 [[x,y,z],...] 을 만든다.
 
-    한 랩을 온전히 돌면 트랙 모양이 그대로 그려지므로, 표본이 가장 많은
-    랩 하나를 골라 최대 500점으로 다운샘플해 반환한다. 적당한 랩이 없으면
-    (구간이 한 랩보다 짧은 등) 빈 리스트를 반환한다."""
-    best = []
-    for lp in laps:
-        n = lp.get("driver_number")
-        ds = lp.get("date_start")
-        dur = lp.get("lap_duration")
-        if n not in loc_raw or not ds or not dur:
-            continue
-        a = iso(ds)
-        b = a + dur
+    한 랩을 온전히 돌면 트랙 모양이 그대로 그려진다. 가장 빠른 랩을 고르는 이유: 피트에 들른
+    랩을 쓰면 외곽선이 피트레인으로 지나간다. 첫 점은 랩이 시작되는 곳(스타트 라인)이다.
+    적당한 랩이 없으면(구간이 한 랩보다 짧은 등) 빈 리스트를 반환한다."""
+    done = sorted((lp for lp in laps
+                   if lp.get("driver_number") in loc_raw and lp.get("date_start")
+                   and lp.get("lap_duration") and not lp.get("is_pit_out_lap")),
+                  key=lambda lp: lp["lap_duration"])
+    for lp in done:
+        a = iso(lp["date_start"])
+        b = a + lp["lap_duration"]
         if a < t_start or b > t_end:      # 구간을 벗어난 랩은 좌표가 없다
             continue
-        pts = [xy for t, xy in loc_raw[n] if a <= t <= b]
-        if len(pts) > len(best):
-            best = pts
-        if len(best) > 300:               # 트랙을 그리기엔 충분 → 조기 종료
-            break
-    if len(best) < 50:
-        return []
-    stride = max(1, len(best) // 500)
-    return [[round(x), round(y)] for x, y in best[::stride]]
+        pts = [p for t, p in loc_raw[lp["driver_number"]] if a <= t <= b]
+        if len(pts) < max(50, lp["lap_duration"] * 2):      # 수신이 끊긴 랩은 모양이 빈다
+            continue
+        stride = max(1, len(pts) // 500)
+        return [[round(v) for v in p] for p in pts[::stride]]
+    return []
 
 
 def build_replay(session_key, win_start, win_end, step, out_file, label):
@@ -171,18 +185,18 @@ def build_replay(session_key, win_start, win_end, step, out_file, label):
         car[n] = Fill(pairs)
         time.sleep(0.25)   # 공개 API 레이트리밋 완화
 
-    # ---- location (트랙 위 x/y 좌표, 드라이버별 1요청) ---------------------
+    # ---- location (트랙 위 x/y/z 좌표, 드라이버별 1요청) -------------------
     # 서킷 맵에 드라이버 점을 찍는 용도. (0,0)은 '수신 없음' 표본이라 버린다.
     loc_raw = {}
     for i, n in enumerate(nums, 1):
         print(f"[3/7] location {i}/{len(nums)} (드라이버 {n}) ...")
         rows = api("location", filters=window(win_start, win_end),
                    session_key=session_key, driver_number=n)
-        loc_raw[n] = [(iso(r["date"]), (r["x"], r["y"])) for r in rows
+        loc_raw[n] = [(iso(r["date"]), (r["x"], r["y"], r.get("z") or 0)) for r in rows
                       if r.get("x") is not None and r.get("y") is not None
                       and not (r["x"] == 0 and r["y"] == 0)]
         time.sleep(0.25)
-    loc = {n: Fill(list(v)) for n, v in loc_raw.items()}
+    loc = {n: Lerp(list(v)) for n, v in loc_raw.items()}
 
     # ---- intervals (전체 드라이버, 구간 필터) ------------------------------
     print("[4/7] intervals ...")
@@ -317,7 +331,7 @@ def build_replay(session_key, win_start, win_end, step, out_file, label):
         "session_key": session_key,
         "step": step,
         "drivers": drivers,
-        "track": track,        # 서킷 외곽선 [[x,y],...] — 프런트 서킷 맵용
+        "track": track,        # 서킷 외곽선 [[x,y,z],...] — 서킷 맵과 3D 온보드용
         "race_control": race_control,   # 깃발·SC·페널티 메시지 [{t,flag,category,num,msg}]
         "radio": radio,                 # 팀 라디오 [{t,num,url}] — 슬라이더 마커에서 재생
         "frames": frames,
