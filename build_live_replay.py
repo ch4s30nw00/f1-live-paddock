@@ -14,7 +14,7 @@ OpenF1 API에서 이미 끝난 실제 레이스 하나를 내려받아, 흩어�
   끝난 레이스(예: 바레인 2024)는 OpenF1에 모든 데이터가 영구 보존되므로
   개발·데모용 리플레이 소스로 안정적이다.
 
-1회 실행:   py build_live_replay.py
+1회 실행:   python build_live_replay.py
 """
 
 import json
@@ -331,7 +331,7 @@ def build_replay(session_key, win_start, win_end, step, out_file, label):
 def main():
     build_replay(SESSION_KEY, WIN_START, WIN_END, STEP, OUT_FILE,
                  "Bahrain GP 2024 · Race (replay)")
-    print("서버 재시작:  py -m uvicorn server:app --reload")
+    print("서버 재시작:  python -m uvicorn server:app --reload")
 
 
 if __name__ == "__main__":

@@ -169,15 +169,24 @@ OpenF1 무료 티어는 라이브 세션 중 401을 반환합니다. 그래서 �
 ## 실행 방법
 
 ```bash
+# 가상환경을 만들고 켠다 (리눅스·macOS)
+python3 -m venv .venv
+source .venv/bin/activate
+
 pip install -r requirements.txt
 
 # (선택) 다시보기 데이터 준비 — 없으면 보드가 비어 보일 수 있습니다
-py build_live_replay.py     # 폴백 리플레이(바레인 2024) 생성
-py build_recordings.py      # 최근 3개 GP 풀 레이스 다시보기 생성
+python build_live_replay.py     # 폴백 리플레이(바레인 2024) 생성
+python build_recordings.py      # 최근 3개 GP 풀 레이스 다시보기 생성
 
-py -m uvicorn server:app
+python -m uvicorn server:app
 # → http://localhost:8000
 ```
+
+가상환경을 켠 뒤의 명령은 운영체제와 상관없이 같습니다. 만들고 켜는 두 줄만 다릅니다.
+
+- **윈도우**: `py -m venv .venv` 로 만들고 `.venv\Scripts\activate` 로 켭니다.
+- **우분투·데비안**: 가상환경 없이 `pip install` 을 하면 `externally-managed-environment` 오류로 막힙니다. 가상환경 생성이 실패하면 `sudo apt install python3-venv` 를 먼저 실행하세요.
 
 Docker로 실행할 수도 있습니다:
 
@@ -186,6 +195,8 @@ docker compose up -d --build
 # → http://localhost (Caddy 경유)
 ```
 
+리눅스에서 두 방식을 오갈 때 주의: 컨테이너는 root 로 돌고 이 폴더를 그대로 마운트하므로, Docker 로 한 번 띄우면 `f1_database.db`·`schedule_cache.json`·`results_cache/` 가 root 소유로 생깁니다. 그 상태에서 가상환경으로 직접 서버를 띄우면 `attempt to write a readonly database` 오류로 시작하지 못합니다. `docker compose down` 으로 내린 뒤 `sudo chown -R $USER: .` 로 소유권을 되돌리고 실행하세요. (윈도우·macOS 의 Docker Desktop 에서는 생기지 않습니다.)
+
 서버 배포(Oracle Cloud VM + GitHub Actions 자동 배포)는 [docs/DEPLOY.md](docs/DEPLOY.md)를 참고하세요.
 
 구글 로그인(커뮤니티 탭)을 쓰려면 [OAUTH_SETUP.md](OAUTH_SETUP.md)를 따라 `oauth_config.json`에 키를 설정하세요. 키가 없어도 나머지 기능은 모두 동작합니다.
@@ -193,8 +204,9 @@ docker compose up -d --build
 ## 테스트
 
 ```bash
+# 가상환경을 켠 상태에서
 pip install -r requirements-dev.txt
-py -m pytest -q
+python -m pytest -q
 ```
 
 네트워크 없이 돌아갑니다 — 외부 API 호출은 테스트가 막고 가짜 응답으로 바꿉니다. `main` 에 푸시하면 GitHub Actions 가 같은 테스트를 돌립니다.

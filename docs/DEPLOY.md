@@ -16,9 +16,9 @@
 3. 생성 후 인스턴스 상세 화면의 **Public IP** 를 메모
 4. ⚠️ 서울 리전에서 A1이 "Out of capacity" 로 실패하면 → 몇 시간 뒤 재시도하거나 춘천 리전 사용
 
-접속 확인 (내 PC PowerShell):
+접속 확인 (내 PC 터미널 — 리눅스·macOS 터미널, 윈도우 PowerShell 모두 같은 명령):
 
-```powershell
+```bash
 ssh -i ~/.ssh/oracle.key ubuntu@<공인IP>
 ```
 

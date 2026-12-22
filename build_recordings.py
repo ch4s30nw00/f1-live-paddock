@@ -8,7 +8,7 @@ build_recordings.py
 - 스크립트로 직접 실행하면 최근 완료된 레이스 3개를 한 번에 채운다.
   (드롭다운 "최근경기 1·2·3" 초기 세팅용, 재실행 가능)
 
-실행:  py build_recordings.py
+실행:  python build_recordings.py
 """
 
 import os

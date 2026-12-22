@@ -1,7 +1,7 @@
 """개발용 스크립트: OpenF1에서 주행 텔레메트리가 남아있는 최근 본선(Race)을 찾아
 표본 500건을 telemetry_9462.json 으로 저장한다. (라이브 보드 개발 초기 테스트용)
 
-실행: py save_telemetry.py
+실행: python save_telemetry.py
 """
 import requests
 import json
