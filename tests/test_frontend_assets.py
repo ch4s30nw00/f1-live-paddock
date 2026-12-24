@@ -84,3 +84,73 @@ def test_이름이_id와_다른_팀을_빠뜨리지_않는다():
                           "Alpine F1 Team": "alpine", "Cadillac F1 Team": "cadillac",
                           "Red Bull Racing": "red_bull", "Racing Bulls": "rb", "Kick Sauber": "sauber"}.items():
         assert ids.get(name) == team_id
+
+
+# --- 보기 좋게, 읽기 쉽게 ----------------------------------------------------
+def _token(html, name):
+    return re.search(rf"--{name}:\s*(#[0-9a-fA-F]{{6}})", html).group(1)
+
+
+def _luminance(color):
+    def channel(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+    return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b)
+
+
+def _contrast(a, b):
+    hi, lo = sorted((_luminance(a), _luminance(b)), reverse=True)
+    return (hi + 0.05) / (lo + 0.05)
+
+
+def test_보조_글자색도_바탕과_명암비가_충분하다():
+    """작은 보조 글씨(--text-2 · --text-3)가 바탕과 카드 위에서 4.5:1(WCAG AA)을 넘어야 한다."""
+    html = _index_html()
+    for text in ("text-2", "text-3"):
+        for bg in ("bg", "surface", "surface-2", "surface-3"):
+            ratio = _contrast(_token(html, text), _token(html, bg))
+            assert ratio >= 4.5, f"--{text} / --{bg} 명암비 {ratio:.2f}"
+    # 단계가 뭉개지지 않게: 본문 > 보조 > 흐린 글자
+    lum = [_luminance(_token(html, t)) for t in ("text", "text-2", "text-3")]
+    assert lum[0] > lum[1] > lum[2]
+
+
+def test_색은_토큰으로만_정한다():
+    """회색 글자를 인라인으로 직접 적으면 토큰을 바꿔도 따라오지 않는다."""
+    assert not re.search(r"color:\s?#(?:555|666|777|888|999|aaa)\b", _index_html())
+
+
+def test_브라우저가_그리는_부분도_어두운_테마를_따른다():
+    html = _index_html()
+    assert re.search(r":root \{\s*color-scheme: dark;", html)          # 스크롤바·선택 상자
+    assert '<meta name="color-scheme" content="dark">' in html
+    assert '<meta name="theme-color"' in html and '<meta name="description"' in html
+    assert re.search(r'<link rel="icon" href="data:image/svg\+xml,[^"]+">', html)   # 그림 파일 없이 주소 안에 그린 아이콘
+
+
+def test_좁은_화면에서는_결과표의_덜_중요한_칸을_접는다():
+    html = _index_html()
+    assert re.search(r"@media \(max-width: 640px\) \{[^@]*?\.m-hide \{ display: none !important; \}", html, re.S)
+    table = re.search(r"function sessionTable\(.*?\n    \}\n", html, re.S).group(0)
+    for head in ("그리드", "랩", "베스트 랩", "랩수"):                  # 레이스·프랙티스에서 접는 칸
+        assert f'<th class="m-hide">{head}</th>' in table
+    assert '<th>시간/상태</th>' in table and '<th>포인트</th>' in table   # 기록과 포인트는 언제나 보인다
+    assert '<th class="only-m-cell">기록</th>' in table                 # 퀄리파잉: 세 칸 대신 한 칸
+    assert 'class="m-hide">${teamLink(r.team)}' in table                # 팀은 표시만 남긴다
+
+
+def test_경기_선택_상자가_좁은_화면에서_넘치지_않는다():
+    """flex 안의 select 는 min-width 가 없으면 가장 긴 항목만큼 넓어져 카드를 뚫고 나간다."""
+    rule = re.search(r"\.source-select \{([^}]*)\}", _index_html()).group(1)
+    assert "min-width: 0" in rule
+
+
+def test_텔레메트리_속도는_지금_위치_둘레만_그린다():
+    """경기 전체의 속도를 한 화면에 그리면 선이 겹쳐 색 덩어리가 된다."""
+    html = _index_html()
+    rng = re.search(r"function telRange\(\) \{.*?\n    \}\n", html, re.S).group(0)
+    assert "tel.metric !== 'speed'" in rng and "player.idx" in rng
+    draw = re.search(r"function telDraw\(\) \{.*?\n    \}\n", html, re.S).group(0)
+    assert "telRange()" in draw and "for (let i = i0; i <= i1; i++)" in draw
+    assert "telRange()" in re.search(r"function telFrameAt\(.*?\n    \}\n", html, re.S).group(0)   # 누른 자리도 같은 범위로 읽는다
