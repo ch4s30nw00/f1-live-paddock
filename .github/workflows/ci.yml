@@ -24,9 +24,10 @@ jobs:
       - name: 의존성 설치
         # 테스트에 필요한 핵심 패키지만 설치한다. fastf1·signalrcore(공식 피드)는
         # 무겁고 선택 기능이라 뺐다 — live.py가 없으면 try/except로 건너뛰도록 되어 있다.
+        # 버전은 서버와 같게 맞춘다(-c constraints.txt). 시험한 버전과 배포되는 버전이 달라지지 않게.
         run: |
           python -m pip install --upgrade pip
-          pip install fastapi uvicorn requests websockets pytest httpx
+          pip install fastapi uvicorn requests websockets pytest httpx -c constraints.txt
 
       - name: 테스트 실행
         run: python -m pytest -v

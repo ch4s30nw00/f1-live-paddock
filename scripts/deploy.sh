@@ -5,7 +5,7 @@
 #
 # 코드는 이미 받아 둔 상태(git pull / merge 뒤)에서 실행한다. 하는 일:
 #   1) DB 사본을 만든다          — 새 버전이 스키마를 바꾸기 전에
-#   2) 이미지를 빌드하고 앱을 다시 띄운다
+#   2) 이미지를 빌드하고 앱을 다시 띄운다 (Caddyfile 이 바뀐 배포면 Caddy 도)
 #   3) 새 버전이 정말 떴는지 확인한다 — /api/health 가 지금 커밋을 답할 때까지 기다린다
 #   4) 안 뜨면 [이전_커밋]으로 되돌리고 다시 띄운 뒤, 실패(종료 코드 1)로 끝낸다
 #
@@ -43,16 +43,32 @@ wait_for() {
     return 1
 }
 
+# 이번 배포로 Caddyfile 이 바뀌는가. Caddy 는 뜰 때 한 번만 설정을 읽고, 파일 하나만 마운트돼 있어서
+# git 이 그 파일을 새로 쓰면 떠 있는 컨테이너는 옛 파일을 계속 본다. compose 도 마운트한 파일의
+# 내용은 보지 않는다(서비스 정의가 바뀔 때만 새로 만든다) → 바뀌었으면 직접 새로 만들어야 한다.
+caddy_changed() { [ -n "$PREV" ] && ! git diff --quiet "$PREV" "$TARGET_SHA" -- Caddyfile; }
+
 # 지금 폴더의 코드로 앱을 다시 띄운다. 코드는 볼륨으로 마운트돼 있어서, 이미지가 그대로면
 # (문서만 바뀐 커밋 등) compose 가 컨테이너를 그대로 둔다 → 항상 새로 만든다.
 start() {
-    docker compose build app \
-        && docker compose up -d --force-recreate app \
-        && docker compose up -d           # 나머지(Caddy)는 설정이 바뀐 경우에만 다시 뜬다
+    docker compose build app || return 1
+    if caddy_changed; then
+        # 읽지 못하는 설정으로 Caddy 를 다시 띄우면 사이트가 통째로 내려간다 → 띄우기 전에 검사한다
+        local out
+        if ! out="$(docker compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile 2>&1)"; then
+            echo "!! Caddyfile 을 읽지 못합니다:"
+            echo "$out" | tail -n 3
+            return 1
+        fi
+    fi
+    docker compose up -d --force-recreate app \
+        && docker compose up -d \
+        && { ! caddy_changed || docker compose up -d --no-deps --force-recreate caddy; }
 }
 
 can_roll_back() { [ -n "$PREV" ] && [ "$(short "$PREV")" != "$TARGET" ]; }
 
+TARGET_SHA="$(git rev-parse HEAD)"
 TARGET="$(short HEAD)"
 echo "== 배포 시작: $TARGET${PREV:+ (이전 $(short "$PREV"))}"
 

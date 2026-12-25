@@ -11,6 +11,7 @@
   drivers.py · teams.py       드라이버·팀 상세
   progress.py                 포인트 추이
   community.py · news.py      로그인·게시판·예측 게임 / 뉴스·영상
+  middleware.py               모든 응답에 붙는 캐시·보안 머리말
 
 공용 저수준 유틸은 openf1.py · db.py 에 있어서 어느 모듈도 server 를 역참조하지 않는다.
 """
@@ -18,11 +19,12 @@ import os
 import sys
 import asyncio
 
-from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from db import get_conn, stored_season
+from middleware import ResponseHeaders
 from migrations import run_migrations
 from openf1 import _utcnow
 
@@ -45,8 +47,12 @@ from progress import router as progress_router
 
 app = FastAPI()
 
+# 모든 응답에 캐시·보안 머리말을 붙인다 (middleware.py)
+app.add_middleware(ResponseHeaders)
+
 # 드라이버 사진(.webp) 등 정적 파일 서빙
-app.mount("/static", StaticFiles(directory="static"), name="static")
+STATIC = StaticFiles(directory="static")
+app.mount("/static", STATIC, name="static")
 
 
 # 데이터베이스 초기화: 스키마 마이그레이션 + 참조 데이터 적재 + 첫 순위 동기화
@@ -76,10 +82,11 @@ async def _start_background():
     asyncio.create_task(asyncio.to_thread(replay.warm_recording_meta))
 
 
-# 홈 화면
-@app.get("/")
-async def get_homepage():
-    return FileResponse("index.html")
+# 홈 화면. 정적 파일과 같은 방법으로 보낸다 → 브라우저가 가진 것과 같으면 본문 없이 304 로 답한다.
+# HEAD 에도 답한다: 가동 감시 서비스와 링크 미리보기는 HEAD 로 묻는 일이 많고, 405 면 죽은 것으로 본다.
+@app.api_route("/", methods=["GET", "HEAD"])
+def get_homepage(request: Request):
+    return STATIC.file_response("index.html", os.stat("index.html"), request.scope)
 
 
 def _git_commit():
@@ -113,7 +120,7 @@ def _git_commit():
 RUNNING_COMMIT = _git_commit()
 
 
-@app.get("/api/health")
+@app.api_route("/api/health", methods=["GET", "HEAD"])
 def health():
     """배포·모니터링용 상태 확인. DB만 본다.
 

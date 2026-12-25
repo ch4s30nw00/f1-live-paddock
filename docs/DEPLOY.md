@@ -9,12 +9,15 @@
 ## 1. Oracle Cloud VM 만들기 (브라우저)
 
 1. [oracle.com/cloud/free](https://www.oracle.com/cloud/free/) 가입 (본인 확인용 카드 필요, Always Free 범위는 과금 없음)
+   - ⚠️ 가입할 때 고르는 **홈 리전은 서울(South Korea Central)** 로 한다. 무료 VM은 홈 리전에서만 만들 수 있고, 홈 리전은 가입한 뒤에 바꿀 수 없다.
+     [공식 문서](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)는 춘천(South Korea North)에서는 A1 인스턴스를 만들 수 없다고 적고 있다.
 2. 콘솔 → Compute → Instances → **Create instance**
    - Image: **Ubuntu 24.04**
-   - Shape: **Ampere (VM.Standard.A1.Flex)** — OCPU 1 / RAM 6GB면 충분 (Always Free 한도는 합계 2 OCPU / 12GB — [공식 문서](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)에서 최신 값을 확인)
+   - Shape: **Ampere (VM.Standard.A1.Flex)** — **OCPU 1 / RAM 2GB**. 넉넉하게 잡지 않는 이유는 아래 [쓰지 않는 무료 VM 회수](#쓰지-않는-무료-vm-회수).
+     (Always Free 한도는 합계 2 OCPU / 12GB — [공식 문서](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)에서 최신 값을 확인)
    - SSH keys: **Generate a key pair for me** → 개인키 다운로드해서 보관 (예: `~/.ssh/oracle.key`)
 3. 생성 후 인스턴스 상세 화면의 **Public IP** 를 메모
-4. ⚠️ 서울 리전에서 A1이 "Out of capacity" 로 실패하면 → 몇 시간 뒤 재시도하거나 춘천 리전 사용
+4. ⚠️ A1이 "Out of capacity" 로 실패하면 홈 리전에 무료 자리가 잠시 없는 것이다 → 몇 시간 뒤에 다시 시도한다 (다른 리전에서는 무료로 만들 수 없다)
 
 접속 확인 (내 PC 터미널 — 리눅스·macOS 터미널, 윈도우 PowerShell 모두 같은 명령):
 
@@ -68,7 +71,6 @@ git clone git@github.com:<깃허브아이디>/<레포이름>.git ~/f1
 cd ~/f1
 cp .env.example .env             # 설정 파일. 지금은 비워 둔 채로 둔다 (5번에서 채움)
 bash scripts/deploy.sh           # 빌드 → 시작 → 정상 확인까지 (첫 빌드는 몇 분 걸림)
-docker compose exec app python build_live_replay.py   # 폴백 리플레이 생성(1회)
 ```
 
 `== 배포 완료: <커밋>` 이 나오고 브라우저에서 `http://<공인IP>` 로 사이트가 보이면 성공.
@@ -77,6 +79,25 @@ docker compose exec app python build_live_replay.py   # 폴백 리플레이 생�
 ```bash
 docker compose ps                # app 이 (healthy) 로 보이면 정상
 docker compose logs -f app       # 서버 로그 실시간 보기 (Ctrl+C로 종료)
+```
+
+**다시보기 데이터 넣기.** 타이밍 보드의 다시보기와 3D 온보드는 `recordings/` 의 녹화 파일로 돈다. 이 폴더는 git 에 없어서
+새 서버에서는 비어 있고, 경기 선택 상자에 "다시보기 준비 중 (녹화 없음)" 만 뜬다. 시즌 중에는 레이스가 끝날 때마다 서버가
+스스로 만들지만, 처음 한 번은 직접 채운다:
+
+```bash
+docker compose exec app python build_recordings.py   # 최근 3개 레이스를 OpenF1 에서 받는다 (10분쯤, 메모리 약 0.3GB)
+```
+
+끝난 뒤 브라우저를 새로고침하면 경기 선택 상자에 세 경기가 뜬다 (서버를 다시 띄우지 않아도 된다).
+
+내 PC에서 만들어 둔 녹화(약 56MB)를 그대로 올려도 된다:
+
+```bash
+# VM에서 — 컨테이너가 만든 폴더는 root 것이라, 올리기 전에 주인을 바꿔 둔다
+sudo chown ubuntu: ~/f1/recordings
+# 내 PC의 저장소 폴더에서 — -p 는 파일 시각을 지킨다 (목록은 파일 시각이 최신인 순서로 나온다)
+scp -p -i ~/.ssh/oracle.key recordings/* "ubuntu@<공인IP>:~/f1/recordings/"
 ```
 
 ## 5. 도메인 + HTTPS
@@ -92,6 +113,9 @@ docker compose up -d
 ```
 
 DNS가 퍼진 상태면 Caddy가 HTTPS 인증서를 자동 발급한다. `https://도메인` 접속 확인.
+
+HTTPS 로 한 번 접속한 브라우저는 그 뒤 1년 동안 이 도메인을 HTTPS 로만 연다(서버가 HSTS 를 붙인다).
+그러니 도메인에 HTTPS 를 붙인 뒤에는 같은 도메인을 HTTP 전용으로 되돌리지 않는다.
 
 **구글 로그인 연결** (커뮤니티 탭 쓰려면):
 
@@ -135,6 +159,7 @@ GitHub 레포 → Settings → Secrets and variables → Actions → **New repos
 1. **CI**(테스트)가 먼저 돈다. 실패하면 배포하지 않는다.
 2. 통과하면 [deploy.yml](../.github/workflows/deploy.yml)이 VM에 접속해 그 커밋까지 코드를 받고 [scripts/deploy.sh](../scripts/deploy.sh)를 실행한다:
    **DB 백업 → 이미지 빌드·재시작 → `/api/health` 가 새 커밋을 답하는지 확인**.
+   `Caddyfile` 이 바뀐 커밋이면 새 설정이 읽히는지 먼저 검사하고 Caddy 도 새로 띄운다(1~2초 끊긴다). 읽히지 않으면 아무것도 건드리지 않고 실패로 끝낸다.
 3. 새 버전이 2분 안에 정상으로 뜨지 않으면 **이전 커밋으로 자동으로 되돌리고** 실행을 실패(빨간 X)로 표시한다.
 
 레포의 Actions 탭에서 진행 상황을 볼 수 있고, 같은 화면의 **Run workflow** 로 수동 재배포도 된다.
@@ -145,11 +170,33 @@ GitHub 레포 → Settings → Secrets and variables → Actions → **New repos
 ## 운영 메모
 
 - **데이터 위치**: DB(`f1_database.db`)·녹화(`recordings/`)·결과 캐시(`results_cache/`)·백업(`backups/`)·설정(`.env`)은 전부 `~/f1` 안에 있고 컨테이너에 볼륨으로 마운트되므로, 재배포·재부팅해도 유지된다.
-- **상태 확인**: `docker compose ps` 의 `(healthy)`, 또는 `curl -s http://localhost/api/health` → `{"ok":true,"commit":"...","schema":6,...}` (`commit` 이 지금 떠 있는 버전)
+- **상태 확인**: `docker compose ps` 의 `(healthy)`, 또는 `curl -s http://localhost/api/health` → `{"ok":true,"commit":"...","schema":7,...}` (`commit` 이 지금 떠 있는 버전)
+- **가동 감시**: 바깥의 가동 감시 서비스를 붙일 때는 `https://<도메인>/api/health` 를 보게 한다. 첫 화면(`/`)과 이 주소는 HEAD 요청에도 200 으로 답한다.
 - **수동 재배포**: VM에서 `cd ~/f1 && PREV=$(git rev-parse HEAD) && git pull --ff-only && bash scripts/deploy.sh $PREV`
 - **전체 재시작**: `docker compose restart`
 - **VM 재부팅 시**: `restart: unless-stopped` 덕에 컨테이너가 자동으로 다시 뜬다.
 - **로그**: 컨테이너당 10MB × 3개까지만 남는다(디스크가 차지 않게).
+- **브라우저 캐시**: 화면(`index.html`)과 스크립트는 브라우저가 쓸 때마다 바뀌었는지 묻는다 → 배포한 뒤 방문자가 강제 새로고침을 하지 않아도 새 버전이 뜬다.
+  사진·로고(`static/images/`)는 하루 동안 그대로 쓰므로, 같은 파일 이름으로 바꿔 넣으면 길게는 하루 뒤에 보인다.
+- **패키지 버전**: 파이썬 패키지는 `constraints.txt` 에 적힌 버전 그대로 설치된다(시험한 버전 = 서버에 깔리는 버전). 올리는 방법은 `requirements.txt` 머리말에 있다.
+
+### 쓰지 않는 무료 VM 회수
+
+[공식 문서](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)에 따르면 쓰지 않는 무료 VM은 오라클이 회수할 수 있다. 7일 동안 아래 **세 가지가 모두** 해당하면 '쓰지 않는 것'으로 본다:
+
+- CPU 사용률(95번째 백분위)이 20% 미만
+- 네트워크 사용률이 20% 미만
+- 메모리 사용률이 20% 미만 (A1 만 해당)
+
+이 사이트는 방문자가 적으면 CPU 와 네트워크를 거의 쓰지 않으므로, 남는 기준은 메모리다. 평소에 쓰는 메모리는
+앱 약 0.2GB(녹화 하나를 올려 둔 상태) + Caddy 약 0.02GB 에 운영체제와 Docker 몫이 더해진다. RAM 을 6GB 로 잡으면 20%(1.2GB)에
+한참 못 미치고, **2GB 로 잡으면 20%(0.4GB)를 넘는다** — 1번에서 2GB 를 고르는 이유다. 가장 무거운 작업인 다시보기 생성도
+0.3GB 쯤이라 2GB 로 모자라지 않는다.
+
+- 메모리 사용률은 콘솔의 인스턴스 상세 화면 → Resources 아래 **Metrics** 의 *Memory Utilization* 그래프에서 본다. 띄우고 하루쯤 뒤에 20% 를 넘는지 확인한다. VM 안에서는 `free -m`.
+- A1 은 만든 뒤에도 OCPU·메모리를 바꿀 수 있다 (인스턴스 상세 → More actions → Edit → Edit shape. 켜져 있는 VM은 이때 한 번 다시 시작되고 주소는 그대로다).
+  모자라면 늘리고, 20% 에 못 미치면 줄인다.
+- 문서는 회수된 VM이 어떻게 되는지까지는 적지 않는다. 회원·게시글이 든 DB 사본을 VM 밖에 두는 일(아래 [DB 백업](#db-백업))을 거르지 않는다.
 
 ### DB 백업
 

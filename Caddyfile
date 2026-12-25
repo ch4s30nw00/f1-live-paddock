@@ -2,5 +2,9 @@
 # 도메인이면 자동 HTTPS, ":80"이면 IP 접속용 평문 HTTP.
 {$SITE_DOMAIN} {
 	encode zstd gzip          # 화면(index.html)과 JSON 응답을 압축해 보낸다
+	header {
+		-Server               # 어떤 서버인지 알리지 않는다. 캐시·보안 머리말은 앱이 붙인다(middleware.py)
+		-Via
+	}
 	reverse_proxy app:8000
 }

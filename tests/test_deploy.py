@@ -37,6 +37,69 @@ def test_DB를_못_열면_503(app_client, monkeypatch):
     assert (r.status_code, r.json()) == (503, {"ok": False, "error": "db"})
 
 
+# --- 응답 머리말: 캐시 · 보안 · HEAD -------------------------------------------
+@pytest.fixture
+def site_files():
+    """작업 폴더에 화면·스크립트·사진을 하나씩 둔다 (테스트는 저장소가 아니라 빈 임시 폴더에서 돈다)."""
+    files = {"index.html": "<!DOCTYPE html><title>t</title>",
+             os.path.join("static", "app.js"): "var a = 1;",
+             os.path.join("static", "images", "x.webp"): "RIFF"}
+    os.makedirs(os.path.join("static", "images"), exist_ok=True)
+    for name, body in files.items():
+        with open(name, "w", encoding="utf-8") as f:
+            f.write(body)
+    yield
+    for name in files:
+        os.remove(name)
+    os.rmdir(os.path.join("static", "images"))
+
+
+def test_화면과_스크립트는_쓸_때마다_바뀌었는지_묻게_한다(app_client, site_files):
+    """캐시 지시가 없으면 브라우저가 옛 것을 한동안 묻지도 않고 쓴다 → 배포 직후 옛 화면과 새 스크립트가 섞인다."""
+    client, _ = app_client
+    for path in ("/", "/static/app.js"):
+        first = client.get(path)
+        assert first.status_code == 200 and first.headers["cache-control"] == "no-cache", path
+        again = client.get(path, headers={"If-None-Match": first.headers["etag"]})
+        assert (again.status_code, again.content) == (304, b""), path      # 안 바뀌었으면 본문을 다시 보내지 않는다
+        assert again.headers["cache-control"] == "no-cache", path
+
+
+def test_사진은_하루_동안_기억하게_한다(app_client, site_files):
+    client, _ = app_client
+    assert client.get("/static/images/x.webp").headers["cache-control"] == "public, max-age=86400"
+    missing = client.get("/static/images/none.webp")                       # 아직 없는 사진을 '없다'고 기억시키지 않는다
+    assert missing.status_code == 404 and "cache-control" not in missing.headers
+    assert "cache-control" not in client.get("/api/health").headers        # API 응답은 건드리지 않는다
+
+
+def test_모든_응답에_보안_머리말이_붙는다(app_client, site_files):
+    client, _ = app_client
+    for path in ("/", "/static/app.js", "/api/health", "/api/posts", "/no-such-page"):
+        h = client.get(path).headers
+        assert h["x-content-type-options"] == "nosniff", path
+        assert h["x-frame-options"] == "DENY", path                        # 다른 사이트의 틀 안에 못 넣게
+        assert h["referrer-policy"] == "strict-origin-when-cross-origin", path
+        assert "strict-transport-security" not in h, path                  # http 로 온 요청에는 붙이지 않는다
+
+
+def test_HTTPS로_온_요청에는_HSTS를_붙인다(app_client):
+    """도메인을 연결해 Caddy 가 HTTPS 로 받으면 앱에는 scheme=https 로 넘어온다(--proxy-headers)."""
+    from fastapi.testclient import TestClient
+    _, server = app_client
+    secure = TestClient(server.app, base_url="https://testserver")
+    assert secure.get("/api/health").headers["strict-transport-security"] == "max-age=31536000"
+
+
+def test_HEAD_요청에도_답한다(app_client, site_files):
+    """가동 감시 서비스와 링크 미리보기는 HEAD 로 묻는 일이 많다 — 405 면 죽은 사이트로 본다."""
+    client, _ = app_client
+    for path in ("/", "/api/health"):
+        r = client.head(path)
+        assert r.status_code == 200, path
+        assert r.headers["x-content-type-options"] == "nosniff", path
+
+
 def test_실행_중인_커밋은_git_파일에서_읽는다(tmp_path, monkeypatch):
     import server
     git = tmp_path / ".git"
@@ -194,6 +257,29 @@ def test_env_예시와_compose가_같은_변수를_쓴다():
     assert "/api/health" in compose and "/api/health" in _text("scripts", "deploy.sh")
 
 
+def test_서버와_CI는_시험한_버전_그대로_설치한다():
+    """requirements.txt 는 '이상'만 적는다 → 고정 목록이 없으면 서버에는 빌드하는 날의 최신판이 깔린다."""
+    def norm(name):
+        return re.sub(r"[-_.]+", "-", name).lower()
+
+    lines = [ln for ln in _text("constraints.txt").splitlines() if ln.strip()]
+    pins = [re.fullmatch(r"([A-Za-z0-9_.-]+)==[A-Za-z0-9_.+!-]+", ln) for ln in lines]
+    assert lines and all(pins), "constraints.txt 의 모든 줄은 '이름==버전' 이어야 한다"
+    pinned = {norm(m.group(1)) for m in pins}
+    wanted = re.findall(r"^([A-Za-z0-9_.-]+)", _text("requirements.txt"), re.M)
+    assert wanted and not [n for n in wanted if norm(n) not in pinned]     # 직접 고른 패키지는 빠짐없이 고정
+    assert "-r requirements.txt -c constraints.txt" in _text("Dockerfile")
+    assert "COPY requirements.txt constraints.txt" in _text("Dockerfile")  # 고정 목록이 설치보다 먼저 들어간다
+    assert "-c constraints.txt" in _text(".github", "workflows", "ci.yml")
+    assert "constraints.txt" not in _text(".dockerignore").split()
+
+
+def test_어떤_서버인지_응답에_싣지_않는다():
+    assert "--no-server-header" in _text("Dockerfile")
+    caddy = _text("Caddyfile")
+    assert re.search(r"^\s*-Server\b", caddy, re.M) and re.search(r"^\s*-Via\b", caddy, re.M)
+
+
 @pytest.mark.parametrize("ignore_file", [".gitignore", ".dockerignore"])
 def test_비밀과_데이터는_저장소와_이미지에_들어가지_않는다(ignore_file):
     lines = _text(ignore_file).split()
@@ -204,12 +290,14 @@ def test_비밀과_데이터는_저장소와_이미지에_들어가지_않는다
 # --- 배포 스크립트의 흐름(가짜 docker 로) --------------------------------------
 # 진짜 docker 대신 명령을 기록만 하는 스크립트를 PATH 앞에 둔다. 저장소에 있는 표시 파일로
 # 그 버전이 어떻게 동작할지 정한다: CRASHES(떠도 상태 확인에 답하지 않는다),
-# BUILD_FAILS(빌드 실패), BACKUP_FAILS(백업 실패).
+# BUILD_FAILS(빌드 실패), BACKUP_FAILS(백업 실패). Caddyfile 에 BROKEN 이 있으면 설정 검사가 실패한다.
 FAKE_DOCKER = r"""#!/usr/bin/env bash
 echo "$*" >> "$FAKE_LOG"
 case "$*" in
   "compose build app") [ ! -f BUILD_FAILS ] ;;
   "compose run --rm --no-deps -T app python backup_db.py --tag predeploy") [ ! -f BACKUP_FAILS ] ;;
+  "compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile")
+    if grep -qs BROKEN Caddyfile; then echo "Error: adapting config using caddyfile: unrecognized directive" >&2; exit 1; fi ;;
   "compose up -d --force-recreate app")
     if [ -f CRASHES ]; then : > "$FAKE_STATE"; else git rev-parse HEAD | cut -c1-7 > "$FAKE_STATE"; fi ;;
   compose\ exec*) cat "$FAKE_STATE" ;;
@@ -318,6 +406,32 @@ def test_백업이_실패하면_서버를_건드리지_않는다(vm):
     assert code == 1 and "백업에 실패" in out
     assert not any(c.startswith("compose up") for c in calls)   # 재시작하지 않았다
     assert vm.git("rev-parse", "HEAD") == vm.first and vm.running() == vm.first[:7]
+
+
+CADDY_VALIDATE = "compose run --rm --no-deps -T caddy caddy validate --config /etc/caddy/Caddyfile"
+CADDY_RECREATE = "compose up -d --no-deps --force-recreate caddy"
+
+
+def test_Caddyfile이_바뀐_배포는_검사한_뒤_Caddy도_새로_만든다(vm):
+    """Caddy 는 뜰 때만 설정을 읽는다 — 앱만 새로 만들면 바뀐 Caddyfile 은 끝내 적용되지 않는다."""
+    second = vm.commit("v2 — Caddyfile 변경", **{"Caddyfile": ":80 {\n\trespond ok\n}\n"})
+    code, _, calls = vm.deploy(vm.first)
+    assert code == 0
+    assert (calls.index(CADDY_VALIDATE) < calls.index("compose up -d --force-recreate app")
+            < calls.index(CADDY_RECREATE))                      # 검사 → 앱 → Caddy 순서
+
+    vm.commit("v3 — 코드만 변경", **{"app.txt": "3"})
+    code, _, calls = vm.deploy(second)
+    assert code == 0 and CADDY_VALIDATE not in calls and CADDY_RECREATE not in calls   # 안 바뀌었으면 그대로 둔다
+
+
+def test_읽지_못하는_Caddyfile로는_아무것도_다시_띄우지_않는다(vm):
+    vm.commit("v2 — 깨진 Caddyfile", **{"Caddyfile": "BROKEN {\n"})
+    code, out, calls = vm.deploy(vm.first)
+    assert code == 1 and "Caddyfile 을 읽지 못합니다" in out and "되돌리기 완료" in out
+    assert vm.git("rev-parse", "HEAD") == vm.first and vm.running() == vm.first[:7]
+    _, after_rollback = [i for i, c in enumerate(calls) if c == CADDY_VALIDATE]     # 새 설정 검사(실패), 되돌린 뒤의 검사
+    assert not any(c.startswith("compose up") for c in calls[:after_rollback])   # 재시작은 되돌린 뒤에만 있었다
 
 
 def test_이전_커밋을_모르면_되돌리지_않고_실패만_알린다(vm):
