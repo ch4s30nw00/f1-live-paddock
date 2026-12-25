@@ -20,6 +20,7 @@ from typing import Optional, Union
 from pydantic import BaseModel, field_validator
 
 MAX_POST_LEN = 1000
+MAX_COMMENT_LEN = 500
 
 
 # ---------- 요청 본문 ----------
@@ -33,6 +34,16 @@ class PostBody(BaseModel):
         # 빈 값 판정은 핸들러에서 한다 — 로그인 검사를 먼저 통과시키기 위해서.
         # (여기서 min_length 로 막으면 비로그인 사용자가 401 대신 422 를 받는다)
         return v.strip()[:MAX_POST_LEN]
+
+
+class CommentBody(BaseModel):
+    """댓글 작성 본문."""
+    content: str = ""
+
+    @field_validator("content")
+    @classmethod
+    def _trim(cls, v: str) -> str:
+        return v.strip()[:MAX_COMMENT_LEN]
 
 
 class PredictionBody(BaseModel):
@@ -79,6 +90,20 @@ class PostOut(BaseModel):
     mine: bool
     can_delete: bool        # 내 글이거나 내가 관리자
     edited: bool
+    likes: int = 0
+    liked: bool = False
+    comment_count: int = 0
+
+
+class CommentOut(BaseModel):
+    id: int
+    post_id: int
+    author: str
+    provider: str
+    content: str
+    created_at: str
+    mine: bool
+    can_delete: bool
 
 
 class MeOut(BaseModel):
@@ -101,6 +126,7 @@ class MyPrediction(BaseModel):
     driver: str
     updated_at: str
     points: Optional[int] = None          # None = 아직 채점 전
+    race_name: str = ""                   # 캐시에 있으면 그랑프리 영문명, 없으면 빈 문자열
 
 
 class OpenRace(BaseModel):

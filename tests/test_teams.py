@@ -420,3 +420,42 @@ def test_저장소의_SVG_로고에는_스크립트가_없다():
             svg = f.read().lower()
         for bad in ("<script", "onload=", "onerror=", "javascript:", "<foreignobject"):
             assert bad not in svg, f"{name} 에 {bad} 가 있다"
+
+
+# --- 팀 동료 헤드투헤드(H2H) --------------------------------------------------
+def test_팀_동료_헤드투헤드_집계():
+    out = teams._build_season(SEASON_2026["2026/constructors/mercedes/results"]["RaceTable"]["Races"],
+                              SEASON_2026["2026/constructors/mercedes/sprint"]["RaceTable"]["Races"])
+    h2h = out["h2h"]
+    assert h2h is not None and h2h["shared_races"] == 3
+    # 포인트 높은 안토넬리(62)가 왼쪽, 러셀(45)이 오른쪽
+    assert [d["id"] for d in h2h["drivers"]] == ["antonelli", "russell"]
+    # 레이스: R1 러셀(1 vs 2), R2 안토넬리(1 vs 4), R3 안토넬리(3 vs R) → 2:1
+    assert h2h["race"] == [2, 1]
+    # 그리드: R1 러셀(1 vs 2), R2 러셀(2 vs 3), R3 러셀(1 vs 5) → 0:3
+    assert h2h["grid"] == [0, 3]
+    # 평균 완주 순위: 안토넬리 (2+1+3)/3=2.0, 러셀 (1+4)/2=2.5 (미완주 제외)
+    assert [d["avg_finish"] for d in h2h["drivers"]] == [2.0, 2.5]
+
+
+def test_헤드투헤드는_피트레인_출발과_동시_미완주를_제외한다():
+    races = [
+        _race(1, "A", _car(*RUS, "R", 0, 0), _car(*ANT, "R", 5, 0)),      # 둘 다 미완주, 러셀 grid=0(피트레인)
+        _race(2, "B", _car(*RUS, 2, 3, 18), _car(*ANT, 4, 2, 12)),
+    ]
+    h2h = teams._build_season(races, [])["h2h"]
+    assert h2h["shared_races"] == 2
+    assert h2h["race"] == [1, 0]       # R1 무승부, R2 러셀 승
+    assert h2h["grid"] == [0, 1]       # R1 제외(grid=0), R2 안토넬리 승
+
+
+def test_예전_캐시_파일에도_H2H를_채워_준다(app_client, jolpi):
+    client, _ = app_client
+    _, _, cache = jolpi
+    _seed()
+    # h2h 키가 없는 구형 캐시 흉내
+    legacy = teams._build_season(SEASON_2026["2026/constructors/mercedes/results"]["RaceTable"]["Races"], [])
+    legacy.pop("h2h")
+    cache["team_mercedes_2026.json"] = {"stamp": "2026-23", "data": legacy}
+    body = client.get("/api/teams/mercedes/seasons/2026").json()
+    assert body["h2h"]["shared_races"] == 3 and body["h2h"]["race"] == [2, 1]

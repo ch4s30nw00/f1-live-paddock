@@ -532,3 +532,120 @@ def test_라운드별_포디움_이름():
               2: [race(1, "Max", "Verstappen")], 3: []}
     assert results._podium_rounds(by_pos) == {"1": ["Lando Norris", "Max Verstappen", None],
                                               "2": ["Max Verstappen", None, None]}
+
+
+# --- 커뮤니티 확장: 페이지네이션 · 좋아요 · 댓글 · 내 예측 그랑프리명 ----------
+def test_게시판_페이지네이션(app_client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import community
+
+    client, server = app_client
+    now = {"t": datetime.now(timezone.utc)}
+    monkeypatch.setattr(community, "_now", lambda: now["t"])
+    _login(client, server, "작성자")
+
+    ids = []
+    for i in range(5):
+        r = client.post("/api/posts", json={"content": f"글 {i}"})
+        assert r.status_code == 200
+        ids.append(r.json()["id"])
+        now["t"] += timedelta(seconds=community.POST_GAP_SEC + 1)
+
+    p1 = client.get("/api/posts?limit=2")
+    assert p1.status_code == 200
+    assert p1.headers["x-has-more"] == "1" and p1.headers["x-total-count"] == "5"
+    b1 = p1.json()
+    assert [x["id"] for x in b1] == [ids[4], ids[3]]
+
+    p2 = client.get(f"/api/posts?limit=2&before={b1[-1]['id']}")
+    assert p2.headers["x-has-more"] == "1"
+    b2 = p2.json()
+    assert [x["id"] for x in b2] == [ids[2], ids[1]]
+
+    p3 = client.get(f"/api/posts?limit=2&before={b2[-1]['id']}")
+    assert p3.headers["x-has-more"] == "0"
+    assert [x["id"] for x in p3.json()] == [ids[0]]
+
+
+def test_게시글_좋아요_토글(app_client):
+    client, server = app_client
+    _login(client, server, "글쓴이")
+    pid = client.post("/api/posts", json={"content": "좋아요 테스트"}).json()["id"]
+
+    # 비로그인은 401
+    client.cookies.clear()
+    assert client.post(f"/api/posts/{pid}/like").status_code == 401
+
+    # 로그인 후 토글 ON → OFF
+    _login(client, server, "팬")
+    r1 = client.post(f"/api/posts/{pid}/like")
+    assert r1.status_code == 200 and r1.json() == {"ok": True, "liked": True, "likes": 1}
+    post = client.get("/api/posts").json()[0]
+    assert (post["likes"], post["liked"]) == (1, True)
+
+    r2 = client.post(f"/api/posts/{pid}/like")
+    assert r2.status_code == 200 and r2.json() == {"ok": True, "liked": False, "likes": 0}
+    assert client.post("/api/posts/99999/like").status_code == 404
+
+
+def test_댓글_작성_조회_제한_삭제_연쇄정리(app_client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import community
+    import manage_users
+
+    client, server = app_client
+    now = {"t": datetime.now(timezone.utc)}
+    monkeypatch.setattr(community, "_now", lambda: now["t"])
+
+    _, sid_writer = make_user(server, "글쓴이")
+    _, sid_fan = make_user(server, "댓글러")
+    admin_id, sid_admin = make_user(server, "관리자")
+    manage_users.set_admin(admin_id, True)
+
+    client.cookies.set("session_id", sid_writer)
+    pid = client.post("/api/posts", json={"content": "본문"}).json()["id"]
+
+    # 비로그인 댓글 작성 401
+    client.cookies.clear()
+    assert client.post(f"/api/posts/{pid}/comments", json={"content": "안녕"}).status_code == 401
+
+    # 댓글 작성 + 빈 내용 거부 + 도배 방지
+    client.cookies.set("session_id", sid_fan)
+    assert client.post(f"/api/posts/{pid}/comments", json={"content": "  "}).status_code == 400
+    r = client.post(f"/api/posts/{pid}/comments", json={"content": "첫 댓글"})
+    assert r.status_code == 200
+    cid1 = r.json()["id"]
+    assert client.post(f"/api/posts/{pid}/comments", json={"content": "연타"}).status_code == 429
+
+    now["t"] += timedelta(seconds=community.COMMENT_GAP_SEC + 1)
+    cid2 = client.post(f"/api/posts/{pid}/comments", json={"content": "가" * 700}).json()["id"]
+
+    comments = client.get(f"/api/posts/{pid}/comments").json()
+    assert len(comments) == 2 and len(comments[1]["content"]) == 500
+    assert client.get("/api/posts").json()[0]["comment_count"] == 2
+
+    # 남의 댓글 삭제 불가(403), 관리자는 가능(200)
+    client.cookies.set("session_id", sid_writer)
+    assert client.delete(f"/api/comments/{cid1}").status_code == 403
+    client.cookies.set("session_id", sid_admin)
+    assert client.delete(f"/api/comments/{cid1}").status_code == 200
+
+    # 글 삭제 시 남은 댓글과 좋아요도 연쇄 정리
+    client.post(f"/api/posts/{pid}/like")
+    client.cookies.set("session_id", sid_writer)
+    assert client.delete(f"/api/posts/{pid}").status_code == 200
+    assert client.get(f"/api/posts/{pid}/comments").status_code == 404
+    assert client.delete(f"/api/comments/{cid2}").status_code == 404
+
+
+def test_내_예측_조회에_캐시된_그랑프리명이_포함된다(app_client, race_open, monkeypatch):
+    import community
+
+    client, server = app_client
+    seed_drivers("Lando Norris")
+    _login(client, server, "예측러")
+    assert client.post("/api/predictions/2026/1", json={"driver_name": "Lando Norris"}).status_code == 200
+    monkeypatch.setattr(community, "_res_cache_read",
+                        lambda name: [{"round": 1, "name": "Australian Grand Prix"}] if name == "races_2026.json" else None)
+    mine = client.get("/api/my-predictions").json()
+    assert mine[0]["race_name"] == "Australian Grand Prix"

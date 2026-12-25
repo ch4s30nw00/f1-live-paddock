@@ -154,3 +154,19 @@ def test_텔레메트리_속도는_지금_위치_둘레만_그린다():
     draw = re.search(r"function telDraw\(\) \{.*?\n    \}\n", html, re.S).group(0)
     assert "telRange()" in draw and "for (let i = i0; i <= i1; i++)" in draw
     assert "telRange()" in re.search(r"function telFrameAt\(.*?\n    \}\n", html, re.S).group(0)   # 누른 자리도 같은 범위로 읽는다
+
+
+def test_커뮤니티_알림은_브라우저_기본_팝업_대신_토스트와_모달을_쓴다():
+    html = _index_html()
+    assert not re.search(r"\b(?:alert|confirm)\s*\(", html), "브라우저 기본 alert/confirm 이 남아 있다"
+    assert 'id="toast-root"' in html and 'id="confirm-modal"' in html
+    assert "function toast(" in html and "function askConfirm(" in html
+
+
+def test_확장_UI_요소가_갖춰져_있다():
+    html = _index_html()
+    assert 'id="my-predictions-section"' in html and "function renderMyPredictions(" in html
+    assert 'id="post-more-wrap"' in html and "function toggleLike(" in html and "function toggleComments(" in html
+    assert "function teamH2hHtml(" in html
+    assert 'id="cal-ics-btn"' in html and "/api/calendar.ics" in html
+    assert "e.code === 'Space'" in html and "obFullscreen()" in html

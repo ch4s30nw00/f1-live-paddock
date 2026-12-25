@@ -38,6 +38,8 @@ def delete_user(user_id):
             return None
         conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
         conn.execute("DELETE FROM predictions WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM post_comments WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM post_likes WHERE user_id = ?", (user_id,))
         posts = conn.execute("DELETE FROM posts WHERE user_id = ?", (user_id,)).rowcount
         conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
         return posts

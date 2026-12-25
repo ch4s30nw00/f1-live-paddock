@@ -18,12 +18,12 @@ from urllib.parse import urlencode
 from datetime import datetime, timezone, timedelta
 from typing import Optional
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse, JSONResponse
 
 from db import get_conn, stored_season
-from results import race_start, open_race
-from schemas import (PostBody, PredictionBody, PostOut, MeOut,
+from results import race_start, open_race, _res_cache_read
+from schemas import (PostBody, CommentBody, PredictionBody, PostOut, CommentOut, MeOut,
                      PredictionTally, MyPrediction, OpenRaceOut, Leaderboard)
 
 router = APIRouter()
@@ -58,6 +58,9 @@ DEFAULT_NAME = "구글유저"      # 구글이 이름을 주지 않을 때
 # 도배 방지: 한 사람이 글을 쓸 수 있는 최소 간격(초)과 한 시간 최대 개수
 POST_GAP_SEC = 15
 POST_PER_HOUR = 10
+POST_PAGE_SIZE = 20
+COMMENT_GAP_SEC = 5
+COMMENT_PER_HOUR = 30
 SESSION_TTL = 7 * 24 * 3600    # 로그인 유지 기간(초) — 쿠키와 DB 만료를 같은 값으로 맞춘다
 _oauth_states = {}             # state -> 생성시각(CSRF 방지). 로그인 왕복 중에만 쓰는 값이라 메모리로 충분
 
@@ -238,32 +241,71 @@ def _owner_error_response(err):
 
 
 @router.get("/api/posts", response_model=list[PostOut])
-def get_posts(request: Request):
+def get_posts(request: Request, response: Response,
+              before: Optional[int] = None, limit: int = POST_PAGE_SIZE):
     u = _current_user(request)
     uid = u.get("id") if u else None
+    page_limit = max(1, min(limit, 100))
     with get_conn() as conn:
-        rows = conn.execute("""SELECT id, author, provider, content, created_at, user_id, updated_at
-                               FROM posts ORDER BY id DESC LIMIT 100""").fetchall()
+        total = conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0]
+        if before is not None:
+            rows = conn.execute("""
+                SELECT p.id, p.author, p.provider, p.content, p.created_at, p.user_id, p.updated_at,
+                       (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
+                       (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id) AS comment_count
+                FROM posts p
+                WHERE p.id < ?
+                ORDER BY p.id DESC LIMIT ?
+            """, (before, page_limit + 1)).fetchall()
+        else:
+            rows = conn.execute("""
+                SELECT p.id, p.author, p.provider, p.content, p.created_at, p.user_id, p.updated_at,
+                       (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
+                       (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id) AS comment_count
+                FROM posts p
+                ORDER BY p.id DESC LIMIT ?
+            """, (page_limit + 1,)).fetchall()
+        has_more = len(rows) > page_limit
+        rows = rows[:page_limit]
+        liked_ids = set()
+        if uid is not None and rows:
+            pids = [r["id"] for r in rows]
+            ph = ",".join("?" * len(pids))
+            liked_ids = {r["post_id"] for r in conn.execute(
+                f"SELECT post_id FROM post_likes WHERE user_id = ? AND post_id IN ({ph})",
+                [uid, *pids])}
+    response.headers["X-Has-More"] = "1" if has_more else "0"
+    response.headers["X-Total-Count"] = str(total)
     return [{"id": r["id"], "author": r["author"], "provider": r["provider"],
              "content": r["content"], "created_at": r["created_at"],
              "mine": uid is not None and r["user_id"] == uid,
              "can_delete": uid is not None and (r["user_id"] == uid or u["is_admin"]),
-             "edited": bool(r["updated_at"])} for r in rows]
+             "edited": bool(r["updated_at"]),
+             "likes": r["likes"], "liked": r["id"] in liked_ids,
+             "comment_count": r["comment_count"]} for r in rows]
 
 
-def _post_wait(conn, uid, now):
-    """도배 방지: 이 사람이 다음 글을 쓸 수 있을 때까지 남은 초. 지금 쓸 수 있으면 0."""
+def _rate_wait(conn, table, uid, now, gap_sec, per_hour):
+    """도배 방지: 다음 작성까지 남은 초. 지금 쓸 수 있으면 0."""
     since = (now - timedelta(hours=1)).isoformat()
     times = [datetime.fromisoformat(r["created_at"]) for r in conn.execute(
-        "SELECT created_at FROM posts WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC",
+        f"SELECT created_at FROM {table} WHERE user_id = ? AND created_at > ? ORDER BY created_at DESC",
         (uid, since))]
     if not times:
         return 0
-    free = times[0] + timedelta(seconds=POST_GAP_SEC)
-    if len(times) >= POST_PER_HOUR:         # 한도를 채운 글들 중 가장 오래된 것이 한 시간을 넘겨야 한다
-        free = max(free, times[POST_PER_HOUR - 1] + timedelta(hours=1))
+    free = times[0] + timedelta(seconds=gap_sec)
+    if len(times) >= per_hour:         # 한도를 채운 글들 중 가장 오래된 것이 한 시간을 넘겨야 한다
+        free = max(free, times[per_hour - 1] + timedelta(hours=1))
     left = (free - now).total_seconds()
     return int(left) + 1 if left > 0 else 0
+
+
+def _post_wait(conn, uid, now):
+    return _rate_wait(conn, "posts", uid, now, POST_GAP_SEC, POST_PER_HOUR)
+
+
+def _comment_wait(conn, uid, now):
+    return _rate_wait(conn, "post_comments", uid, now, COMMENT_GAP_SEC, COMMENT_PER_HOUR)
 
 
 def _create_post(sid, content):
@@ -326,6 +368,95 @@ def delete_post(post_id: int, request: Request):
         conn.execute("DELETE FROM posts WHERE id = ?", (post_id,))
     if by_admin:
         print(f"관리자 {u['id']}번이 게시글 {post_id}번을 삭제")
+    return {"ok": True}
+
+
+# ---- 게시글 좋아요 & 댓글 ----
+@router.post("/api/posts/{post_id}/like")
+def toggle_post_like(post_id: int, request: Request):
+    u = _current_user(request)
+    if not u:
+        return JSONResponse({"error": "login_required"}, status_code=401)
+    with get_conn(write=True) as conn:
+        if not conn.execute("SELECT 1 FROM posts WHERE id = ?", (post_id,)).fetchone():
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        cur = conn.execute("DELETE FROM post_likes WHERE post_id = ? AND user_id = ?",
+                           (post_id, u["id"]))
+        if cur.rowcount:
+            liked = False
+        else:
+            conn.execute(
+                "INSERT INTO post_likes (post_id, user_id, created_at) VALUES (?, ?, ?)",
+                (post_id, u["id"], _now().isoformat()))
+            liked = True
+        likes = conn.execute("SELECT COUNT(*) FROM post_likes WHERE post_id = ?", (post_id,)).fetchone()[0]
+    return {"ok": True, "liked": liked, "likes": likes}
+
+
+@router.get("/api/posts/{post_id}/comments", response_model=list[CommentOut])
+def get_post_comments(post_id: int, request: Request):
+    u = _current_user(request)
+    uid = u.get("id") if u else None
+    with get_conn() as conn:
+        if not conn.execute("SELECT 1 FROM posts WHERE id = ?", (post_id,)).fetchone():
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        rows = conn.execute("""
+            SELECT id, post_id, user_id, author, provider, content, created_at
+            FROM post_comments
+            WHERE post_id = ?
+            ORDER BY id ASC
+        """, (post_id,)).fetchall()
+    return [{"id": r["id"], "post_id": r["post_id"], "author": r["author"],
+             "provider": r["provider"], "content": r["content"], "created_at": r["created_at"],
+             "mine": uid is not None and r["user_id"] == uid,
+             "can_delete": uid is not None and (r["user_id"] == uid or u["is_admin"])} for r in rows]
+
+
+def _create_comment(sid, post_id, content):
+    u = _user_by_sid(sid)
+    if not u:
+        return JSONResponse({"error": "login_required"}, status_code=401)
+    if not content:
+        return JSONResponse({"error": "empty"}, status_code=400)
+    with get_conn(write=True) as conn:
+        if not conn.execute("SELECT 1 FROM posts WHERE id = ?", (post_id,)).fetchone():
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        now = _now()
+        wait = _comment_wait(conn, u["id"], now)
+        if wait:
+            return JSONResponse({"error": "too_fast", "retry_in": wait}, status_code=429,
+                                headers={"Retry-After": str(wait)})
+        cur = conn.execute("""
+            INSERT INTO post_comments (post_id, user_id, author, provider, content, created_at)
+            VALUES (?, ?, ?, ?, ?, ?)
+        """, (post_id, u["id"], u["name"], u["provider"], content, now.isoformat()))
+        cid = cur.lastrowid
+    return {"ok": True, "id": cid, "comment": {
+        "id": cid, "post_id": post_id, "author": u["name"], "provider": u["provider"],
+        "content": content, "created_at": now.isoformat(), "mine": True, "can_delete": True}}
+
+
+@router.post("/api/posts/{post_id}/comments")
+async def create_comment(post_id: int, body: CommentBody, request: Request):
+    return await asyncio.to_thread(
+        _create_comment, request.cookies.get("session_id"), post_id, body.content)
+
+
+@router.delete("/api/comments/{comment_id}")
+def delete_comment(comment_id: int, request: Request):
+    u = _current_user(request)
+    if not u:
+        return JSONResponse({"error": "login_required"}, status_code=401)
+    with get_conn() as conn:
+        row = conn.execute("SELECT user_id FROM post_comments WHERE id = ?", (comment_id,)).fetchone()
+        if not row:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+        by_admin = row["user_id"] != u["id"] and u["is_admin"]
+        if row["user_id"] != u["id"] and not by_admin:
+            return JSONResponse({"error": "forbidden"}, status_code=403)
+        conn.execute("DELETE FROM post_comments WHERE id = ?", (comment_id,))
+    if by_admin:
+        print(f"관리자 {u['id']}번이 댓글 {comment_id}번을 삭제")
     return {"ok": True}
 
 
@@ -406,8 +537,15 @@ def get_my_predictions(request: Request):
             WHERE user_id = ?
             ORDER BY year DESC, round DESC
         """, (u["id"],)).fetchall()
+    names = {}
+    for year in {r["year"] for r in rows}:
+        cached = _res_cache_read(f"races_{year}.json") or []
+        for race in cached:
+            if race.get("round") is not None:
+                names[(year, int(race["round"]))] = race.get("name", "")
     return [{"year": r["year"], "round": r["round"], "driver": r["predicted_winner"],
-             "updated_at": r["updated_at"], "points": r["points"]} for r in rows]
+             "updated_at": r["updated_at"], "points": r["points"],
+             "race_name": names.get((r["year"], r["round"]), "")} for r in rows]
 
 
 def score_predictions(year, rounds):

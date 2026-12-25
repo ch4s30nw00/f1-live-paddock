@@ -80,7 +80,36 @@ def test_모든_응답에_보안_머리말이_붙는다(app_client, site_files):
         assert h["x-content-type-options"] == "nosniff", path
         assert h["x-frame-options"] == "DENY", path                        # 다른 사이트의 틀 안에 못 넣게
         assert h["referrer-policy"] == "strict-origin-when-cross-origin", path
+        assert "default-src 'self'" in h["content-security-policy"], path
+        assert "frame-ancestors 'none'" in h["content-security-policy"], path
+        assert "camera=()" in h["permissions-policy"], path
         assert "strict-transport-security" not in h, path                  # http 로 온 요청에는 붙이지 않는다
+
+
+def test_교차_출처_쓰기_요청은_CSRF로_차단한다(app_client):
+    from conftest import make_user
+    client, server = app_client
+    _, sid = make_user(server, "유저")
+    client.cookies.set("session_id", sid)
+
+    # 다른 출처 Origin / null Origin / 다른 출처 Referer / cross-site Sec-Fetch-Site 차단
+    for hdrs in (
+        {"Origin": "https://evil.example"},
+        {"Origin": "null"},
+        {"Referer": "https://evil.example/form"},
+        {"Sec-Fetch-Site": "cross-site"},
+    ):
+        r = client.post("/api/posts", json={"content": "공격"}, headers=hdrs)
+        assert (r.status_code, r.json()) == (403, {"error": "csrf"}), hdrs
+        assert r.headers["x-content-type-options"] == "nosniff"            # 차단 응답에도 보안 머리말 유지
+
+    # 같은 출처는 통과
+    ok = client.post("/api/posts", json={"content": "정상"},
+                     headers={"Origin": "http://testserver", "Sec-Fetch-Site": "same-origin"})
+    assert ok.status_code == 200
+
+    # 읽기(GET)는 교차 출처 Referer 가 있어도 막지 않는다(외부 링크 유입)
+    assert client.get("/api/posts", headers={"Referer": "https://google.com/"}).status_code == 200
 
 
 def test_HTTPS로_온_요청에는_HSTS를_붙인다(app_client):

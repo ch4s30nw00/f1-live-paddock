@@ -117,6 +117,68 @@ def _finish(car):
     return int(car["pos"]) if str(car["pos"]).isdigit() else None
 
 
+def _build_h2h(rows, drivers):
+    """같은 시즌 같은 팀의 주전 두 드라이버 맞대결(H2H) 전적.
+
+    출전 수가 가장 많은 두 드라이버가 함께 출전한 레이스만 비교한다.
+    레이스: 둘 다 완주하면 순위가 높은 쪽, 한쪽만 완주하면 완주한 쪽, 둘 다 미완주면 무승부.
+    그리드: 둘 다 정상 그리드(>0, 피트레인 출발 제외)일 때 앞선 쪽.
+    """
+    if len(drivers) < 2:
+        return None
+    pair = sorted(drivers, key=lambda d: (-d["races"], -d["points"], d["name"]))[:2]
+    # 포인트가 높은 쪽을 왼쪽에 둔다(동점이면 출전 수·이름순)
+    a, b = sorted(pair, key=lambda d: (-d["points"], -d["races"], d["name"]))
+    aid, bid = a["id"], b["id"]
+
+    shared = 0
+    race_h2h = [0, 0]
+    grid_h2h = [0, 0]
+    fin_a, fin_b = [], []
+
+    for row in rows:
+        by_id = {c["id"]: c for c in row.get("cars") or []}
+        ca, cb = by_id.get(aid), by_id.get(bid)
+        if not ca or not cb:
+            continue
+        shared += 1
+        fa, fb = _finish(ca), _finish(cb)
+        if fa is not None:
+            fin_a.append(fa)
+        if fb is not None:
+            fin_b.append(fb)
+        if fa is not None and fb is not None:
+            if fa < fb:
+                race_h2h[0] += 1
+            elif fb < fa:
+                race_h2h[1] += 1
+        elif fa is not None:
+            race_h2h[0] += 1
+        elif fb is not None:
+            race_h2h[1] += 1
+
+        ga, gb = ca.get("grid"), cb.get("grid")
+        if ga and gb and ga > 0 and gb > 0:
+            if ga < gb:
+                grid_h2h[0] += 1
+            elif gb < ga:
+                grid_h2h[1] += 1
+
+    if shared == 0:
+        return None
+    return {
+        "shared_races": shared,
+        "drivers": [
+            {"id": a["id"], "name": a["name"], "points": a["points"], "races": a["races"],
+             "avg_finish": round(sum(fin_a) / len(fin_a), 1) if fin_a else None},
+            {"id": b["id"], "name": b["name"], "points": b["points"], "races": b["races"],
+             "avg_finish": round(sum(fin_b) / len(fin_b), 1) if fin_b else None},
+        ],
+        "race": race_h2h,
+        "grid": grid_h2h,
+    }
+
+
 def _build_season(races, sprints):
     """Jolpica 응답 2종 → {"stats", "rounds", "drivers"}. (네트워크 없는 순수 함수)"""
     rounds = {}
@@ -173,7 +235,7 @@ def _build_season(races, sprints):
         "sprint_points": sum(c["points"] for r in sprinted for c in r["sprint"]),
     }
     ranked = sorted(drivers.values(), key=lambda d: (-d["points"], -d["races"], d["name"]))
-    return {"stats": stats, "rounds": rows, "drivers": ranked}
+    return {"stats": stats, "rounds": rows, "drivers": ranked, "h2h": _build_h2h(rows, ranked)}
 
 
 def _all_races(path, max_pages=MAX_PAGES):
@@ -214,6 +276,8 @@ def _season(team_id, year, cur_year, cur_stamp):
     data["year"] = year
     data["position"] = standing.get("position")
     data["points"] = standing.get("points")       # 공식 점수(감점·실격 반영). 없으면 None
+    if "h2h" not in data:                         # 이전 캐시 파일도 즉시 H2H 를 채워 준다
+        data["h2h"] = _build_h2h(data.get("rounds") or [], data.get("drivers") or [])
     return data
 
 

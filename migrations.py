@@ -178,6 +178,38 @@ def _v7_user_admin(cur):
         cur.execute("ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0")
 
 
+def _v8_post_comments_and_likes(cur):
+    """게시글 댓글(post_comments)과 좋아요(post_likes)."""
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS post_comments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        post_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        author TEXT NOT NULL,
+        provider TEXT NOT NULL,
+        content TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )""")
+    cur.execute("""
+    CREATE INDEX IF NOT EXISTS idx_post_comments_post
+    ON post_comments(post_id, id)""")
+    cur.execute("""
+    CREATE INDEX IF NOT EXISTS idx_post_comments_user_time
+    ON post_comments(user_id, created_at)""")
+
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS post_likes (
+        post_id INTEGER NOT NULL,
+        user_id INTEGER NOT NULL,
+        created_at TEXT NOT NULL,
+        PRIMARY KEY (post_id, user_id),
+        FOREIGN KEY (post_id) REFERENCES posts(id) ON DELETE CASCADE,
+        FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+    )""")
+
+
 # (버전, 설명, 실행함수) — 순서대로 적용된다. 기존 항목 수정 금지, 추가만.
 MIGRATIONS = [
     (1, "기준선: 순위·게시판·사용자·예측 표 + 세션 표 도입", _v1_baseline),
@@ -187,6 +219,7 @@ MIGRATIONS = [
     (5, "drivers/constructors 에 시즌 우승·포디움 횟수", _v5_wins_podiums),
     (6, "predictions.points: 예측 채점 결과", _v6_prediction_points),
     (7, "users.is_admin: 게시글을 관리하는 관리자", _v7_user_admin),
+    (8, "post_comments / post_likes: 게시글 댓글과 좋아요", _v8_post_comments_and_likes),
 ]
 
 def latest_version():

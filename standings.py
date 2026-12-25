@@ -282,7 +282,7 @@ async def _standings_refresher():
 
 def start():
     """서버가 뜰 때 한 번 부른다: 순위 새로고침 루프를 백그라운드로 띄운다."""
-    asyncio.create_task(_standings_refresher())
+    return [asyncio.create_task(_standings_refresher())]
 
 
 # 드라이버 순위 조회 (프로필은 driver_number 기준 LEFT JOIN)

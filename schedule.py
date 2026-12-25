@@ -20,10 +20,13 @@ schedule.SCHEDULE 로 그때그때 읽어야 한다.
 server.py 는 router 를 등록하고 start() 를 부르기만 한다.
 """
 import json
+import re
 import asyncio
+from datetime import datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse, Response
 
 from db import get_conn, stored_season
 from openf1 import _get, _utcnow, _epoch
@@ -136,7 +139,7 @@ async def _schedule_refresher():
 
 def start():
     """서버가 뜰 때 한 번 부른다: 일정 새로고침 루프를 백그라운드로 띄운다."""
-    asyncio.create_task(_schedule_refresher())
+    return [asyncio.create_task(_schedule_refresher())]
 
 
 def _sched_year(s):
@@ -289,3 +292,75 @@ async def get_calendar(year: Optional[int] = None):
     if year not in years:
         year = _calendar_default_year(now)
     return {"year": year, "years": years, "rounds": _calendar_rounds(year, now) if year else []}
+
+
+def _ics_escape(text):
+    """RFC 5545 TEXT 값 이스케이프."""
+    s = str(text or "")
+    return s.replace("\\", "\\\\").replace("\r\n", "\\n").replace("\n", "\\n").replace(";", "\\;").replace(",", "\\,")
+
+
+def _ics_dt(iso):
+    """ISO 시각 → UTC ICS 시각(YYYYMMDDTHHMMSSZ)."""
+    dt = datetime.fromisoformat(str(iso).replace("Z", "+00:00"))
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _build_ics(year, rounds, now=None):
+    """라운드 목록을 RFC 5545 iCalendar(.ics) 문자열로 직렬화한다."""
+    stamp = (now or _utcnow()).astimezone(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    cal_name = f"F1 {year} Schedule" if year else "F1 Schedule"
+    lines = [
+        "BEGIN:VCALENDAR",
+        "VERSION:2.0",
+        "PRODID:-//F1 Live Paddock//Schedule//EN",
+        "CALSCALE:GREGORIAN",
+        "METHOD:PUBLISH",
+        f"X-WR-CALNAME:{_ics_escape(cal_name)}",
+    ]
+    for r in rounds:
+        gp = r.get("name") or (f"{r.get('country', '')} Grand Prix".strip() if not r.get("testing") else "Pre-Season Testing")
+        loc = ", ".join(x for x in (r.get("circuit"), r.get("country")) if x)
+        tag = f"r{r['round']}" if r.get("round") is not None else "test"
+        for idx, s in enumerate(r.get("sessions") or []):
+            slug = re.sub(r"[^a-z0-9]+", "-", (s.get("name") or "").lower()).strip("-") or str(idx)
+            uid = f"f1-{year or 0}-{tag}-{slug}-{_ics_dt(s['start'])}@f1-live-paddock"
+            summary = f"F1 {gp} - {s.get('name', '')}".strip(" -")
+            desc = f"{gp} ({s.get('name', '')})" + (f" · Round {r['round']}" if r.get("round") is not None else "")
+            lines.extend([
+                "BEGIN:VEVENT",
+                f"UID:{uid}",
+                f"DTSTAMP:{stamp}",
+                f"DTSTART:{_ics_dt(s['start'])}",
+                f"DTEND:{_ics_dt(s['end'])}",
+                f"SUMMARY:{_ics_escape(summary)}",
+                *( [f"LOCATION:{_ics_escape(loc)}"] if loc else [] ),
+                f"DESCRIPTION:{_ics_escape(desc)}",
+                "END:VEVENT",
+            ])
+    lines.append("END:VCALENDAR")
+    return "\r\n".join(lines) + "\r\n"
+
+
+@router.get("/api/calendar.ics")
+async def get_calendar_ics(year: Optional[int] = None, round: Optional[int] = None):
+    """시즌 전체 또는 특정 라운드의 일정을 iCalendar(.ics) 파일로 내려준다."""
+    now = _utcnow()
+    years = sorted({_sched_year(s) for s in SCHEDULE}, reverse=True)
+    if year is None:
+        year = _calendar_default_year(now)
+    elif year not in years:
+        return JSONResponse({"error": "not_found"}, status_code=404)
+    rounds = _calendar_rounds(year, now) if year else []
+    if round is not None:
+        rounds = [r for r in rounds if r.get("round") == round]
+        if not rounds:
+            return JSONResponse({"error": "not_found"}, status_code=404)
+    filename = f"f1-{year or 'schedule'}{f'-r{round}' if round is not None else ''}.ics"
+    return Response(
+        content=_build_ics(year, rounds, now),
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )

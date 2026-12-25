@@ -411,10 +411,12 @@ async def _engine_supervisor():
 def start(get_schedule):
     """서버가 뜰 때 한 번 부른다: 엔진 감독 루프와 피드 워처를 백그라운드로 띄운다.
 
-    실행 중인 이벤트 루프 안에서 불러야 한다(FastAPI startup 핸들러).
+    실행 중인 이벤트 루프 안에서 불러야 한다(FastAPI lifespan).
     """
-    asyncio.create_task(_engine_supervisor())
-    asyncio.create_task(_feed_watcher(get_schedule))
+    return [
+        asyncio.create_task(_engine_supervisor()),
+        asyncio.create_task(_feed_watcher(get_schedule)),
+    ]
 
 
 @router.websocket("/ws/f1")

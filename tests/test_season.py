@@ -803,3 +803,39 @@ def test_현재_팀_조회가_일부_실패하면_캐시하지_않는다(monkeyp
     monkeypatch.setattr(results, "_jolpi", flaky)
     assert results.current_teams(2026, 3, ["lawson", "tsunoda"]) == {"lawson": "rb"}
     assert cache == {}                       # 적어 두면 츠노다의 실패가 다음 라운드까지 굳는다
+
+
+# --- 경기 일정 .ics 내보내기 -------------------------------------------------
+def test_캘린더_ics_시즌_전체와_특정_라운드(app_client, monkeypatch):
+    client, _ = app_client
+    monkeypatch.setattr(schedule, "_utcnow", lambda: _at("2026-03-01T00:00:00"))
+    monkeypatch.setattr(schedule, "cached_race_rounds", lambda year: {})
+    monkeypatch.setattr(schedule, "SCHEDULE", [
+        {"session_key": 1, "name": "Qualifying", "country": "Australia", "circuit": "Melbourne",
+         "start": "2026-03-07T05:00:00+00:00", "end": "2026-03-07T06:00:00+00:00",
+         "year": 2026, "meeting_key": 10, "meeting": "Australian Grand Prix"},
+        {"session_key": 2, "name": "Race", "country": "Australia", "circuit": "Melbourne",
+         "start": "2026-03-08T04:00:00+00:00", "end": "2026-03-08T06:00:00+00:00",
+         "year": 2026, "meeting_key": 10, "meeting": "Australian Grand Prix"},
+        {"session_key": 3, "name": "Race", "country": "China", "circuit": "Shanghai",
+         "start": "2026-03-15T07:00:00+00:00", "end": "2026-03-15T09:00:00+00:00",
+         "year": 2026, "meeting_key": 20, "meeting": "Chinese Grand Prix"},
+    ])
+
+    r = client.get("/api/calendar.ics?year=2026")
+    assert r.status_code == 200
+    assert r.headers["content-type"].startswith("text/calendar")
+    assert 'filename="f1-2026.ics"' in r.headers["content-disposition"]
+    body = r.text
+    assert body.startswith("BEGIN:VCALENDAR\r\n") and body.endswith("END:VCALENDAR\r\n")
+    assert body.count("BEGIN:VEVENT") == 3
+    assert "DTSTART:20260308T040000Z\r\n" in body
+    assert "LOCATION:Melbourne\\, Australia\r\n" in body
+
+    r1 = client.get("/api/calendar.ics?year=2026&round=1")
+    assert r1.status_code == 200
+    assert 'filename="f1-2026-r1.ics"' in r1.headers["content-disposition"]
+    assert r1.text.count("BEGIN:VEVENT") == 2 and "Chinese Grand Prix" not in r1.text
+
+    assert client.get("/api/calendar.ics?year=2026&round=99").status_code == 404
+    assert client.get("/api/calendar.ics?year=1999").status_code == 404

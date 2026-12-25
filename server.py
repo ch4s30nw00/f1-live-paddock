@@ -18,6 +18,7 @@
 import os
 import sys
 import asyncio
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -45,7 +46,33 @@ from teams import router as teams_router
 from progress import router as progress_router
 
 
-app = FastAPI()
+def _as_tasks(val):
+    if val is None:
+        return []
+    return list(val) if isinstance(val, (list, tuple)) else [val]
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    """백그라운드 태스크를 띄우고 종료 시 정리한다. 각 모듈이 자기 루프를 알고, 여기서는 시작만 시킨다."""
+    tasks = [
+        *_as_tasks(standings.start()),              # 15분마다 순위 재동기화
+        *_as_tasks(schedule.start()),               # 6시간마다 일정 갱신
+        # 피드 워처가 일정을 봐야 한다. SCHEDULE 은 갱신 때마다 새 목록으로 바뀌므로
+        # 값이 아니라 읽는 방법을 넘긴다.
+        *_as_tasks(live.start(lambda: schedule.SCHEDULE)),  # 라이브 엔진 + 공식 피드 워처
+        # 사이드카가 없는 기존 녹화의 요약을 백그라운드에서 미리 만든다.
+        # (스레드로 넘겨서 서버 기동과 라이브 방송을 막지 않는다)
+        asyncio.create_task(asyncio.to_thread(replay.warm_recording_meta)),
+    ]
+    try:
+        yield
+    finally:
+        for t in tasks:
+            t.cancel()
+
+
+app = FastAPI(lifespan=_lifespan)
 
 # 모든 응답에 캐시·보안 머리말을 붙인다 (middleware.py)
 app.add_middleware(ResponseHeaders)
@@ -67,19 +94,6 @@ def init_db():
 
 # 서버 시작 시 DB 초기화 + 첫 순위 동기화
 init_db()
-
-
-@app.on_event("startup")
-async def _start_background():
-    """백그라운드 태스크를 띄운다. 각 모듈이 자기 루프를 알고, 여기서는 시작만 시킨다."""
-    standings.start()                           # 15분마다 순위 재동기화
-    schedule.start()                            # 6시간마다 일정 갱신
-    # 피드 워처가 일정을 봐야 한다. SCHEDULE 은 갱신 때마다 새 목록으로 바뀌므로
-    # 값이 아니라 읽는 방법을 넘긴다.
-    live.start(lambda: schedule.SCHEDULE)       # 라이브 엔진 + 공식 피드 워처
-    # 사이드카가 없는 기존 녹화의 요약을 백그라운드에서 미리 만든다.
-    # (스레드로 넘겨서 서버 기동과 라이브 방송을 막지 않는다)
-    asyncio.create_task(asyncio.to_thread(replay.warm_recording_meta))
 
 
 # 홈 화면. 정적 파일과 같은 방법으로 보낸다 → 브라우저가 가진 것과 같으면 본문 없이 304 로 답한다.

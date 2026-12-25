@@ -703,6 +703,76 @@
             .trend-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
             .trend-chips::-webkit-scrollbar { display: none; }
         }
+
+        /* ---------- 토스트 · 확인 모달 ---------- */
+        .toast-root { position: fixed; right: var(--s4); bottom: var(--s4); z-index: 90; display: flex; flex-direction: column; gap: var(--s2); max-width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+        .toast { pointer-events: auto; background: var(--surface-2); color: var(--text); border: 1px solid var(--border-2); border-left: 3px solid var(--blue); border-radius: var(--r2); padding: var(--s3) var(--s4); font-size: var(--fs-md); line-height: 1.45; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+        .toast.ok { border-left-color: #28a745; }
+        .toast.err { border-left-color: var(--f1-red); }
+        .confirm-backdrop { position: fixed; inset: 0; z-index: 100; background: rgba(0,0,0,.68); display: flex; align-items: center; justify-content: center; padding: var(--s4); }
+        .confirm-backdrop[hidden] { display: none; }
+        .confirm-box { width: 100%; max-width: 380px; background: var(--surface); border: 1px solid var(--border-2); border-radius: var(--r3); padding: var(--s5); box-shadow: 0 16px 40px rgba(0,0,0,.6); }
+        .confirm-msg { margin: 0 0 var(--s4); color: var(--text); font-size: var(--fs-base); line-height: 1.6; word-break: keep-all; }
+        .confirm-actions { display: flex; justify-content: flex-end; gap: var(--s2); }
+
+        /* ---------- 커뮤니티 확장: 좋아요 · 댓글 · 더보기 · 내 예측 ---------- */
+        .post-foot { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); }
+        .post-react { display: inline-flex; align-items: center; gap: 5px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-family: inherit; font-size: var(--fs-xs); font-weight: 600; padding: 4px var(--s3); border-radius: var(--rf); cursor: pointer; transition: .15s; font-variant-numeric: var(--num); }
+        .post-react:hover { color: var(--text); border-color: var(--border-2); }
+        .post-react.liked { color: var(--f1-red); border-color: rgba(255,24,1,.45); background: rgba(255,24,1,.1); }
+        .comments-box { margin-top: var(--s3); padding: var(--s3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); }
+        .comment-item { padding: var(--s2) 0; border-bottom: 1px solid var(--border); }
+        .comment-item:last-of-type { border-bottom: none; }
+        .comment-head { display: flex; align-items: center; gap: var(--s2); flex-wrap: wrap; margin-bottom: 2px; font-size: var(--fs-xs); }
+        .comment-author { font-weight: 700; color: var(--text); font-size: var(--fs-sm); }
+        .comment-body { color: var(--text-2); font-size: var(--fs-md); line-height: 1.5; white-space: pre-wrap; word-break: break-word; }
+        .comment-form { display: flex; gap: var(--s2); margin-top: var(--s3); }
+        .comment-form input { flex: 1; min-width: 0; background: var(--bg); border: 1px solid var(--border); border-radius: var(--r1); color: var(--text); padding: var(--s2) var(--s3); font-family: inherit; font-size: var(--fs-md); outline: none; }
+        .comment-form input::placeholder { color: var(--text-3); }
+        .comment-form input:focus { border-color: var(--f1-red); }
+        .load-more-wrap { display: flex; justify-content: center; margin-top: var(--s4); }
+        .btn-more { background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); padding: var(--s2) var(--s5); border-radius: var(--rf); font-family: inherit; font-size: var(--fs-md); font-weight: 600; cursor: pointer; transition: .15s; }
+        .btn-more:hover { color: var(--text); border-color: var(--border-2); background: var(--surface-3); }
+        .my-pred-box { margin-top: var(--s5); padding-top: var(--s4); border-top: 1px solid var(--border); }
+        .my-pred-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
+        .my-pred-head h3 { margin: 0; font-size: var(--fs-base); color: var(--text); }
+        .my-pred-summary { color: var(--text-3); font-size: var(--fs-sm); font-variant-numeric: var(--num); }
+        .my-pred-summary b { color: var(--gold); }
+        .my-pred-list { display: flex; flex-direction: column; gap: var(--s2); }
+        .my-pred-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); font-size: var(--fs-md); flex-wrap: wrap; }
+        .my-pred-round { color: var(--text-3); font-weight: 700; font-variant-numeric: var(--num); min-width: 68px; }
+        .my-pred-race { color: var(--text-2); flex: 1; min-width: 120px; }
+        .my-pred-pick { color: var(--text); font-weight: 700; }
+        .pred-pts-tag { font-size: var(--fs-xs); font-weight: 700; padding: 2px var(--s2); border-radius: var(--r1); font-variant-numeric: var(--num); white-space: nowrap; }
+        .pred-pts-tag.win { background: rgba(255,201,60,.16); color: var(--gold); }
+        .pred-pts-tag.podium { background: rgba(127,176,255,.16); color: var(--blue); }
+        .pred-pts-tag.miss { background: var(--surface-3); color: var(--text-3); }
+        .pred-pts-tag.wait { background: var(--surface-3); color: var(--text-2); }
+
+        /* ---------- 팀 동료 헤드투헤드(H2H) ---------- */
+        .h2h-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); padding: var(--s4); margin-bottom: var(--s5); }
+        .h2h-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
+        .h2h-head h3 { margin: 0; font-size: var(--fs-base); color: var(--text); }
+        .h2h-names { display: flex; justify-content: space-between; gap: var(--s3); font-weight: 700; font-size: var(--fs-base); color: var(--text); margin-bottom: var(--s3); }
+        .h2h-row { display: grid; grid-template-columns: 52px 1fr 52px; align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
+        .h2h-row:last-child { margin-bottom: 0; }
+        .h2h-val { font-variant-numeric: var(--num); font-weight: 700; font-size: var(--fs-md); color: var(--text-2); }
+        .h2h-val.right { text-align: right; }
+        .h2h-val.lead { color: var(--text); }
+        .h2h-mid { display: flex; flex-direction: column; gap: 4px; }
+        .h2h-label { text-align: center; font-size: var(--fs-xs); color: var(--text-3); font-weight: 600; }
+        .h2h-bar { display: flex; height: 6px; border-radius: var(--rf); overflow: hidden; background: var(--surface-3); gap: 2px; }
+        .h2h-fill-a { background: var(--f1-red); height: 100%; }
+        .h2h-fill-b { background: var(--blue); height: 100%; }
+
+        /* ---------- 캘린더 .ics · 키보드 단축키 안내 ---------- */
+        .ics-link { margin-left: auto; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); font-size: var(--fs-sm); font-weight: 600; padding: var(--s1) var(--s3); border-radius: var(--r1); text-decoration: none; transition: .15s; white-space: nowrap; }
+        .ics-link:hover { color: var(--text); border-color: var(--border-2); background: var(--surface-3); }
+        .ics-mini { display: inline-flex; align-items: center; color: var(--text-3); font-size: var(--fs-xs); font-weight: 600; text-decoration: none; padding: 3px var(--s2); border: 1px solid var(--border); border-radius: var(--r1); transition: .15s; }
+        .ics-mini:hover { color: var(--text); border-color: var(--border-2); }
+        .kbd-hint { margin: var(--s2) 0 0; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.6; }
+        .kbd-hint kbd { display: inline-block; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: 3px; padding: 0 5px; font-family: inherit; font-size: var(--fs-2xs); color: var(--text-2); margin: 0 1px; }
+        @media (max-width: 640px) { .kbd-hint { display: none; } }
     </style>
 </head>
 <body>
@@ -842,6 +912,7 @@
                     <span id="radio-status" class="radio-status" style="display:none;"></span>
                     <span id="time-label" class="time-label">00:00 / 00:00</span>
                 </div>
+                <p class="kbd-hint">단축키: <kbd>Space</kbd> 재생/일시정지 · <kbd>←</kbd><kbd>→</kbd> 5초 이동(<kbd>Shift</kbd> 15초) · <kbd>1</kbd>–<kbd>6</kbd> 3D 시점 · <kbd>[</kbd><kbd>]</kbd> 드라이버 · <kbd>F</kbd> 전체 화면</p>
                 <div id="tel-card" class="tel-card" style="display:none;">
                     <div class="tel-head">
                         <h3>텔레메트리 비교</h3>
@@ -927,7 +998,7 @@
             </div>
         </div>
         <div class="card">
-            <h2 id="h-calendar">시즌 일정</h2>
+            <h2><span id="h-calendar">시즌 일정</span><a id="cal-ics-btn" class="ics-link" href="/api/calendar.ics" download style="display:none;">캘린더 내보내기 (.ics)</a></h2>
             <p class="muted" style="margin:0 0 var(--s4);">세션 시각은 이 기기의 현지 시각 기준입니다.</p>
             <div class="year-row" id="cal-years" style="display:none;"></div>
             <div id="calendar-grid" class="round-grid"><p class="muted">불러오는 중...</p></div>
@@ -956,6 +1027,7 @@
         <div class="card">
             <h2>우승자 예측 게임</h2>
             <div id="prediction-section"><p class="muted">불러오는 중...</p></div>
+            <div id="my-predictions-section"></div>
         </div>
         <div class="card">
             <h2 id="h-leaderboard">예측 리더보드</h2>
@@ -964,6 +1036,7 @@
         <div class="card">
             <h2>게시글<span class="post-count" id="post-count"></span></h2>
             <div id="post-list"><p class="muted">불러오는 중...</p></div>
+            <div id="post-more-wrap" class="load-more-wrap" hidden></div>
         </div>
     </div>
 
@@ -1008,6 +1081,17 @@
         <p>팬이 만든 비공식 사이트입니다. Formula 1, FIA, 각 팀과 관련이 없으며, F1 관련 명칭·로고·사진의 권리는 각 권리자에게 있습니다.</p>
         <a href="#privacy">이용 안내 · 개인정보</a>
     </footer>
+</div>
+
+<div id="toast-root" class="toast-root" aria-live="polite"></div>
+<div id="confirm-modal" class="confirm-backdrop" role="dialog" aria-modal="true" hidden>
+    <div class="confirm-box">
+        <p id="confirm-msg" class="confirm-msg"></p>
+        <div class="confirm-actions">
+            <button type="button" id="confirm-cancel" class="btn-ghost">취소</button>
+            <button type="button" id="confirm-ok" class="btn-post">확인</button>
+        </div>
+    </div>
 </div>
 
 <script src="/static/ko.js"></script>
@@ -1187,6 +1271,44 @@
     const ICON_RADIO = '<svg class="rc-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10h16v9H4z"/><path d="M18 10 8 4"/><circle cx="9" cy="14.5" r="2"/><path d="M15 13h3M15 16h3"/></svg>';
 
     function esc(s) { return (s || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])); }
+
+    // 다크 테마 토스트 알림 & 커스텀 확인 대화상자 (브라우저 기본 alert/confirm 대체)
+    function toast(msg, kind = 'info') {
+        const root = document.getElementById('toast-root');
+        if (!root) return;
+        const el = document.createElement('div');
+        el.className = `toast ${kind}`;
+        el.textContent = msg;
+        root.appendChild(el);
+        setTimeout(() => { el.remove(); }, 3200);
+    }
+
+    let confirmResolver = null;
+    function askConfirm(message, okLabel = '삭제') {
+        const modal = document.getElementById('confirm-modal');
+        const msgEl = document.getElementById('confirm-msg');
+        const okBtn = document.getElementById('confirm-ok');
+        const cancelBtn = document.getElementById('confirm-cancel');
+        if (!modal) return Promise.resolve(false);
+        msgEl.textContent = message;
+        okBtn.textContent = okLabel;
+        modal.hidden = false;
+        cancelBtn.focus();
+        return new Promise(resolve => {
+            const done = val => {
+                modal.hidden = true;
+                confirmResolver = null;
+                resolve(val);
+            };
+            confirmResolver = done;
+            okBtn.onclick = () => done(true);
+            cancelBtn.onclick = () => done(false);
+            modal.onclick = e => { if (e.target === modal) done(false); };
+        });
+    }
+    document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && confirmResolver) { e.preventDefault(); confirmResolver(false); }
+    });
 
     // 뉴스·영상은 한 번 받아서 뉴스 탭(전체)과 홈(앞의 몇 개)에 같이 그린다
     const HOME_NEWS = 4, HOME_VIDEOS = 4;
@@ -1678,6 +1800,7 @@
             </tr>`).join('');
         // 1958년 전에는 컨스트럭터 챔피언십이 없었다 → 순위 타일 대신 그 사실을 알린다
         const noTitle = s.position === null && s.points === null;
+        const h2hBlock = teamH2hHtml(s.h2h);
         el.innerHTML = `
             <div class="stat-grid small">
                 ${tile(s.position ? s.position + '<small>위</small>' : '-', '챔피언십 순위')}
@@ -1686,12 +1809,50 @@
                 ${tile(st.poles, '폴 포지션')}${tile(flCount(s.year, st.fastest_laps), '패스티스트 랩')}${tile(st.dnf, '미완주')}
             </div>
             <p class="muted" style="margin:0 0 var(--s3);">${st.races}경기 출전${st.sprints ? ` · 스프린트 ${st.sprints}회(${fmtPts(st.sprint_points)}점)` : ''}${noTitle && s.year < 1958 ? ' · 컨스트럭터 챔피언십은 1958년에 시작됐습니다' : ''}</p>
+            ${h2hBlock}
             <div class="table-scroll" style="margin-bottom:var(--s5);"><table class="res-table">
                 <thead><tr><th>드라이버</th><th>출전</th><th>우승</th><th>포디움</th><th class="m-hide">최고 순위</th><th>포인트</th></tr></thead>
                 <tbody>${drivers}</tbody></table></div>
             <div class="table-scroll"><table class="res-table">
                 <thead><tr><th class="m-hide">R</th><th>그랑프리</th><th>결과</th><th class="m-hide">스프린트</th><th>포인트</th></tr></thead>
                 <tbody>${rows}</tbody></table></div>`;
+    }
+
+    function teamH2hHtml(h2h) {
+        if (!h2h || !h2h.drivers || h2h.drivers.length < 2) return '';
+        const [a, b] = h2h.drivers;
+        const barRow = (label, va, vb, fmtA = va, fmtB = vb, lowerBetter = false) => {
+            const na = Number(va), nb = Number(vb);
+            const hasNum = va !== null && vb !== null && !Number.isNaN(na) && !Number.isNaN(nb);
+            const leadA = hasNum && (lowerBetter ? na < nb : na > nb);
+            const leadB = hasNum && (lowerBetter ? nb < na : nb > na);
+            let pctA = 50, pctB = 50;
+            if (hasNum && na + nb > 0) {
+                pctA = lowerBetter ? (nb / (na + nb)) * 100 : (na / (na + nb)) * 100;
+                pctB = 100 - pctA;
+            }
+            return `<div class="h2h-row">
+                <span class="h2h-val ${leadA ? 'lead' : ''}">${esc(String(fmtA))}</span>
+                <div class="h2h-mid">
+                    <span class="h2h-label">${label}</span>
+                    <div class="h2h-bar"><div class="h2h-fill-a" style="width:${pctA.toFixed(1)}%"></div><div class="h2h-fill-b" style="width:${pctB.toFixed(1)}%"></div></div>
+                </div>
+                <span class="h2h-val right ${leadB ? 'lead' : ''}">${esc(String(fmtB))}</span>
+            </div>`;
+        };
+        const avgRow = (a.avg_finish != null && b.avg_finish != null)
+            ? barRow('평균 완주 순위', a.avg_finish, b.avg_finish, 'P' + a.avg_finish, 'P' + b.avg_finish, true) : '';
+        return `<div class="h2h-box">
+            <div class="h2h-head"><h3>팀 동료 맞대결 (H2H)</h3><span class="muted">함께 출전한 ${Number(h2h.shared_races)}경기 기준</span></div>
+            <div class="h2h-names">
+                <span>${drvLink(a.id, esc(ko.driver(a.name)))}</span>
+                <span>${drvLink(b.id, esc(ko.driver(b.name)))}</span>
+            </div>
+            ${barRow('레이스', h2h.race[0], h2h.race[1])}
+            ${barRow('출발 그리드', h2h.grid[0], h2h.grid[1])}
+            ${barRow('시즌 포인트', a.points, b.points, fmtPts(a.points), fmtPts(b.points))}
+            ${avgRow}
+        </div>`;
     }
 
     function pickTeamYear(year) { if (teamCur) navigate(`team/${teamCur.id}/${Number(year)}`, { replace: true }); }
@@ -2521,6 +2682,34 @@
         player.idx = Math.min(player.data.frames.length - 1, Math.max(0, parseInt(v, 10) || 0));
         playerRenderFrame();
     }
+
+    // 타이밍 보드 · 3D 온보드 키보드 단축키 (타이밍 보드 탭이 열려 있고 입력 칸 밖일 때만)
+    document.addEventListener('keydown', e => {
+        if (confirmResolver || e.ctrlKey || e.metaKey || e.altKey) return;
+        const tab = document.getElementById('tab-live');
+        if (!tab || !tab.classList.contains('active')) return;
+        const tag = (e.target && e.target.tagName) || '';
+        if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
+
+        if ((e.code === 'Space' || e.key === 'k' || e.key === 'K') && player.data && !liveMode) {
+            e.preventDefault();
+            togglePlay();
+        } else if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && player.data && !liveMode) {
+            e.preventDefault();
+            const step = player.data.step || 1;
+            const jump = Math.max(1, Math.round((e.shiftKey ? 15 : 5) / step));
+            scrubTo(player.idx + (e.key === 'ArrowRight' ? jump : -jump));
+        } else if (ob.on && e.key >= '1' && e.key <= String(OB_CAMS.length)) {
+            obSetCam(OB_CAMS[Number(e.key) - 1][0]);
+        } else if (ob.on && (e.key === '[' || e.key === ',')) {
+            obStep(-1);
+        } else if (ob.on && (e.key === ']' || e.key === '.')) {
+            obStep(1);
+        } else if (ob.on && (e.key === 'f' || e.key === 'F')) {
+            e.preventDefault();
+            obFullscreen();
+        }
+    });
 
     // ---- 레이스 컨트롤 배너 + 팀 라디오 ------------------------------------
     const FLAG_STYLE = {   // flag 값 → [배경, 글자색, 아이콘]
@@ -3501,6 +3690,15 @@
     function renderCalendar() {
         const d = calData, grid = document.getElementById('calendar-grid');
         document.getElementById('h-calendar').textContent = d.year ? `${d.year} 시즌 일정` : '시즌 일정';
+        const icsBtn = document.getElementById('cal-ics-btn');
+        if (icsBtn) {
+            if (d.year && d.rounds.length) {
+                icsBtn.href = `/api/calendar.ics?year=${Number(d.year)}`;
+                icsBtn.style.display = '';
+            } else {
+                icsBtn.style.display = 'none';
+            }
+        }
         const yr = document.getElementById('cal-years');
         yr.style.display = d.years.length > 1 ? '' : 'none';
         yr.innerHTML = d.years.map(y =>
@@ -3523,7 +3721,9 @@
                     <span>${esc(ko.session(x.name))}</span><span>${cls === 'now' ? '진행 중' : rdSessTime(x.start)}</span></div>`;
             }).join('')}</div>`;
             const link = r.status === 'done' && r.results_round && RES_YEARS.includes(d.year)
-                ? `<div class="rd-foot"><button class="more-link" onclick="openGpFromHome(${Number(d.year)}, ${Number(r.results_round)})">결과 보기</button></div>` : '';
+                ? `<div class="rd-foot"><button class="more-link" onclick="openGpFromHome(${Number(d.year)}, ${Number(r.results_round)})">결과 보기</button></div>`
+                : (r.status !== 'done' && !r.testing && r.round
+                    ? `<div class="rd-foot"><a class="ics-mini" href="/api/calendar.ics?year=${Number(d.year)}&round=${Number(r.round)}" download>일정 추가 (.ics)</a></div>` : '');
             return `<div class="rd-card is-${r.status}">
                 <div class="rd-top">
                     <span class="rd-round">${r.testing ? '테스트' : 'R' + Number(r.round)}</span>
@@ -3619,10 +3819,61 @@
 
     let nextRace = null;       // 서버가 정한 '지금 예측을 받는 레이스' (마감 시각·잠김 여부 포함)
     let predReloadTimer = null;
+    let currentMe = { logged_in: false };
+
+    function renderMyPredictions(preds) {
+        const el = document.getElementById('my-predictions-section');
+        if (!el) return;
+        if (!preds) { el.innerHTML = ''; return; }
+        if (!preds.length) {
+            el.innerHTML = '<div class="my-pred-box"><div class="my-pred-head"><h3>내 예측 기록</h3></div><p class="muted" style="margin:0;">아직 참여한 예측이 없습니다.</p></div>';
+            return;
+        }
+        const scored = preds.filter(p => p.points !== null && p.points !== undefined);
+        const totalPts = scored.reduce((a, p) => a + Number(p.points), 0);
+        const hits = scored.filter(p => p.points === 10).length;
+        const pods = scored.filter(p => p.points === 3).length;
+        const raceLabel = p => {
+            if (p.race_name) return ko.gp(p.race_name);
+            if (calData && calData.year === p.year) {
+                const r = (calData.rounds || []).find(x => x.round === p.round);
+                if (r && r.name) return ko.gp(r.name);
+            }
+            return `${p.year} 시즌 라운드 ${p.round}`;
+        };
+        const badge = pts => {
+            if (pts === null || pts === undefined) return '<span class="pred-pts-tag wait">채점 대기</span>';
+            if (pts >= 10) return `<span class="pred-pts-tag win">+${Number(pts)}점 · 우승 적중</span>`;
+            if (pts > 0) return `<span class="pred-pts-tag podium">+${Number(pts)}점 · 포디움</span>`;
+            return '<span class="pred-pts-tag miss">0점</span>';
+        };
+        el.innerHTML = `<div class="my-pred-box">
+            <div class="my-pred-head">
+                <h3>내 예측 기록</h3>
+                <span class="my-pred-summary">${preds.length}회 참여 · 적중 ${hits} · 포디움 ${pods} · 누적 <b>${totalPts}점</b></span>
+            </div>
+            <div class="my-pred-list">${preds.map(p => `
+                <div class="my-pred-row">
+                    <span class="my-pred-round">${Number(p.year)} R${Number(p.round)}</span>
+                    <span class="my-pred-race">${esc(raceLabel(p))}</span>
+                    <span class="my-pred-pick">${esc(ko.driver(p.driver))}</span>
+                    ${badge(p.points)}
+                </div>`).join('')}
+            </div>
+        </div>`;
+    }
 
     async function loadPredictions() {
         const el = document.getElementById('prediction-section');
         loadLeaderboard();
+        // 내 예측 기록은 오프시즌에도 로그인한 사용자에게 보여 준다
+        let myPreds = null;
+        try {
+            const myRes = await fetch('/api/my-predictions');
+            if (myRes.ok) myPreds = await myRes.json();
+        } catch (e) { /* 비로그인 */ }
+        renderMyPredictions(myPreds);
+
         try {
             // 1. 지금 다루는 레이스 — 서버가 정한다(마감 판정도 서버가 한다)
             nextRace = (await (await fetch('/api/predictions/open')).json()).race;
@@ -3635,17 +3886,9 @@
             // 2. 예측 현황 로드
             const predictions = await (await fetch(`/api/predictions/${year}/${round}`)).json();
 
-            // 3. 내 예측 로드
-            let myVote = null;
-            try {
-                const myRes = await fetch('/api/my-predictions');
-                if (myRes.ok) {
-                    const myPred = (await myRes.json()).find(p => p.year === year && p.round === round);
-                    if (myPred) myVote = myPred.driver;
-                }
-            } catch (e) {
-                // 로그인 안 함 - 무시
-            }
+            // 3. 내 예측 찾기
+            const myPred = (myPreds || []).find(p => p.year === year && p.round === round);
+            const myVote = myPred ? myPred.driver : null;
 
             await renderPredictions(predictions, myVote);
 
@@ -3720,20 +3963,21 @@
                 body: JSON.stringify({ driver_name: driverName })
             });
             if (res.ok) {
+                toast(`${ko.driver(driverName)} 우승 예측을 저장했습니다.`, 'ok');
                 loadPredictions();  // 새로고침
             } else if (res.status === 401) {
-                alert('로그인이 필요합니다.');
+                toast('로그인이 필요합니다.', 'err');
             } else if (res.status === 409) {
-                alert('예측이 마감되었습니다. 레이스가 시작된 뒤에는 바꿀 수 없습니다.');
+                toast('예측이 마감되었습니다. 레이스가 시작된 뒤에는 바꿀 수 없습니다.', 'err');
                 loadPredictions();  // 잠긴 화면으로
             } else if (res.status === 404) {
-                alert('이 레이스는 아직 예측을 받을 수 없습니다.');
+                toast('이 레이스는 아직 예측을 받을 수 없습니다.', 'err');
             } else {
-                alert('예측 저장 실패');
+                toast('예측을 저장하지 못했습니다.', 'err');
             }
         } catch (e) {
             console.error("예측 저장 실패:", e);
-            alert('예측 저장 중 오류가 발생했습니다.');
+            toast('예측 저장 중 오류가 발생했습니다.', 'err');
         }
     }
 
@@ -3780,6 +4024,7 @@
             me = await (await fetch('/api/me')).json();
             status = await (await fetch('/api/auth_status')).json();
         } catch (e) { box.innerHTML = '<p class="muted">로그인 상태 확인 실패</p>'; return; }
+        currentMe = me;
 
         if (me.logged_in) {
             box.innerHTML = `
@@ -3828,29 +4073,172 @@
         return AVATAR_COLORS[h % AVATAR_COLORS.length];
     }
 
-    async function loadPosts() {
+    const POST_PAGE_SIZE = 20;
+    let postItems = [];
+    let postHasMore = false;
+    let postTotal = 0;
+    const postComments = {};
+    const openComments = new Set();
+
+    function renderPostList() {
+        const el = document.getElementById('post-list');
+        const moreWrap = document.getElementById('post-more-wrap');
+        document.getElementById('post-count').textContent = postTotal ? `${postTotal}개` : '';
+        if (!postItems.length) {
+            el.innerHTML = '<p class="muted" style="padding:12px;">아직 글이 없어요. 첫 글을 남겨보세요!</p>';
+            if (moreWrap) moreWrap.hidden = true;
+            return;
+        }
+        el.innerHTML = postItems.map(p => `
+            <div class="post" data-post-id="${Number(p.id)}">
+                <div class="post-avatar" style="background:${avatarColor(p.author)}">${esc((p.author || '?')[0])}</div>
+                <div class="post-main">
+                    <div class="post-head">
+                        <span class="post-author">${esc(p.author)}</span>
+                        <span class="post-badge badge-${esc(p.provider)}">${esc(p.provider)}</span>
+                        ${p.edited ? '<span class="post-edited">(수정됨)</span>' : ''}
+                        <span class="post-date">${fmtPostDate(p.created_at)}</span>
+                        ${p.can_delete ? `<span class="post-actions">
+                            ${p.mine ? `<button class="btn-ghost" onclick="editPost(${Number(p.id)})">수정</button>` : ''}
+                            <button class="btn-ghost danger" onclick="deletePost(${Number(p.id)}, ${Boolean(p.mine)})">${p.mine ? '삭제' : '관리자 삭제'}</button>
+                        </span>` : ''}
+                    </div>
+                    <div class="post-body" id="post-body-${Number(p.id)}">${esc(p.content)}</div>
+                    <div class="post-foot">
+                        <button type="button" class="post-react ${p.liked ? 'liked' : ''}" id="like-btn-${Number(p.id)}" onclick="toggleLike(${Number(p.id)})" aria-pressed="${Boolean(p.liked)}">${p.liked ? '♥' : '♡'} <span>${Number(p.likes || 0)}</span></button>
+                        <button type="button" class="post-react" id="cmt-btn-${Number(p.id)}" onclick="toggleComments(${Number(p.id)})">댓글 <span>${Number(p.comment_count || 0)}</span></button>
+                    </div>
+                    <div id="comments-${Number(p.id)}" class="comments-box" ${openComments.has(p.id) ? '' : 'hidden'}></div>
+                </div>
+            </div>`).join('');
+        for (const pid of openComments) {
+            if (postComments[pid]) renderComments(pid);
+        }
+        if (moreWrap) {
+            moreWrap.hidden = !postHasMore;
+            moreWrap.innerHTML = postHasMore
+                ? `<button type="button" class="btn-more" onclick="loadPosts(true)">이전 글 더 보기</button>` : '';
+        }
+    }
+
+    async function loadPosts(append = false) {
         const el = document.getElementById('post-list');
         try {
-            const posts = await (await fetch('/api/posts')).json();
-            document.getElementById('post-count').textContent = posts.length ? `${posts.length}개` : '';
-            el.innerHTML = posts.length ? posts.map(p => `
-                <div class="post">
-                    <div class="post-avatar" style="background:${avatarColor(p.author)}">${esc((p.author || '?')[0])}</div>
-                    <div class="post-main">
-                        <div class="post-head">
-                            <span class="post-author">${esc(p.author)}</span>
-                            <span class="post-badge badge-${esc(p.provider)}">${esc(p.provider)}</span>
-                            ${p.edited ? '<span class="post-edited">(수정됨)</span>' : ''}
-                            <span class="post-date">${fmtPostDate(p.created_at)}</span>
-                            ${p.can_delete ? `<span class="post-actions">
-                                ${p.mine ? `<button class="btn-ghost" onclick="editPost(${p.id})">수정</button>` : ''}
-                                <button class="btn-ghost danger" onclick="deletePost(${p.id}, ${p.mine})">${p.mine ? '삭제' : '관리자 삭제'}</button>
-                            </span>` : ''}
-                        </div>
-                        <div class="post-body" id="post-body-${p.id}">${esc(p.content)}</div>
-                    </div>
-                </div>`).join('') : '<p class="muted" style="padding:12px;">아직 글이 없어요. 첫 글을 남겨보세요!</p>';
-        } catch (e) { el.innerHTML = '<p class="muted">게시글 로드 실패</p>'; }
+            const before = append && postItems.length ? `&before=${Number(postItems[postItems.length - 1].id)}` : '';
+            const res = await fetch(`/api/posts?limit=${POST_PAGE_SIZE}${before}`);
+            if (!res.ok) throw new Error('posts');
+            const page = await res.json();
+            postHasMore = res.headers.get('X-Has-More') === '1';
+            postTotal = Number(res.headers.get('X-Total-Count')) || (append ? postItems.length + page.length : page.length);
+            postItems = append ? postItems.concat(page) : page;
+            renderPostList();
+        } catch (e) {
+            if (!append) el.innerHTML = '<p class="muted">게시글 로드 실패</p>';
+            else toast('이전 글을 불러오지 못했습니다.', 'err');
+        }
+    }
+
+    async function toggleLike(postId) {
+        try {
+            const res = await fetch(`/api/posts/${Number(postId)}/like`, { method: 'POST' });
+            if (res.status === 401) { toast('로그인 후 좋아요를 누를 수 있어요.', 'err'); return; }
+            if (!res.ok) { toast('좋아요 처리에 실패했습니다.', 'err'); return; }
+            const data = await res.json();
+            const item = postItems.find(x => x.id === postId);
+            if (item) { item.liked = data.liked; item.likes = data.likes; }
+            const btn = document.getElementById(`like-btn-${postId}`);
+            if (btn) {
+                btn.classList.toggle('liked', data.liked);
+                btn.setAttribute('aria-pressed', String(Boolean(data.liked)));
+                btn.innerHTML = `${data.liked ? '♥' : '♡'} <span>${Number(data.likes)}</span>`;
+            }
+        } catch (e) { toast('좋아요 처리 중 오류가 발생했습니다.', 'err'); }
+    }
+
+    function renderComments(postId) {
+        const box = document.getElementById(`comments-${postId}`);
+        if (!box) return;
+        const list = postComments[postId] || [];
+        const rows = list.length ? list.map(c => `
+            <div class="comment-item">
+                <div class="comment-head">
+                    <span class="comment-author">${esc(c.author)}</span>
+                    <span class="post-date">${fmtPostDate(c.created_at)}</span>
+                    ${c.can_delete ? `<button type="button" class="btn-ghost danger" onclick="deleteComment(${Number(postId)}, ${Number(c.id)}, ${Boolean(c.mine)})">${c.mine ? '삭제' : '관리자 삭제'}</button>` : ''}
+                </div>
+                <div class="comment-body">${esc(c.content)}</div>
+            </div>`).join('') : '<p class="muted" style="margin:0;">아직 댓글이 없습니다.</p>';
+        const form = currentMe.logged_in ? `
+            <div class="comment-form">
+                <input type="text" id="cmt-input-${Number(postId)}" maxlength="500" placeholder="댓글을 남겨보세요..."
+                    onkeydown="if (event.key === 'Enter') { event.preventDefault(); submitComment(${Number(postId)}); }">
+                <button type="button" class="btn-post" style="padding:6px 14px;" onclick="submitComment(${Number(postId)})">등록</button>
+            </div>` : '<p class="muted" style="margin:var(--s2) 0 0;">로그인하면 댓글을 남길 수 있어요.</p>';
+        box.innerHTML = rows + form;
+    }
+
+    async function toggleComments(postId) {
+        const box = document.getElementById(`comments-${postId}`);
+        if (!box) return;
+        if (openComments.has(postId)) {
+            openComments.delete(postId);
+            box.hidden = true;
+            return;
+        }
+        openComments.add(postId);
+        box.hidden = false;
+        box.innerHTML = '<p class="muted" style="margin:0;">댓글 불러오는 중...</p>';
+        try {
+            const res = await fetch(`/api/posts/${Number(postId)}/comments`);
+            if (!res.ok) throw new Error('comments');
+            postComments[postId] = await res.json();
+            renderComments(postId);
+        } catch (e) {
+            box.innerHTML = '<p class="muted" style="margin:0;">댓글을 불러오지 못했습니다.</p>';
+        }
+    }
+
+    async function submitComment(postId) {
+        const input = document.getElementById(`cmt-input-${postId}`);
+        const content = ((input && input.value) || '').trim();
+        if (!content) return;
+        try {
+            const res = await fetch(`/api/posts/${Number(postId)}/comments`, {
+                method: 'POST', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ content })
+            });
+            if (res.status === 401) { toast('로그인이 필요합니다.', 'err'); return; }
+            if (res.status === 429) {
+                const sec = Number((await res.json()).retry_in) || 0;
+                toast(`댓글을 너무 자주 남기고 있어요. ${sec}초 뒤에 다시 시도해 주세요.`, 'err');
+                return;
+            }
+            if (!res.ok) { toast('댓글을 등록하지 못했습니다.', 'err'); return; }
+            const data = await res.json();
+            postComments[postId] = [...(postComments[postId] || []), data.comment];
+            const item = postItems.find(x => x.id === postId);
+            if (item) item.comment_count = (item.comment_count || 0) + 1;
+            const btn = document.getElementById(`cmt-btn-${postId}`);
+            if (btn) btn.innerHTML = `댓글 <span>${Number((item && item.comment_count) || postComments[postId].length)}</span>`;
+            renderComments(postId);
+            toast('댓글을 등록했습니다.', 'ok');
+        } catch (e) { toast('댓글 등록 중 오류가 발생했습니다.', 'err'); }
+    }
+
+    async function deleteComment(postId, commentId, mine = true) {
+        const ok = await askConfirm(mine ? '이 댓글을 삭제할까요?' : '다른 사람의 댓글입니다. 관리자 권한으로 삭제할까요?');
+        if (!ok) return;
+        try {
+            const res = await fetch(`/api/comments/${Number(commentId)}`, { method: 'DELETE' });
+            if (!res.ok) { toast(res.status === 401 ? '로그인이 필요합니다.' : '댓글을 삭제할 수 없습니다.', 'err'); return; }
+            postComments[postId] = (postComments[postId] || []).filter(c => c.id !== commentId);
+            const item = postItems.find(x => x.id === postId);
+            if (item) item.comment_count = Math.max(0, (item.comment_count || 1) - 1);
+            const btn = document.getElementById(`cmt-btn-${postId}`);
+            if (btn) btn.innerHTML = `댓글 <span>${Number((item && item.comment_count) || 0)}</span>`;
+            renderComments(postId);
+            toast('댓글을 삭제했습니다.', 'ok');
+        } catch (e) { toast('댓글 삭제 중 오류가 발생했습니다.', 'err'); }
     }
 
     function fmtPostDate(iso) {
@@ -3872,23 +4260,28 @@
             body: JSON.stringify({ content })
         });
         // 등록되지 않았으면 쓴 글을 지우지 않는다 → 그대로 다시 누를 수 있게
-        if (res.status === 401) { alert('로그인이 필요합니다.'); return; }
+        if (res.status === 401) { toast('로그인이 필요합니다.', 'err'); return; }
         if (res.status === 429) {
             const sec = Number((await res.json()).retry_in) || 0;
-            alert(`글을 너무 자주 올리고 있어요. ${sec >= 60 ? Math.ceil(sec / 60) + '분' : sec + '초'} 뒤에 다시 등록해 주세요.`);
+            toast(`글을 너무 자주 올리고 있어요. ${sec >= 60 ? Math.ceil(sec / 60) + '분' : sec + '초'} 뒤에 다시 등록해 주세요.`, 'err');
             return;
         }
-        if (!res.ok) { alert('글을 등록하지 못했습니다. 잠시 후 다시 시도해 주세요.'); return; }
+        if (!res.ok) { toast('글을 등록하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err'); return; }
         ta.value = '';
         const cc = document.getElementById('char-count');
         if (cc) cc.textContent = '0 / 1000';
+        toast('글을 등록했습니다.', 'ok');
         loadPosts();
     }
 
     async function deletePost(id, mine = true) {
-        if (!confirm(mine ? '이 글을 삭제할까요?' : '다른 사람의 글입니다. 관리자 권한으로 삭제할까요? 되돌릴 수 없습니다.')) return;
+        const ok = await askConfirm(mine ? '이 글을 삭제할까요?' : '다른 사람의 글입니다. 관리자 권한으로 삭제할까요? 되돌릴 수 없습니다.');
+        if (!ok) return;
         const res = await fetch(`/api/posts/${id}`, { method: 'DELETE' });
-        if (!res.ok) { alert(res.status === 401 ? '로그인이 필요합니다.' : '삭제할 수 없습니다.'); return; }
+        if (!res.ok) { toast(res.status === 401 ? '로그인이 필요합니다.' : '삭제할 수 없습니다.', 'err'); return; }
+        openComments.delete(id);
+        delete postComments[id];
+        toast('글을 삭제했습니다.', 'ok');
         loadPosts();
     }
 
@@ -3901,7 +4294,7 @@
             <div class="write-area" style="margin-top:4px;">
                 <textarea maxlength="1000">${esc(orig)}</textarea>
                 <div class="write-foot">
-                    <button class="btn-ghost" onclick="loadPosts()">취소</button>
+                    <button class="btn-ghost" onclick="renderPostList()">취소</button>
                     <button class="btn-post" style="padding:6px 16px;" onclick="saveEdit(${id}, this)">저장</button>
                 </div>
             </div>`;
@@ -3915,14 +4308,19 @@
             method: 'PUT', headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ content })
         });
-        if (!res.ok) { alert('수정할 수 없습니다.'); return; }
+        if (!res.ok) { toast('수정할 수 없습니다.', 'err'); return; }
+        toast('글을 수정했습니다.', 'ok');
         loadPosts();
     }
 
     async function logout() {
         await fetch('/auth/logout', { method: 'POST' });
+        currentMe = { logged_in: false };
+        openComments.clear();
         renderAuth();
+        loadPredictions();
         loadPosts();                            // 수정·삭제 버튼이 남아 있지 않게
+        toast('로그아웃했습니다.', 'info');
     }
 
     window.onload = () => {
