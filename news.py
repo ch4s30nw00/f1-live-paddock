@@ -12,6 +12,9 @@ import xml.etree.ElementTree as ET
 
 from fastapi import APIRouter
 
+from log_config import get_logger
+
+log = get_logger(__name__)
 router = APIRouter()
 
 F1_NEWS_RSS = "https://www.formula1.com/en/latest/all.xml"
@@ -32,7 +35,7 @@ def _cached_feed(key, ttl, fetch_fn):
         _feed_cache[key] = (now, data)
         return data
     except Exception as e:
-        print(f"피드 로드 실패({key}): {e}")
+        log.warning("피드 로드 실패(%s): %s", key, e)
         return hit[1] if hit else []
 
 

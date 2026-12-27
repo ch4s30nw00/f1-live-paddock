@@ -23,7 +23,15 @@ def test_상태_확인은_DB를_보고_ok를_준다(app_client):
     assert r.status_code == 200
     body = r.json()
     assert body["ok"] is True and body["schema"] == migrations.latest_version()
-    assert set(body) == {"ok", "commit", "schema", "standings"}
+    assert set(body) == {"ok", "commit", "schema", "standings", "runtime"}
+    rt = body["runtime"]
+    assert set(rt) == {
+        "uptime_sec", "live_mode", "ws_clients", "engine_restarts",
+        "standings_synced_at", "schedule_refreshed_at", "schedule_sessions",
+    }
+    assert isinstance(rt["uptime_sec"], int) and rt["uptime_sec"] >= 0
+    assert rt["live_mode"] in ("live", "replay")
+    assert isinstance(rt["ws_clients"], int) and isinstance(rt["engine_restarts"], int)
 
 
 def test_DB를_못_열면_503(app_client, monkeypatch):
@@ -307,6 +315,52 @@ def test_어떤_서버인지_응답에_싣지_않는다():
     assert "--no-server-header" in _text("Dockerfile")
     caddy = _text("Caddyfile")
     assert re.search(r"^\s*-Server\b", caddy, re.M) and re.search(r"^\s*-Via\b", caddy, re.M)
+
+
+def test_도커_컨테이너는_비루트와_권한_최소화로_실행한다():
+    df = _text("Dockerfile")
+    compose = _text("docker-compose.yml")
+    assert re.search(r"^\s*USER\s+app\s*$", df, re.M)
+    assert "COPY --chown=app:app" in df
+    assert "no-new-privileges:true" in compose
+    assert re.search(r"cap_drop:\s*\n\s*-\s*ALL", compose)
+
+
+def test_표준_로깅_텍스트와_JSON_형식_및_중복_방지():
+    import io
+    import json
+    import log_config
+
+    buf = io.StringIO()
+    log_config.configure_logging(level="INFO", fmt="text", stream=buf)
+    log_config.configure_logging(level="INFO", fmt="text", stream=buf)   # 두 번 불러도 핸들러 중복 없음
+    logger = log_config.get_logger("test_text")
+    logger.debug("숨겨야 할 디버그")
+    logger.info("정상 메시지 %d", 1)
+    lines = buf.getvalue().strip().splitlines()
+    assert len(lines) == 1
+    assert "[INFO] f1.test_text: 정상 메시지 1" in lines[0]
+
+    buf_json = io.StringIO()
+    log_config.configure_logging(level="WARNING", fmt="json", stream=buf_json)
+    logger.info("필터링됨")
+    logger.warning("경고 발생")
+    parsed = json.loads(buf_json.getvalue().strip())
+    assert parsed["level"] == "WARNING" and parsed["logger"] == "f1.test_text" and parsed["msg"] == "경고 발생"
+    assert parsed["ts"].endswith("Z")
+    # 테스트 후 기본 로거 복원
+    log_config.configure_logging()
+
+
+def test_서버_런타임_모듈은_print_대신_로거를_쓴다():
+    runtime_modules = (
+        "server.py", "middleware.py", "standings.py", "schedule.py", "live.py",
+        "replay.py", "results.py", "drivers.py", "teams.py", "progress.py",
+        "community.py", "news.py", "migrations.py", "f1feed.py",
+    )
+    for name in runtime_modules:
+        src = _text(name)
+        assert not re.search(r"(?<!\w)print\s*\(", src), f"{name} 에 print() 호출이 남아 있다"
 
 
 @pytest.mark.parametrize("ignore_file", [".gitignore", ".dockerignore"])

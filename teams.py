@@ -21,8 +21,10 @@ from fastapi import APIRouter
 from db import get_conn
 from drivers import (_ID_RE, _WORKERS, _cached, _int, _not_found, _points, _season_state,
                      _stamp_for, _total, _upstream)
+from log_config import get_logger
 from results import JolpicaBusy, _jolpi, jolpica_retry_in
 
+log = get_logger(__name__)
 router = APIRouter()
 
 FIRST_TITLE_YEAR = 1958      # 컨스트럭터 챔피언십이 시작된 해
@@ -336,7 +338,7 @@ def api_team(team_id: str):
         try:
             out["season"] = _season(team_id, default, cur_year, stamp)
         except Exception as e:                  # 시즌 성적만 실패 → 나머지는 보여준다
-            print(f"팀 {team_id} {default} 시즌 로드 실패: {e}")
+            log.warning("팀 %s %s 시즌 로드 실패: %s", team_id, default, e)
     return out
 
 
@@ -375,7 +377,7 @@ def api_team_history(team_id: str):
             return _year_standings(year, cur_year, stamp)
         except Exception as e:            # 그 해만 비워 두고 나머지는 보여준다
             if not isinstance(e, JolpicaBusy):
-                print(f"{year} 컨스트럭터 순위표 로드 실패: {e}")
+                log.warning("%s 컨스트럭터 순위표 로드 실패: %s", year, e)
             return None
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=_WORKERS) as ex:

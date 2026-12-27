@@ -14,8 +14,10 @@ import json
 from fastapi import APIRouter
 from fastapi.responses import FileResponse
 
+from log_config import get_logger
 from schemas import RecordingMeta
 
+log = get_logger(__name__)
 router = APIRouter()
 
 REC_DIR = "recordings"          # 녹화 저장 폴더
@@ -59,7 +61,7 @@ def build_meta(rec_path):
         with open(rec_path, "r", encoding="utf-8") as f:
             d = json.load(f)
     except Exception as e:
-        print(f"녹화 메타 생성 실패 ({rec_path}): {e}")
+        log.warning("녹화 메타 생성 실패 (%s): %s", rec_path, e)
         return None
     frames = d.get("frames", [])
     meta = {
@@ -72,7 +74,7 @@ def build_meta(rec_path):
         with open(_meta_path(rec_path), "w", encoding="utf-8") as f:
             json.dump(meta, f, ensure_ascii=False)
     except OSError as e:
-        print(f"녹화 메타 저장 실패 ({rec_path}): {e}")    # 저장만 실패해도 값은 쓴다
+        log.warning("녹화 메타 저장 실패 (%s): %s", rec_path, e)    # 저장만 실패해도 값은 쓴다
     return meta
 
 
@@ -95,14 +97,15 @@ def warm_recording_meta():
     for p in targets:
         build_meta(p)
     if targets:
-        print(f"녹화 메타 사이드카 {len(targets)}건 생성")
+        log.info("녹화 메타 사이드카 %d건 생성", len(targets))
 
 
 def prune_recordings():
     """최근 KEEP_RECORDINGS 개만 남기고 오래된 녹화를 지운다."""
     for old in _recording_files()[KEEP_RECORDINGS:]:
         try:
-            os.remove(old); print(f"오래된 녹화 삭제: {old}")
+            os.remove(old)
+            log.info("오래된 녹화 삭제: %s", old)
         except OSError:
             pass
         try:
@@ -130,11 +133,11 @@ def latest_recording():
             with open(path, "r", encoding="utf-8") as f:
                 data = json.load(f)
         except Exception as e:
-            print(f"녹화 로드 실패, 다음 후보로 ({path}): {e}")
+            log.warning("녹화 로드 실패, 다음 후보로 (%s): %s", path, e)
             continue
         if isinstance(data, dict) and isinstance(data.get("frames"), list) and data["frames"]:
             return data
-        print(f"재생할 프레임이 없는 녹화, 다음 후보로 ({path})")
+        log.warning("재생할 프레임이 없는 녹화, 다음 후보로 (%s)", path)
     return None
 
 

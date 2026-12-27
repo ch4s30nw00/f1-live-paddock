@@ -18,9 +18,11 @@ from fastapi.responses import JSONResponse
 
 from db import get_conn, stored_season
 from drivers import _cached, _int, _points
+from log_config import get_logger
 from results import JolpicaBusy, jolpica_retry_in
 from teams import _all_races
 
+log = get_logger(__name__)
 router = APIRouter()
 
 SEASON_PAGES = 12      # 한 시즌 전체 결과(100건씩). 24라운드 × 26대여도 7쪽이면 끝난다
@@ -101,7 +103,7 @@ def api_progress():
     try:
         data = _cached(f"progress_{year}.json", f"{year}-{rnd}", lambda: _fetch_progress(year))
     except Exception as e:
-        print(f"{year} 포인트 추이 로드 실패: {e}")
+        log.warning("%s 포인트 추이 로드 실패: %s", year, e)
         busy = isinstance(e, JolpicaBusy)
         # retry_in: 화면이 그만큼 기다렸다 다시 묻는다(제한이 아닌 실패면 0)
         return JSONResponse({"error": "busy" if busy else "upstream", "retry_in": jolpica_retry_in()},

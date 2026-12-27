@@ -29,15 +29,18 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 
 from db import get_conn, stored_season
+from log_config import get_logger
 from openf1 import _get, _utcnow, _epoch
 from results import FIRST_RESULTS_YEAR, cached_race_rounds
 from schemas import SeasonInfo, Calendar
 from teams import team_logo
 
+log = get_logger(__name__)
 router = APIRouter()
 
 SCHED_CACHE = "schedule_cache.json"
 SCHEDULE_REFRESH_SEC = 6 * 3600
+LAST_REFRESH_AT = None          # 마지막 일정 로드·갱신 시각(UTC ISO)
 
 
 def _meeting_names(year):
@@ -50,7 +53,7 @@ def _meeting_names(year):
         return {m["meeting_key"]: m.get("meeting_name") or ""
                 for m in _get("meetings", {"year": year}) if m.get("meeting_key") is not None}
     except Exception as e:
-        print(f"{year} 그랑프리 이름 조회 실패(국가명으로 대신): {e}")
+        log.warning("%s 그랑프리 이름 조회 실패(국가명으로 대신): %s", year, e)
         return {}
 
 
@@ -87,7 +90,7 @@ def _fetch_schedule(now=None):
         try:
             sched += _fetch_sessions(now.year + 1)
         except Exception as e:      # 내년 일정은 '있으면 좋은 것' — 실패해도 올해 것은 쓴다
-            print(f"{now.year + 1} 일정 조회 실패(올해 일정만 사용): {e}")
+            log.warning("%s 일정 조회 실패(올해 일정만 사용): %s", now.year + 1, e)
     return sched
 
 
@@ -96,27 +99,30 @@ def _save_schedule_cache(sched):
         with open(SCHED_CACHE, "w", encoding="utf-8") as f:
             json.dump(sched, f, ensure_ascii=False)
     except OSError as e:
-        print(f"일정 캐시 저장 실패: {e}")
+        log.warning("일정 캐시 저장 실패: %s", e)
 
 
 def _load_schedule():
     """시작 시 일정 로드. 실패하면 이전에 저장해 둔 캐시, 그것도 없으면 빈 목록."""
+    global LAST_REFRESH_AT
     try:
         sched = _fetch_schedule()
         if not sched:
             raise RuntimeError("빈 응답")
         _save_schedule_cache(sched)
-        print(f"일정 로드 완료: {len(sched)} 세션 (캐시 저장)")
+        LAST_REFRESH_AT = _utcnow().isoformat()
+        log.info("일정 로드 완료: %d 세션 (캐시 저장)", len(sched))
         return sched
     except Exception as e:
         # OpenF1 접근 실패(라이브 세션 차단 등) → 이전에 저장해 둔 캐시 사용
         try:
             with open(SCHED_CACHE, "r", encoding="utf-8") as f:
                 sched = json.load(f)
-            print(f"OpenF1 일정 접근 실패 → 캐시 사용 ({len(sched)} 세션): {e}")
+            LAST_REFRESH_AT = _utcnow().isoformat()
+            log.warning("OpenF1 일정 접근 실패 → 캐시 사용 (%d 세션): %s", len(sched), e)
             return sched
         except Exception:
-            print(f"일정 로드 실패 (캐시도 없음): {e}")
+            log.warning("일정 로드 실패 (캐시도 없음): %s", e)
             return []
 
 
@@ -125,7 +131,7 @@ SCHEDULE = _load_schedule()
 
 async def _schedule_refresher():
     """6시간마다 일정을 다시 받는다. 실패하면 기존 일정을 그대로 둔다."""
-    global SCHEDULE
+    global SCHEDULE, LAST_REFRESH_AT
     while True:
         await asyncio.sleep(SCHEDULE_REFRESH_SEC)
         try:
@@ -133,8 +139,9 @@ async def _schedule_refresher():
             if sched:
                 SCHEDULE = sched
                 _save_schedule_cache(sched)
+                LAST_REFRESH_AT = _utcnow().isoformat()
         except Exception as e:
-            print(f"일정 갱신 실패, 기존 일정 유지: {e}")
+            log.warning("일정 갱신 실패, 기존 일정 유지: %s", e)
 
 
 def start():

@@ -21,8 +21,10 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
 from db import get_conn, stored_season
+from log_config import get_logger
 from results import JolpicaBusy, _jolpi, _res_cache_read, _res_cache_write, jolpica_retry_in
 
+log = get_logger(__name__)
 router = APIRouter()
 
 # driverId 는 외부 API 주소와 캐시 파일 이름에 그대로 들어간다 → 형식을 강제한다
@@ -60,7 +62,7 @@ def _cached(name, stamp, fetch):
         data = fetch()
     except Exception as e:
         if has:
-            print(f"{name} 갱신 실패, 이전 캐시 사용: {e}")
+            log.warning("%s 갱신 실패, 이전 캐시 사용: %s", name, e)
             return hit["data"]
         raise
     if data is not None:
@@ -250,7 +252,7 @@ def _not_found():
 
 
 def _upstream(e, what):
-    print(f"드라이버 {what} 로드 실패: {e}")
+    log.warning("드라이버 %s 로드 실패: %s", what, e)
     busy = isinstance(e, JolpicaBusy)
     return JSONResponse({"error": "busy" if busy else "upstream"}, status_code=503 if busy else 502)
 
@@ -288,7 +290,7 @@ def api_driver(driver_id: str):
         try:
             out["season"] = _season(driver_id, default, cur_year, stamp)
         except Exception as e:                  # 시즌 성적만 실패 → 나머지는 보여준다
-            print(f"드라이버 {driver_id} {default} 시즌 로드 실패: {e}")
+            log.warning("드라이버 %s %s 시즌 로드 실패: %s", driver_id, default, e)
     return out
 
 
@@ -327,7 +329,7 @@ def api_driver_history(driver_id: str):
             return _year_standings(year, cur_year, stamp)
         except Exception as e:            # 그 해만 비워 두고 나머지는 보여준다
             if not isinstance(e, JolpicaBusy):
-                print(f"{year} 순위표 로드 실패: {e}")
+                log.warning("%s 순위표 로드 실패: %s", year, e)
             return None
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=_WORKERS) as ex:

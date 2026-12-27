@@ -2,14 +2,19 @@
 
 server.py 가 앱에 끼운다. 이 모듈은 다른 모듈을 모른다.
 """
+import time
 from urllib.parse import urlparse
 
 from starlette.datastructures import MutableHeaders
 from starlette.responses import JSONResponse
 
+from log_config import get_logger
+
+log = get_logger(__name__)
 REVALIDATE = (".html", ".js", ".css")     # 쓸 때마다 바뀌었는지 묻게 할 것
 IMAGES = "/static/images/"                # 하루 동안 그대로 쓰게 할 것
 UNSAFE_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+SLOW_REQUEST_SEC = 2.0                    # 이보다 오래 걸린 요청은 경고 로그로 남긴다
 
 # 외부에서 불러오는 자원: 뉴스·유튜브 썸네일과 구글 프로필 사진(https:),
 # 팀 라디오 오디오(https:), 라이브 타이밍 웹소켓(ws:/wss:), SVG 데이터 URI 아이콘(data:).
@@ -83,14 +88,19 @@ class ResponseHeaders:
         if scope["type"] != "http":
             await self.app(scope, receive, send)
             return
+        method = scope.get("method", "GET")
         path, https = scope["path"], scope.get("scheme") == "https"
+        started = time.monotonic()
+        status = 0
 
         async def send_with_headers(message):
+            nonlocal status
             if message["type"] == "http.response.start":
+                status = message["status"]
                 headers = MutableHeaders(scope=message)
                 if path == "/" or path.endswith(REVALIDATE):
                     headers["Cache-Control"] = "no-cache"
-                elif path.startswith(IMAGES) and message["status"] in (200, 304):
+                elif path.startswith(IMAGES) and status in (200, 304):
                     headers["Cache-Control"] = "public, max-age=86400"     # 없는 사진(404)은 기억시키지 않는다
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["X-Frame-Options"] = "DENY"
@@ -102,8 +112,19 @@ class ResponseHeaders:
             await send(message)
 
         if _is_csrf_violation(scope):
+            log.warning("CSRF 차단: %s %s", method, path)
             resp = JSONResponse({"error": "csrf"}, status_code=403)
             await resp(scope, receive, send_with_headers)
             return
 
-        await self.app(scope, receive, send_with_headers)
+        try:
+            await self.app(scope, receive, send_with_headers)
+        except Exception:
+            log.exception("처리되지 않은 요청 오류: %s %s (%.2fs)", method, path, time.monotonic() - started)
+            raise
+
+        elapsed = time.monotonic() - started
+        if status >= 500:
+            log.error("서버 오류 응답: %s %s (%d, %.2fs)", method, path, status, elapsed)
+        elif elapsed >= SLOW_REQUEST_SEC:
+            log.warning("느린 요청: %s %s (%d, %.2fs)", method, path, status, elapsed)

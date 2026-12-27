@@ -2,6 +2,11 @@ services:
   app:
     build: .
     restart: unless-stopped
+    # 비루트 계정(Dockerfile USER app)에 더해 리눅스 커널 권한과 권한 상승 경로를 모두 차단한다
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
     # 레포 디렉터리를 통째로 마운트 → DB·녹화·캐시가 호스트에 남아
     # 컨테이너를 재생성해도 데이터가 유지된다 (앱이 상대 경로로 파일을 읽고 씀)
     volumes:
@@ -12,6 +17,8 @@ services:
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       - CONTACT_EMAIL=${CONTACT_EMAIL:-}                # 개인정보 안내에 띄울 문의 주소
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}                    # DEBUG | INFO | WARNING | ERROR
+      - LOG_FORMAT=${LOG_FORMAT:-text}                  # text | json (구조화 로그)
     # 상태 확인: DB까지 닿는지 본다. 이미지에 curl 이 없어 파이썬으로 부른다.
     # 시작할 때 외부 API를 불러 느릴 수 있어 처음 60초는 실패로 세지 않는다.
     healthcheck:

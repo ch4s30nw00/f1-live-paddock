@@ -16,28 +16,29 @@ F1 공식 SignalR 피드(f1feed.py)가 받아 둔 것을 꺼낸다. 피드가 �
 """
 import asyncio
 import time as _time
-import traceback
 from datetime import timedelta
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 import replay
+from log_config import get_logger
 from openf1 import _get, _utcnow, _stamp, _epoch   # OpenF1 호출·시간 헬퍼(공용)
 
+log = get_logger(__name__)
 router = APIRouter()
 
 # F1 공식 SignalR 피드 (FastF1) — 라이브 중 OpenF1 401 우회용
 try:
     from f1feed import FEED
 except Exception as _e:
-    print(f"f1feed 로드 실패(FastF1 미설치?): {_e}")
+    log.warning("f1feed 로드 실패(FastF1 미설치?): %s", _e)
     FEED = None
 
 # 세션 종료 후 다시보기 백필용
 try:
     from build_recordings import backfill_race
 except Exception as _e:
-    print(f"build_recordings 로드 실패: {_e}")
+    log.warning("build_recordings 로드 실패: %s", _e)
     backfill_race = None
 
 LIVE_POLL_SEC = 3.0             # 라이브일 때 폴링/방송 주기(초)
@@ -194,22 +195,22 @@ async def _backfill_after_session(session_key, name):
     if "race" not in name.lower():      # 다시보기 슬롯은 본선 레이스만 채운다
         return
     label = name.split("·")[0].strip() or str(session_key)
-    print(f"백필 예약: {label} (key {session_key}), OpenF1 데이터 대기")
+    log.info("백필 예약: %s (key %s), OpenF1 데이터 대기", label, session_key)
     await asyncio.sleep(BACKFILL_DELAY_SEC)
     for attempt in range(1, BACKFILL_MAX_TRIES + 1):
         try:
             path = await asyncio.to_thread(backfill_race, session_key, label)
         except Exception as e:
-            print(f"백필 시도 {attempt}/{BACKFILL_MAX_TRIES} 실패: {e}")
+            log.warning("백필 시도 %d/%d 실패: %s", attempt, BACKFILL_MAX_TRIES, e)
             path = None
         if path:
-            print(f"백필 완료: {path}")
+            log.info("백필 완료: %s", path)
             replay.build_meta(path)                 # 새 녹화의 요약을 바로 만들어 둔다
             replay.prune_recordings()
             _replay_refresh["flag"] = True
             return
         await asyncio.sleep(BACKFILL_RETRY_SEC)
-    print(f"백필 포기 (key {session_key}): OpenF1에 데이터가 올라오지 않음")
+    log.warning("백필 포기 (key %s): OpenF1에 데이터가 올라오지 않음", session_key)
 
 
 # --- 방송 & 엔진 루프 --------------------------------------------------------
@@ -233,7 +234,7 @@ async def live_engine():
     - 최근 데이터가 들어오면 LIVE(폴링·방송).
     - STALE_SEC 만큼 끊기면 세션 종료로 보고 백필을 예약한 뒤 다시보기로 전환.
     이 방식이라 경기 연기·연장·red flag 로 공식 시각을 넘겨도 라이브가 이어진다."""
-    print("라이브 엔진 시작: 데이터 흐름 기반 세션 감지")
+    log.info("라이브 엔진 시작: 데이터 흐름 기반 세션 감지")
     replay_data = None     # 재생 중인 녹화(파싱된 dict)
     replay_i = 0
     last_check = 0.0     # 유휴 중 마지막으로 라이브를 확인한 시각
@@ -252,13 +253,13 @@ async def live_engine():
                 try:
                     cars, fresh = FEED.build_board()
                 except Exception as e:
-                    print("피드 보드 조립 오류:", e)
+                    log.warning("피드 보드 조립 오류: %s", e)
                     cars, fresh = None, False
             else:
                 try:
                     cars, fresh = await asyncio.to_thread(_build_live_board, sk, STATE["drivers"])
                 except Exception as e:
-                    print("라이브 폴링 오류:", e)
+                    log.warning("라이브 폴링 오류: %s", e)
                     cars, fresh = None, False
 
             if fresh:
@@ -277,7 +278,7 @@ async def live_engine():
                 await asyncio.sleep(LIVE_POLL_SEC)
             elif nowt - last_fresh > STALE_SEC:
                 # 데이터가 오래 끊김 → 세션 종료로 판단, 백필 예약 후 다시보기로
-                print(f"{name}: {int(STALE_SEC)}s간 데이터 없음 → 세션 종료, 백필 예약")
+                log.info("%s: %ds간 데이터 없음 → 세션 종료, 백필 예약", name, int(STALE_SEC))
                 asyncio.create_task(_backfill_after_session(sk, name))
                 STATE["mode"] = "replay"; replay_data = None; last_check = 0.0
             else:
@@ -299,7 +300,7 @@ async def live_engine():
                 _prev_cars.clear()
                 last_fresh = nowt
                 await _send_meta()
-                print(f"LIVE 전환(F1 공식 피드): {name}")
+                log.info("LIVE 전환(F1 공식 피드): %s", name)
                 continue
 
             # 폴백 재생 중에는 과도한 호출을 막으려 주기적으로만 라이브를 확인
@@ -323,10 +324,10 @@ async def live_engine():
                             _prev_cars.clear()
                             last_fresh = nowt
                             await _send_meta()
-                            print(f"LIVE 전환: {name} (key {sk})")
+                            log.info("LIVE 전환: %s (key %s)", name, sk)
                             continue
                 except Exception as e:
-                    print("세션 확인 오류:", e)
+                    log.warning("세션 확인 오류: %s", e)
 
             # 백필이 새 다시보기를 만들었으면 최신 녹화로 다시 고른다
             if _replay_refresh["flag"]:
@@ -341,7 +342,7 @@ async def live_engine():
                 STATE["session"] = (replay_data.get("session", "") + " (다시보기)") if replay_data else "리플레이 없음"
                 STATE["drivers"] = replay_data.get("drivers", {}) if replay_data else {}
                 await _send_meta()
-                print(f"REPLAY 모드: {STATE['session']}")
+                log.info("REPLAY 모드: %s", STATE["session"])
 
             if replay_data and replay_data.get("frames"):
                 frame = replay_data["frames"][replay_i % len(replay_data["frames"])]
@@ -375,7 +376,7 @@ async def _feed_watcher(get_schedule):
             else:
                 FEED.ensure_stopped()
         except Exception as e:
-            print("피드 워처 오류:", e)
+            log.warning("피드 워처 오류: %s", e)
         await asyncio.sleep(30)
 
 
@@ -388,6 +389,7 @@ async def feed_status():
 
 
 ENGINE_RESTART_SEC = 5.0        # 엔진이 예외로 죽었을 때 다시 띄우기까지 대기(초)
+ENGINE_RESTARTS = 0             # 예외·예기치 않은 종료로 엔진을 다시 띄운 횟수
 
 async def _engine_supervisor():
     """live_engine 이 예외로 끝나면 다시 띄운다.
@@ -396,15 +398,17 @@ async def _engine_supervisor():
     아무 흔적 없이 끝나고 그 뒤로는 방송도 라이브 감지도 영영 멈춘다(서버는 멀쩡해
     보인다). 원인을 로그로 남기고 잠시 뒤 재시작한다.
     """
+    global ENGINE_RESTARTS
     while True:
         try:
             await live_engine()
-            print("라이브 엔진이 예기치 않게 종료됨 → 재시작")
+            ENGINE_RESTARTS += 1
+            log.warning("라이브 엔진이 예기치 않게 종료됨 → 재시작 (%d회째)", ENGINE_RESTARTS)
         except asyncio.CancelledError:
             raise                           # 서버 종료 — 그대로 끝낸다
         except Exception:
-            print("라이브 엔진 오류 → 재시작 예정:")
-            traceback.print_exc()
+            ENGINE_RESTARTS += 1
+            log.exception("라이브 엔진 오류 → 재시작 예정 (%d회째)", ENGINE_RESTARTS)
         await asyncio.sleep(ENGINE_RESTART_SEC)
 
 
@@ -423,7 +427,7 @@ def start(get_schedule):
 async def ws_f1(websocket: WebSocket):
     await websocket.accept()
     CLIENTS.add(websocket)
-    print(f"WS 접속 (총 {len(CLIENTS)}명)")
+    log.info("WS 접속 (총 %d명)", len(CLIENTS))
     try:
         await _send_meta(websocket)                 # 접속 즉시 현재 메타 + 마지막 보드
         if STATE["cars"]:
@@ -435,4 +439,4 @@ async def ws_f1(websocket: WebSocket):
         pass
     finally:
         CLIENTS.discard(websocket)
-        print(f"WS 접속 종료 (총 {len(CLIENTS)}명)")
+        log.info("WS 접속 종료 (총 %d명)", len(CLIENTS))

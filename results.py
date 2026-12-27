@@ -20,8 +20,10 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter
 
+from log_config import get_logger
 from openf1 import _get, _epoch, _utcnow
 
+log = get_logger(__name__)
 router = APIRouter()
 
 JOLPICA = "https://api.jolpi.ca/ergast/f1"
@@ -87,7 +89,7 @@ def _jolpi(path):
             continue
         with _jolpi_lock:
             _jolpi_blocked_until = max(_jolpi_blocked_until, _time.monotonic() + delay)
-        print(f"Jolpica 호출 제한(429) — {delay:.0f}초 동안 호출을 멈춥니다")
+        log.warning("Jolpica 호출 제한(429) — %.0f초 동안 호출을 멈춥니다", delay)
         raise JolpicaBusy(f"호출 제한(429) — {delay:.0f}초 뒤 재개")
     r.raise_for_status()
     return r.json()["MRData"]
@@ -106,7 +108,7 @@ def _res_cache_write(name, data):
         with open(os.path.join(RESULTS_DIR, name), "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
     except Exception as e:
-        print("결과 캐시 저장 실패:", e)
+        log.warning("결과 캐시 저장 실패: %s", e)
 
 
 def _fmt_secs(v):
@@ -164,7 +166,7 @@ def race_calendar(year):
         if races:
             _res_cache_write(name, races)
     except Exception as e:
-        print(f"{year} 시즌 달력 조회 실패, 캐시로 대체: {e}")
+        log.warning("%s 시즌 달력 조회 실패, 캐시로 대체: %s", year, e)
         races = _res_cache_read(name) or []
     _calendar_cache[year] = (now, races)
     return races
@@ -229,7 +231,7 @@ def season_round_count(year):
         if races:
             _res_cache_write(f"races_{year}.json", races)
     except Exception as e:
-        print(f"{year} 라운드 수 조회 실패, 캐시로 대체: {e}")
+        log.warning("%s 라운드 수 조회 실패, 캐시로 대체: %s", year, e)
         races = _res_cache_read(f"races_{year}.json")
     count = max((r["round"] for r in races), default=None) if races else None
     if count is not None:
@@ -292,7 +294,7 @@ def season_podiums(year, rnd):
         by_pos = {pos: _jolpi(f"{year}/results/{pos}.json?limit=100")["RaceTable"]["Races"]
                   for pos in (1, 2, 3)}
     except Exception as e:
-        print(f"{year} 포디움 집계 실패(화면은 '–'로 표시): {e}")
+        log.warning("%s 포디움 집계 실패(화면은 '–'로 표시): %s", year, e)
         return None
     data = {"round": rnd, **_count_podiums(by_pos), "rounds": _podium_rounds(by_pos)}
     _res_cache_write(name, data)
@@ -322,7 +324,7 @@ def current_teams(year, rnd, driver_ids):
             last = max(races, key=lambda x: int(x["round"]))
             teams[d_id] = last["Results"][0]["Constructor"]["constructorId"]
         except Exception as e:
-            print(f"{year} {d_id} 현재 팀 조회 실패(순위 응답의 마지막 팀으로 대신): {e}")
+            log.warning("%s %s 현재 팀 조회 실패(순위 응답의 마지막 팀으로 대신): %s", year, d_id, e)
     if len(teams) == len(driver_ids):
         _res_cache_write(name, {"round": rnd, "teams": teams})
     return teams
@@ -351,7 +353,7 @@ async def api_results_year(year: int):
             _res_cache_write(cname, data)
         return data
     except Exception as e:
-        print(f"{year} 시즌 목록 로드 실패: {e}")
+        log.warning("%s 시즌 목록 로드 실패: %s", year, e)
         return cached or []
 
 
@@ -522,7 +524,7 @@ def _openf1_practice_results(year, race_date, mk=None, smap=None):
         try:
             res = _get("session_result", {"session_key": sk})
         except Exception as e:
-            print(f"session_result 실패(sk={sk}): {e}")
+            log.warning("session_result 실패(sk=%s): %s", sk, e)
             continue
         rows = []
         for r in sorted(res, key=lambda x: x.get("position") or 99):
@@ -588,7 +590,7 @@ def _fetch_gp_detail(year, rnd):
             extra["pit"] = _fetch_pitstops(year, rnd)
         except Exception as e:
             partial = True
-            print(f"피트스톱 로드 실패({year} R{rnd}): {e}")
+            log.warning("피트스톱 로드 실패(%s R%s): %s", year, rnd, e)
 
     try:
         mk = _openf1_meeting_key(year, detail["date"])
@@ -599,9 +601,9 @@ def _fetch_gp_detail(year, rnd):
                 extra["stints"], extra["weather"] = _openf1_race_extra(smap["race"])
             except Exception as e:
                 partial = True
-                print(f"스틴트·날씨 로드 실패({year} R{rnd}): {e}")
+                log.warning("스틴트·날씨 로드 실패(%s R%s): %s", year, rnd, e)
     except Exception as e:
-        print(f"OpenF1 FP/SQ 결과 로드 실패({year} R{rnd}): {e}")
+        log.warning("OpenF1 FP/SQ 결과 로드 실패(%s R%s): %s", year, rnd, e)
 
     detail["race_extra"] = extra
     if partial:
@@ -639,7 +641,7 @@ async def api_results_gp(year: int, rnd: int):
     try:
         detail = await asyncio.to_thread(_fetch_gp_detail, year, rnd)
     except Exception as e:
-        print(f"GP 결과 로드 실패({year} R{rnd}): {e}")
+        log.warning("GP 결과 로드 실패(%s R%s): %s", year, rnd, e)
         # 예전 구조의 캐시라도 빈 화면보다 낫다(화면은 없는 항목을 건너뛴다)
         return cached or {"year": year, "round": rnd, "name": "", "sessions": {}}
     if _gp_cacheable(detail):

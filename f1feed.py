@@ -20,9 +20,9 @@ from fastf1.livetiming.client import SignalRClient
 from signalrcore.hub_connection_builder import HubConnectionBuilder
 from signalrcore.messages.completion_message import CompletionMessage
 
-log = logging.getLogger("f1feed")
-logging.basicConfig(format="%(asctime)s [f1feed] %(message)s")
-log.setLevel(logging.INFO)
+from log_config import get_logger
+
+log = get_logger("f1feed")
 
 # 수신할 토픽 — 보드에 필요한 것만 (Position.z 는 서킷 맵의 드라이버 위치 점 용)
 TOPICS = ["Heartbeat", "DriverList", "SessionInfo", "SessionStatus",

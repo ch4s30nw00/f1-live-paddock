@@ -94,9 +94,9 @@ docker compose exec app python build_recordings.py   # 최근 3개 레이스를 
 내 PC에서 만들어 둔 녹화(약 56MB)를 그대로 올려도 된다:
 
 ```bash
-# VM에서 — 컨테이너가 만든 폴더는 root 것이라, 올리기 전에 주인을 바꿔 둔다
-sudo chown ubuntu: ~/f1/recordings
 # 내 PC의 저장소 폴더에서 — -p 는 파일 시각을 지킨다 (목록은 파일 시각이 최신인 순서로 나온다)
+# (컨테이너는 ubuntu 와 같은 UID 1000 으로 실행되지만, 이전 버전에서 root 소유로 생긴 폴더가 있다면
+#  VM 에서 한 번 `sudo chown -R ubuntu: ~/f1/recordings` 로 정리한다)
 scp -p -i ~/.ssh/oracle.key recordings/* "ubuntu@<공인IP>:~/f1/recordings/"
 ```
 
@@ -170,7 +170,8 @@ GitHub 레포 → Settings → Secrets and variables → Actions → **New repos
 ## 운영 메모
 
 - **데이터 위치**: DB(`f1_database.db`)·녹화(`recordings/`)·결과 캐시(`results_cache/`)·백업(`backups/`)·설정(`.env`)은 전부 `~/f1` 안에 있고 컨테이너에 볼륨으로 마운트되므로, 재배포·재부팅해도 유지된다.
-- **상태 확인**: `docker compose ps` 의 `(healthy)`, 또는 `curl -s http://localhost/api/health` → `{"ok":true,"commit":"...","schema":7,...}` (`commit` 이 지금 떠 있는 버전)
+- **상태 확인**: `docker compose ps` 의 `(healthy)`, 또는 `curl -s http://localhost/api/health` → `{"ok":true,"commit":"...","schema":8,"standings":{...},"runtime":{"uptime_sec":...,"live_mode":"replay","ws_clients":0,...}}` (`commit` 이 지금 떠 있는 버전, `runtime` 에서 가동 시간·동기화 시각·웹소켓 접속자 수 확인)
+- **로그 형식**: `.env` 에 `LOG_FORMAT=json` 을 넣으면 Docker 로그가 1줄 JSON 으로 출력된다(`LOG_LEVEL=DEBUG` 로 상세화 가능).
 - **가동 감시**: 바깥의 가동 감시 서비스를 붙일 때는 `https://<도메인>/api/health` 를 보게 한다. 첫 화면(`/`)과 이 주소는 HEAD 요청에도 200 으로 답한다.
 - **수동 재배포**: VM에서 `cd ~/f1 && PREV=$(git rev-parse HEAD) && git pull --ff-only && bash scripts/deploy.sh $PREV`
 - **전체 재시작**: `docker compose restart`

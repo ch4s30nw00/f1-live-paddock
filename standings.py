@@ -26,12 +26,17 @@ import requests
 from fastapi import APIRouter
 
 from db import get_conn, meta_set, stored_season
+from log_config import get_logger
 from openf1 import _utcnow
 from results import JOLPICA, season_round_count, season_podiums, current_teams
 from schemas import DriverStanding, ConstructorStanding
 from teams import team_logo
 
+log = get_logger(__name__)
 router = APIRouter()
+
+LAST_SYNC_AT = None             # 마지막 순위 동기화 성공 시각(UTC ISO)
+LAST_SYNC_OK = None             # 직전 순위 동기화 결과(True/False/None)
 
 
 # 드라이버 프로필 원본. 실행 위치(CWD)와 무관하게 찾도록 모듈 기준 절대경로로 둔다.
@@ -50,7 +55,7 @@ def _profiles_for(year):
         with open(PROFILES_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
     except (OSError, json.JSONDecodeError) as e:
-        print(f"드라이버 프로필 파일 로드 실패: {e}")
+        log.warning("드라이버 프로필 파일 로드 실패: %s", e)
         return None, []
     seasons = sorted(int(k) for k in data if k.isdigit())
     if not seasons:
@@ -87,8 +92,8 @@ def load_driver_profiles(cursor, year):
     cursor.executemany(
         "INSERT OR REPLACE INTO driver_profiles VALUES (?, ?, ?, ?)",
         [(p["number"], p["image"], p["car"], p["bio"]) for p in profiles])
-    print(f"driver_profiles 참조 데이터 {len(profiles)}건 적재 "
-          f"({year} 시즌용, 원본 {picked if picked else '없음'})")
+    log.info("driver_profiles 참조 데이터 %d건 적재 (%s 시즌용, 원본 %s)",
+             len(profiles), year, picked if picked else "없음")
 
 
 def _fetch_driver_standings(year):
@@ -136,12 +141,13 @@ def _fetch_constructor_standings(year, rnd):
         if not rows:
             return None
         if rnd is not None and str(lists[0].get("round")) != str(rnd):
-            print(f"컨스트럭터 순위 라운드 불일치(R{lists[0].get('round')} ≠ R{rnd}), 드라이버 합으로 대체")
+            log.warning("컨스트럭터 순위 라운드 불일치(R%s ≠ R%s), 드라이버 합으로 대체",
+                        lists[0].get("round"), rnd)
             return None
         return [{"id": c["Constructor"]["constructorId"], "name": c["Constructor"]["name"],
                  "points": int(c["points"]), "wins": int(c.get("wins", 0))} for c in rows]
     except Exception as e:
-        print(f"컨스트럭터 순위 조회 실패, 드라이버 합으로 대체: {e}")
+        log.warning("컨스트럭터 순위 조회 실패, 드라이버 합으로 대체: %s", e)
         return None
 
 
@@ -153,6 +159,7 @@ def sync_standings(now=None):
     올해 조회가 '실패'한 경우에는 작년으로 가지 않고 기존 데이터를 유지한다 — 시즌
     중에 일시적 오류로 작년 순위가 덮어써지면 안 되기 때문이다.
     """
+    global LAST_SYNC_AT, LAST_SYNC_OK
     now = now or _utcnow()
     try:
         year = standings = None
@@ -162,7 +169,8 @@ def sync_standings(now=None):
                 year = y
                 break
         if not standings:
-            print("순위 데이터가 있는 시즌이 없음, 기존 데이터 유지")
+            log.warning("순위 데이터가 있는 시즌이 없음, 기존 데이터 유지")
+            LAST_SYNC_OK = False
             return False
 
         total_rounds = season_round_count(year)       # 모르면 None
@@ -257,19 +265,22 @@ def sync_standings(now=None):
             if year != prev_year:                     # 시즌이 바뀌면 프로필도 그 시즌 것으로
                 load_driver_profiles(cursor, year)
 
-        print(f"순위 동기화 완료 (Jolpica {year} 시즌, R{done_round}/{total_rounds or '?'})")
+        LAST_SYNC_AT = _utcnow().isoformat()
+        LAST_SYNC_OK = True
+        log.info("순위 동기화 완료 (Jolpica %s 시즌, R%s/%s)", year, done_round, total_rounds or "?")
         # 끝난 레이스의 예측 채점. 순위 반영과는 별개라 실패해도 동기화는 성공으로 둔다
         if podium and podium.get("rounds"):
             try:
                 from community import score_predictions
                 changed = score_predictions(year, podium["rounds"])
                 if changed:
-                    print(f"예측 채점: {changed}건 반영")
+                    log.info("예측 채점: %d건 반영", changed)
             except Exception as e:
-                print(f"예측 채점 실패(다음 동기화에서 다시 시도): {e}")
+                log.warning("예측 채점 실패(다음 동기화에서 다시 시도): %s", e)
         return True
     except Exception as e:
-        print(f"순위 동기화 실패: {e}, 기존 데이터 유지")
+        LAST_SYNC_OK = False
+        log.warning("순위 동기화 실패: %s, 기존 데이터 유지", e)
         return False
 
 

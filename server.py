@@ -25,6 +25,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from db import get_conn, stored_season
+from log_config import configure_logging, get_logger
 from middleware import ResponseHeaders
 from migrations import run_migrations
 from openf1 import _utcnow
@@ -32,6 +33,10 @@ from openf1 import _utcnow
 # Windows 콘솔(cp949)이 못 찍는 문자가 로그에 섞여도 태스크가 죽지 않게 한다
 if sys.stdout and hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(errors="replace")
+
+configure_logging()
+log = get_logger("server")
+STARTED_AT = _utcnow()
 
 # 기능 모듈. 불러오면서 로그를 찍는 것이 있어(공식 피드 로드, 일정 로드) 위의 stdout 설정 뒤에 둔다.
 import live
@@ -146,10 +151,23 @@ def health():
             schema = conn.execute("PRAGMA user_version").fetchone()[0]
             year, rnd, _ = stored_season(conn)
     except Exception as e:
-        print(f"상태 확인 실패(DB): {e}")
+        log.error("상태 확인 실패(DB): %s", e)
         return JSONResponse({"ok": False, "error": "db"}, status_code=503)
-    return {"ok": True, "commit": RUNNING_COMMIT, "schema": schema,
-            "standings": {"year": year, "round": rnd}}
+    return {
+        "ok": True,
+        "commit": RUNNING_COMMIT,
+        "schema": schema,
+        "standings": {"year": year, "round": rnd},
+        "runtime": {
+            "uptime_sec": max(0, int((_utcnow() - STARTED_AT).total_seconds())),
+            "live_mode": live.STATE.get("mode", "replay"),
+            "ws_clients": len(live.CLIENTS),
+            "engine_restarts": live.ENGINE_RESTARTS,
+            "standings_synced_at": standings.LAST_SYNC_AT,
+            "schedule_refreshed_at": schedule.LAST_REFRESH_AT,
+            "schedule_sessions": len(schedule.SCHEDULE),
+        },
+    }
 
 
 app.include_router(news_router)

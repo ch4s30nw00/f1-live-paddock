@@ -181,7 +181,7 @@ OpenF1 무료 티어는 라이브 세션 중 401을 반환합니다. 그래서 �
 | 파일 | 역할 |
 |---|---|
 | `server.py` | 앱 진입점. DB 준비, 라우터 등록, 백그라운드 태스크 기동, 상태 확인(`/api/health`) |
-| `middleware.py` | 모든 응답에 붙는 캐시·보안 머리말 |
+| `middleware.py` · `log_config.py` | 응답 캐시·보안 머리말·CSRF 차단 / 표준 로깅(text·JSON) |
 | `standings.py` · `schedule.py` | 시즌 순위 동기화(Jolpica → DB)와 순위 API / 일정·시즌 상태(오프시즌·챔피언)·캘린더 API |
 | `live.py` · `replay.py` | 라이브 엔진(세션 감지·보드 조립·방송·백필·감독 루프, WebSocket) / 녹화 파일 보관과 다시보기 API |
 | `results.py` · `drivers.py` · `teams.py` | 경기 결과 / 드라이버 상세 / 팀 상세 API 와 파일 캐시(`results_cache/`) |
@@ -234,7 +234,7 @@ docker compose up -d --build
 # → http://localhost (Caddy 경유)
 ```
 
-리눅스에서 두 방식을 오갈 때 주의: 컨테이너는 root 로 돌고 이 폴더를 그대로 마운트하므로, Docker 로 한 번 띄우면 `f1_database.db`·`schedule_cache.json`·`results_cache/` 가 root 소유로 생깁니다. 그 상태에서 가상환경으로 직접 서버를 띄우면 `attempt to write a readonly database` 오류로 시작하지 못합니다. `docker compose down` 으로 내린 뒤 `sudo chown -R $USER: .` 로 소유권을 되돌리고 실행하세요. (윈도우·macOS 의 Docker Desktop 에서는 생기지 않습니다.)
+리눅스에서 두 방식을 오갈 때 주의: 컨테이너는 호스트 기본 사용자(UID/GID `1000:1000`)와 맞춘 비루트 계정(`app`)으로 돕니다. 호스트 사용자 UID가 1000이 아니라면 `docker compose build --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g)` 로 맞춰 빌드하거나, 기존에 root 소유로 생긴 파일이 있다면 `sudo chown -R $USER: .` 로 정리한 뒤 실행하세요. (윈도우·macOS 의 Docker Desktop 에서는 생기지 않습니다.)
 
 서버 배포(Oracle Cloud VM + GitHub Actions 자동 배포)는 [docs/DEPLOY.md](docs/DEPLOY.md)를 참고하세요.
 

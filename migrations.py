@@ -31,6 +31,11 @@ SQLite 의 `PRAGMA user_version` 에 "지금까지 적용된 마이그레이션 
 """
 
 
+from log_config import get_logger
+
+log = get_logger(__name__)
+
+
 def _columns(cur, table):
     """표의 컬럼 이름 집합. 예외로 떠보는 대신 이걸로 있는지 확인한다."""
     return {row[1] for row in cur.execute(f"PRAGMA table_info({table})")}
@@ -240,7 +245,7 @@ def run_migrations(conn):
         apply(cur)
         # user_version 은 파라미터 바인딩이 안 되지만, 값은 이 파일이 정하는 정수라 안전하다
         cur.execute(f"PRAGMA user_version = {int(version)}")
-        print(f"  마이그레이션 v{version} 적용 — {desc}")
+        log.info("마이그레이션 v%d 적용 — %s", version, desc)
 
-    print(f"스키마 버전 {current} → {latest}")
+    log.info("스키마 버전 %d → %d", current, latest)
     return latest

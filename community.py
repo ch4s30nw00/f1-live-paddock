@@ -22,10 +22,12 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse, JSONResponse
 
 from db import get_conn, stored_season
+from log_config import get_logger
 from results import race_start, open_race, _res_cache_read
 from schemas import (PostBody, CommentBody, PredictionBody, PostOut, CommentOut, MeOut,
                      PredictionTally, MyPrediction, OpenRaceOut, Leaderboard)
 
+log = get_logger(__name__)
 router = APIRouter()
 
 
@@ -202,7 +204,7 @@ def google_callback(code: str = None, state: str = None):
         info = requests.get("https://www.googleapis.com/oauth2/v2/userinfo",
                             headers={"Authorization": f"Bearer {at}"}, timeout=8).json()
     except Exception as e:
-        print("구글 로그인 오류:", e)
+        log.warning("구글 로그인 오류: %s", e)
         return RedirectResponse("/?login_error=google")
 
     google_id = info.get("id")
@@ -367,7 +369,7 @@ def delete_post(post_id: int, request: Request):
             return _owner_error_response(err)
         conn.execute("DELETE FROM posts WHERE id = ?", (post_id,))
     if by_admin:
-        print(f"관리자 {u['id']}번이 게시글 {post_id}번을 삭제")
+        log.info("관리자 %s번이 게시글 %s번을 삭제", u["id"], post_id)
     return {"ok": True}
 
 
@@ -456,7 +458,7 @@ def delete_comment(comment_id: int, request: Request):
             return JSONResponse({"error": "forbidden"}, status_code=403)
         conn.execute("DELETE FROM post_comments WHERE id = ?", (comment_id,))
     if by_admin:
-        print(f"관리자 {u['id']}번이 댓글 {comment_id}번을 삭제")
+        log.info("관리자 %s번이 댓글 %s번을 삭제", u["id"], comment_id)
     return {"ok": True}
 
 
