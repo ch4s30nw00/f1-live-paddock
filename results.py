@@ -19,6 +19,7 @@ import requests
 from datetime import datetime, timezone
 
 from fastapi import APIRouter
+from fastapi.responses import JSONResponse
 
 from log_config import get_logger
 from openf1 import _get, _epoch, _utcnow
@@ -28,6 +29,7 @@ router = APIRouter()
 
 JOLPICA = "https://api.jolpi.ca/ergast/f1"
 FIRST_RESULTS_YEAR = 2022      # 결과 탭이 다루는 가장 이른 시즌
+MAX_RESULTS_ROUND = 30         # 시즌 최대 라운드 상한(비정상 호출로 외부 API 한도 소진 방지)
 RESULTS_DIR = "results_cache"
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
@@ -341,8 +343,18 @@ def cached_race_rounds(year):
             if isinstance(x, dict) and x.get("date") and x.get("round")}
 
 
+def _valid_year(year):
+    return FIRST_RESULTS_YEAR <= year <= _utcnow().year + 1
+
+
+def _valid_round(rnd):
+    return 1 <= rnd <= MAX_RESULTS_ROUND
+
+
 @router.get("/api/results/{year}")
 async def api_results_year(year: int):
+    if not _valid_year(year):
+        return JSONResponse({"error": "not_found"}, status_code=404)
     cname = f"races_{year}.json"
     cached = _res_cache_read(cname)
     if cached and year < _utcnow().year:      # 지난 시즌 일정은 불변 → 캐시 그대로
@@ -626,17 +638,21 @@ def _gp_cacheable(detail):
 # 아직 영구 캐시할 수 없는 그랑프리(방금 끝난 주말, 부가 정보를 덜 받은 경우)는 열 때마다
 # 외부 API 를 10번쯤 부른다. 홈이 '최근 그랑프리'를 매번 여니, 잠깐은 방금 받은 것을 돌려준다.
 GP_RETRY_SEC = 120
+GP_RECENT_MAX = 64
 _gp_recent = {}          # (year, rnd) -> (받은 시각, detail)
 
 
 @router.get("/api/results/{year}/{rnd}")
 async def api_results_gp(year: int, rnd: int):
+    if not (_valid_year(year) and _valid_round(rnd)):
+        return JSONResponse({"error": "not_found"}, status_code=404)
     cname = f"gp_{year}_{rnd}.json"
     cached = _res_cache_read(cname)
     if cached and _gp_cacheable(cached):
         return cached
+    now = _time.time()
     recent = _gp_recent.get((year, rnd))
-    if recent and _time.time() - recent[0] < GP_RETRY_SEC:
+    if recent and now - recent[0] < GP_RETRY_SEC:
         return recent[1]
     try:
         detail = await asyncio.to_thread(_fetch_gp_detail, year, rnd)
@@ -648,5 +664,10 @@ async def api_results_gp(year: int, rnd: int):
         _res_cache_write(cname, detail)
         _gp_recent.pop((year, rnd), None)
     else:
+        for k, (ts, _) in list(_gp_recent.items()):
+            if now - ts >= GP_RETRY_SEC:
+                _gp_recent.pop(k, None)
+        while len(_gp_recent) >= GP_RECENT_MAX:
+            _gp_recent.pop(next(iter(_gp_recent)), None)
         _gp_recent[(year, rnd)] = (_time.time(), detail)
     return detail

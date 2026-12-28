@@ -64,6 +64,7 @@ def app_client(monkeypatch, db_path):
     monkeypatch.setattr(db, "DB_PATH", db_path)
     community._oauth_states.clear()
     community._auth_attempts.clear()
+    community._action_attempts.clear()
     server.init_db()            # 임시 DB에 테이블 생성 + 프로필 시드
 
     # context manager 없이 생성 → startup 이벤트(백그라운드 라이브 엔진 등)를 띄우지 않는다

@@ -274,3 +274,40 @@ def test_문의_주소는_설정에서_온다(app_client, monkeypatch):
     client, _ = app_client
     monkeypatch.setattr(community, "CONTACT_EMAIL", "help@example.com")
     assert client.get("/api/auth_status").json()["contact"] == "help@example.com"
+
+
+def test_좋아요_수정_예측에도_사용자별_레이트_리밋이_적용된다(app_client, race_open, monkeypatch):
+    from conftest import seed_drivers
+
+    client, server = app_client
+    now = {"t": 9000.0}
+    monkeypatch.setattr(community._time, "time", lambda: now["t"])
+    monkeypatch.setattr(community, "LIKE_RATE_MAX", 2)
+    monkeypatch.setattr(community, "EDIT_RATE_MAX", 2)
+    monkeypatch.setattr(community, "PRED_RATE_MAX", 2)
+    seed_drivers("Lando Norris", "Max Verstappen")
+
+    _login(client, make_user(server, "연타유저")[1])
+    pid = client.post("/api/posts", json={"content": "원본"}).json()["id"]
+
+    # 좋아요 2회 통과 → 3회째 429
+    assert client.post(f"/api/posts/{pid}/like").status_code == 200
+    assert client.post(f"/api/posts/{pid}/like").status_code == 200
+    r_like = client.post(f"/api/posts/{pid}/like")
+    assert r_like.status_code == 429 and r_like.json()["error"] == "too_fast" and "retry-after" in r_like.headers
+
+    # 글 수정 2회 통과 → 3회째 429
+    assert client.put(f"/api/posts/{pid}", json={"content": "수정1"}).status_code == 200
+    assert client.put(f"/api/posts/{pid}", json={"content": "수정2"}).status_code == 200
+    assert client.put(f"/api/posts/{pid}", json={"content": "수정3"}).status_code == 429
+
+    # 예측 저장 2회 통과 → 3회째 429
+    assert client.post("/api/predictions/2026/1", json={"driver_name": "Lando Norris"}).status_code == 200
+    assert client.post("/api/predictions/2026/1", json={"driver_name": "Max Verstappen"}).status_code == 200
+    assert client.post("/api/predictions/2026/1", json={"driver_name": "Lando Norris"}).status_code == 429
+
+    # 제한 구간(1분)이 지나면 다시 허용
+    now["t"] += 61.0
+    assert client.post(f"/api/posts/{pid}/like").status_code == 200
+    assert client.put(f"/api/posts/{pid}", json={"content": "수정3"}).status_code == 200
+    assert client.post("/api/predictions/2026/1", json={"driver_name": "Lando Norris"}).status_code == 200

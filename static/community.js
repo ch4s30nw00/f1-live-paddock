@@ -163,6 +163,8 @@ async function submitVote(idx) {
             loadPredictions();  // 잠긴 화면으로
         } else if (res.status === 404) {
             toast('이 레이스는 아직 예측을 받을 수 없습니다.', 'err');
+        } else if (res.status === 429) {
+            toast('요청이 너무 빠릅니다. 잠시 후 다시 시도해 주세요.', 'err');
         } else {
             toast('예측을 저장하지 못했습니다.', 'err');
         }
@@ -360,6 +362,7 @@ async function toggleLike(postId) {
     try {
         const res = await fetch(`/api/posts/${Number(postId)}/like`, { method: 'POST' });
         if (res.status === 401) { toast('로그인 후 좋아요를 누를 수 있어요.', 'err'); return; }
+        if (res.status === 429) { toast('요청이 너무 빠릅니다. 잠시 후 다시 시도해 주세요.', 'err'); return; }
         if (!res.ok) { toast('좋아요 처리에 실패했습니다.', 'err'); return; }
         const data = await res.json();
         const item = postItems.find(x => x.id === postId);
@@ -525,6 +528,7 @@ async function saveEdit(id, btn) {
         method: 'PUT', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ content })
     });
+    if (res.status === 429) { toast('요청이 너무 빠릅니다. 잠시 후 다시 시도해 주세요.', 'err'); return; }
     if (!res.ok) { toast('수정할 수 없습니다.', 'err'); return; }
     toast('글을 수정했습니다.', 'ok');
     loadPosts();

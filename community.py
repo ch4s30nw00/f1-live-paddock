@@ -71,9 +71,17 @@ OAUTH_STATE_COOKIE = "oauth_state"
 AUTH_RATE_WINDOW = 300         # 로그인·콜백 시도 제한 구간(5분)
 AUTH_RATE_MAX = 15             # 구간 내 IP당 최대 시도 횟수
 AUTH_BUCKETS_MAX = 2000        # 메모리 보호: 동시에 추적할 최대 IP 수
+LIKE_RATE_WINDOW = 60          # 좋아요 토글 제한 구간(1분)
+LIKE_RATE_MAX = 30             # 1분당 사용자별 최대 좋아요 토글 횟수
+EDIT_RATE_WINDOW = 60          # 글 수정 제한 구간(1분)
+EDIT_RATE_MAX = 10             # 1분당 사용자별 최대 수정 횟수
+PRED_RATE_WINDOW = 60          # 예측 저장 제한 구간(1분)
+PRED_RATE_MAX = 15             # 1분당 사용자별 최대 예측 변경 횟수
+ACTION_BUCKETS_MAX = 2000      # 메모리 보호: 동시에 추적할 최대 (동작, 사용자) 수
 _oauth_lock = threading.Lock()
 _oauth_states = {}             # state -> 생성시각(CSRF 방지, 삽입순 유지)
 _auth_attempts = {}            # ip -> [시도시각, ...]
+_action_attempts = {}          # (kind, uid) -> [시도시각, ...]
 
 
 def _now():
@@ -164,6 +172,33 @@ def _rate_limited_response(request: Request, wait: int):
     log.warning("OAuth 요청 제한(429): ip=%s path=%s retry_in=%ds",
                 _client_ip(request), request.url.path, wait)
     return JSONResponse({"error": "too_many_requests", "retry_in": wait},
+                        status_code=429, headers={"Retry-After": str(wait)})
+
+
+def _action_rate_wait(kind, uid, window, limit):
+    """사용자별 쓰기 동작(좋아요·수정·예측) 슬라이딩 윈도우 제한. 통과면 0, 초과면 대기 초."""
+    now = _time.time()
+    cutoff = now - window
+    key = (kind, uid)
+    with _oauth_lock:
+        bucket = [t for t in _action_attempts.get(key, ()) if t > cutoff]
+        if len(bucket) >= limit:
+            _action_attempts[key] = bucket
+            left = bucket[0] + window - now
+            return max(1, int(left) + 1)
+        if not bucket and len(_action_attempts) >= ACTION_BUCKETS_MAX:
+            for k in list(_action_attempts):
+                if not any(t > cutoff for t in _action_attempts[k]):
+                    _action_attempts.pop(k, None)
+            while len(_action_attempts) >= ACTION_BUCKETS_MAX:
+                _action_attempts.pop(next(iter(_action_attempts)), None)
+        bucket.append(now)
+        _action_attempts[key] = bucket
+    return 0
+
+
+def _too_fast_response(wait: int):
+    return JSONResponse({"error": "too_fast", "retry_in": wait},
                         status_code=429, headers={"Retry-After": str(wait)})
 
 
@@ -442,6 +477,9 @@ def _update_post(sid, post_id, content):
     u = _user_by_sid(sid)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
+    wait = _action_rate_wait("edit", u["id"], EDIT_RATE_WINDOW, EDIT_RATE_MAX)
+    if wait:
+        return _too_fast_response(wait)
     if not content:
         return JSONResponse({"error": "empty"}, status_code=400)
     with get_conn() as conn:
@@ -481,6 +519,9 @@ def toggle_post_like(post_id: int, request: Request):
     u = _current_user(request)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
+    wait = _action_rate_wait("like", u["id"], LIKE_RATE_WINDOW, LIKE_RATE_MAX)
+    if wait:
+        return _too_fast_response(wait)
     with get_conn(write=True) as conn:
         if not conn.execute("SELECT 1 FROM posts WHERE id = ?", (post_id,)).fetchone():
             return JSONResponse({"error": "not_found"}, status_code=404)
@@ -595,6 +636,9 @@ def _save_prediction(sid, year, round, driver_name):
     u = _user_by_sid(sid)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
+    wait = _action_rate_wait("pred", u["id"], PRED_RATE_WINDOW, PRED_RATE_MAX)
+    if wait:
+        return _too_fast_response(wait)
     if not driver_name:
         return JSONResponse({"error": "empty"}, status_code=400)
     # 마감: 레이스가 시작하면 예측을 넣지도 바꾸지도 못한다. 화면에서 버튼을 숨기는 것만으로는

@@ -263,3 +263,15 @@ def test_덜_받은_상세는_잠깐만_기억한다(app_client, api, monkeypatc
     monkeypatch.setattr(results, "GP_RETRY_SEC", 0)
     body = client.get("/api/results/2026/23").json()
     assert "partial" not in body and cache["gp_2026_23.json"]["v"] == results.GP_SCHEMA
+
+
+@pytest.mark.parametrize("path", [
+    "/api/results/2021", "/api/results/2099", "/api/results/-1",
+    "/api/results/2026/0", "/api/results/2026/31", "/api/results/2021/1", "/api/results/2099/1",
+])
+def test_범위_밖의_연도와_라운드는_외부_호출_없이_404(app_client, api, path):
+    client, _ = app_client
+    _, _, calls, _ = api
+    r = client.get(path)
+    assert (r.status_code, r.json()) == (404, {"error": "not_found"})
+    assert calls == []
