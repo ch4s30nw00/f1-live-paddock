@@ -36,7 +36,7 @@ function notiDue(sessions, cfg, now) {
 }
 
 async function notiShow(title, body, tag) {
-    const opts = { body, tag, icon: '/static/images/icon.svg', lang: 'ko', data: { path: '/#live' } };
+    const opts = { body, tag, icon: '/static/images/icon-192.png', lang: 'ko', data: { path: '/#live' } };
     try {
         if (!notiReg && 'serviceWorker' in navigator) {
             notiReg = await navigator.serviceWorker.register('/static/sw.js');

@@ -230,6 +230,30 @@ def test_공유_미리보기와_PWA_매니페스트가_유효하다():
         assert (REPO_ROOT / icon["src"].lstrip("/")).is_file(), icon["src"]
 
 
+def _png(path):
+    """(너비, 높이, 투명 여부). PNG 머리 부분만 읽는다."""
+    head = (REPO_ROOT / path.lstrip("/")).read_bytes()[:26]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n", path
+    return int.from_bytes(head[16:20]), int.from_bytes(head[20:24]), head[25] in (4, 6)
+
+
+def test_홈_화면_아이콘은_PNG_이고_적힌_크기와_같다():
+    import json
+
+    touch = re.search(r'<link rel="apple-touch-icon" href="([^"]+)">', _index_html()).group(1)
+    assert _png(touch) == (180, 180, False)               # 투명하면 아이폰이 검은 배경을 깐다
+
+    icons = json.loads((REPO_ROOT / "static" / "manifest.json").read_text(encoding="utf-8"))["icons"]
+    pngs = [i for i in icons if i["type"] == "image/png"]
+    for icon in pngs:
+        w, h, clear = _png(icon["src"])
+        assert f"{w}x{h}" == icon["sizes"]
+        assert not (clear and icon["purpose"] == "maskable"), "maskable 은 배경이 꽉 차야 한다"
+    assert {(i["sizes"], i["purpose"]) for i in pngs} >= {
+        ("192x192", "any"), ("512x512", "any"), ("512x512", "maskable")}
+    assert ".png'" in re.search(r"icon: '[^']+'", _js("notify.js")).group(0)
+
+
 def test_챔피언_시나리오_화면은_서버_계산을_그대로_그린다():
     """점수표를 화면에도 두면 규정이 바뀔 때 서버와 어긋난다 → 계산은 /api/scenario 한 곳에서만."""
     html, code = _index_html(), _js("season.js")
