@@ -16,6 +16,7 @@ server.py 는 이 모듈의 router 를 등록만 한다.
 """
 import re
 import concurrent.futures
+from typing import Optional
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
@@ -353,4 +354,126 @@ def api_driver_history(driver_id: str):
         "complete": not missing,          # False 면 호출 제한 등으로 일부 시즌이 빠져 있다
         "missing": missing,
         "retry_in": jolpica_retry_in() if missing else 0,   # 이만큼(초) 뒤에 다시 물으면 이어서 채운다
+    }
+
+
+# ---- 임의 드라이버 1:1 비교 (/api/compare) -------------------------------------
+def _finish_num(row):
+    pos = str(row.get("pos", ""))
+    return int(pos) if pos.isdigit() else None
+
+
+def _build_driver_h2h(sa, sb):
+    """두 드라이버의 같은 시즌 라운드별 맞대결(레이스·퀄리파잉·평균 완주 순위)."""
+    if not sa or not sb:
+        return None
+    ra = {r["round"]: r for r in sa.get("rounds") or [] if r.get("round") is not None}
+    rb = {r["round"]: r for r in sb.get("rounds") or [] if r.get("round") is not None}
+    common = sorted(set(ra) & set(rb))
+    if not common:
+        return None
+
+    shared_races = 0
+    race_h2h = [0, 0]
+    quali_h2h = [0, 0]
+    fin_a, fin_b = [], []
+
+    for rnd in common:
+        xa, xb = ra[rnd], rb[rnd]
+        if "pos" in xa and "pos" in xb:
+            shared_races += 1
+            fa, fb = _finish_num(xa), _finish_num(xb)
+            if fa is not None:
+                fin_a.append(fa)
+            if fb is not None:
+                fin_b.append(fb)
+            if fa is not None and fb is not None:
+                if fa < fb:
+                    race_h2h[0] += 1
+                elif fb < fa:
+                    race_h2h[1] += 1
+            elif fa is not None:
+                race_h2h[0] += 1
+            elif fb is not None:
+                race_h2h[1] += 1
+
+        qa, qb = xa.get("quali_pos"), xb.get("quali_pos")
+        if qa and qb and qa > 0 and qb > 0:
+            if qa < qb:
+                quali_h2h[0] += 1
+            elif qb < qa:
+                quali_h2h[1] += 1
+
+    if shared_races == 0 and quali_h2h == [0, 0]:
+        return None
+    return {
+        "shared_races": shared_races,
+        "race": race_h2h,
+        "quali": quali_h2h,
+        "avg_finish": [
+            round(sum(fin_a) / len(fin_a), 1) if fin_a else None,
+            round(sum(fin_b) / len(fin_b), 1) if fin_b else None,
+        ],
+    }
+
+
+def _driver_profile(driver_id, stamp):
+    career = _career(driver_id, stamp)
+    if career is None:
+        return None
+    out = dict(career)
+    grid = _grid_info(driver_id)
+    out["on_grid"] = bool(grid)
+    out["team"] = grid["team"] if grid else None
+    out["team_id"] = grid["team_id"] if grid else None
+    out["image_url"] = (grid and grid["image_url"]) or "/static/images/default.svg"
+    if grid and grid["number"]:
+        out["number"] = grid["number"]
+    return out
+
+
+@router.get("/api/compare")
+def api_compare(a: str, b: str, year: Optional[int] = None):
+    """두 드라이버의 통산 기록과 공통 시즌 성적·맞대결(H2H) 비교."""
+    if not (_ID_RE.match(a) and _ID_RE.match(b)):
+        return _not_found()
+    if a == b:
+        return JSONResponse({"error": "same_driver"}, status_code=400)
+    if year is not None and not 1950 <= year <= 2100:
+        return _not_found()
+
+    cur_year, stamp, _ = _season_state()
+    try:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+            pa, pb = list(ex.map(lambda did: _driver_profile(did, stamp), (a, b)))
+    except Exception as e:
+        return _upstream(e, f"{a} vs {b} 비교")
+    if pa is None or pb is None:
+        return _not_found()
+
+    shared_years = sorted(set(pa.get("years") or []) & set(pb.get("years") or []), reverse=True)
+    pick_year = year if year is not None else (shared_years[0] if shared_years else None)
+
+    sa = sb = None
+    if pick_year is not None:
+        def load_season(did, years):
+            if pick_year not in (years or []):
+                return None
+            try:
+                return _season(did, pick_year, cur_year, stamp)
+            except Exception as e:
+                log.warning("드라이버 비교 %s %s 시즌 로드 실패: %s", did, pick_year, e)
+                return None
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as ex:
+            sa, sb = list(ex.map(lambda item: load_season(*item), ((a, pa.get("years")), (b, pb.get("years")))))
+
+    pa["season"] = sa
+    pb["season"] = sb
+    return {
+        "a": pa,
+        "b": pb,
+        "year": pick_year,
+        "shared_years": shared_years,
+        "h2h": _build_driver_h2h(sa, sb),
     }

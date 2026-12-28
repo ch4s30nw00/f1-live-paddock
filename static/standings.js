@@ -75,6 +75,7 @@ function drvHeroHtml(d) {
             ${sub ? `<div class="drv-en">${esc(sub)}</div>` : ''}
             ${facts.length ? `<div class="drv-facts">${facts.join('')}</div>` : ''}
             ${d.career_bio ? `<p class="drv-bio">${esc(d.career_bio)}</p>` : ''}
+            ${DRV_ID.test(d.id || '') ? `<div class="drv-actions"><button type="button" class="btn-ghost" data-action="open-compare" data-driver="${esc(d.id)}">다른 드라이버와 비교</button></div>` : ''}
         </div>
     </div>`;
 }
@@ -647,6 +648,8 @@ async function loadDriverStandings() {
         allDrivers = await response.json();
         renderHomeStandings();
         renderDriverStandings();
+        populateCompareSelects();
+        if (curPath().startsWith('compare') && (!cmpA || !cmpB)) showCompare(cmpA, cmpB, cmpYear);
     } catch (e) { console.error("드라이버 순위 및 라인업 로드 실패", e); }
 }
 
@@ -914,3 +917,213 @@ window.addEventListener('resize', () => {
         if (active && TREND_KIND[active.id]) trendPlot(TREND_KIND[active.id]);
     }, 120);
 });
+
+// ===== 임의 드라이버 1:1 비교 (#compare/<idA>/<idB>[/<year>]) =====
+let cmpA = null;
+let cmpB = null;
+let cmpYear = null;
+let cmpToken = 0;
+let cmpData = null;
+const cmpCache = {};
+
+function openCompare(idA) {
+    const ids = allDrivers.map(d => d.id).filter(id => DRV_ID.test(id || ''));
+    const a = DRV_ID.test(idA || '') ? idA : (ids[0] || '');
+    const b = ids.find(id => id !== a) || '';
+    if (a && b) navigate(`compare/${a}/${b}`);
+    else navigate('compare');
+}
+
+function populateCompareSelects() {
+    const selA = document.getElementById('cmp-a');
+    const selB = document.getElementById('cmp-b');
+    if (!selA || !selB) return;
+    const list = allDrivers.filter(d => DRV_ID.test(d.id || '')).map(d => ({
+        id: d.id, label: `${ko.driver(d.name)} (${ko.team(d.team)})`
+    }));
+    const addExtra = (id, name) => {
+        if (id && DRV_ID.test(id) && !list.some(x => x.id === id)) {
+            list.push({ id, label: name ? ko.driver(name) : id });
+        }
+    };
+    addExtra(cmpA, cmpData && cmpData.a && cmpData.a.id === cmpA ? cmpData.a.name : '');
+    addExtra(cmpB, cmpData && cmpData.b && cmpData.b.id === cmpB ? cmpData.b.name : '');
+    const opts = list.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join('');
+    selA.innerHTML = opts;
+    selB.innerHTML = opts;
+    if (cmpA) selA.value = cmpA;
+    if (cmpB) selB.value = cmpB;
+}
+
+function onComparePick() {
+    const a = (document.getElementById('cmp-a') || {}).value;
+    const b = (document.getElementById('cmp-b') || {}).value;
+    if (!DRV_ID.test(a || '') || !DRV_ID.test(b || '')) return;
+    if (a === b) {
+        toast('서로 다른 두 드라이버를 골라 주세요.', 'info');
+        populateCompareSelects();
+        return;
+    }
+    navigate(`compare/${a}/${b}`);
+}
+
+function swapCompare() {
+    if (DRV_ID.test(cmpA || '') && DRV_ID.test(cmpB || '')) {
+        navigate(`compare/${cmpB}/${cmpA}${cmpYear ? '/' + Number(cmpYear) : ''}`, { replace: true });
+    }
+}
+
+function pickCompareYear(y) {
+    if (DRV_ID.test(cmpA || '') && DRV_ID.test(cmpB || '')) {
+        navigate(`compare/${cmpA}/${cmpB}/${Number(y)}`, { replace: true });
+    }
+}
+
+function cmpBarRow(label, va, vb, fmtA = va, fmtB = vb, lowerBetter = false) {
+    const na = Number(va), nb = Number(vb);
+    const hasNum = va !== null && va !== undefined && vb !== null && vb !== undefined && !Number.isNaN(na) && !Number.isNaN(nb);
+    const leadA = hasNum && (lowerBetter ? na < nb : na > nb);
+    const leadB = hasNum && (lowerBetter ? nb < na : nb > na);
+    let pctA = 50, pctB = 50;
+    if (hasNum && na + nb > 0) {
+        pctA = lowerBetter ? (nb / (na + nb)) * 100 : (na / (na + nb)) * 100;
+        pctB = 100 - pctA;
+    }
+    return `<div class="h2h-row">
+        <span class="h2h-val ${leadA ? 'lead' : ''}">${esc(String(fmtA ?? '-'))}</span>
+        <div class="h2h-mid">
+            <span class="h2h-label">${label}</span>
+            <div class="h2h-bar"><div class="h2h-fill-a" style="width:${pctA.toFixed(1)}%"></div><div class="h2h-fill-b" style="width:${pctB.toFixed(1)}%"></div></div>
+        </div>
+        <span class="h2h-val right ${leadB ? 'lead' : ''}">${esc(String(fmtB ?? '-'))}</span>
+    </div>`;
+}
+
+async function showCompare(idA, idB, year) {
+    showTab('tab-compare');
+    setPage('드라이버 1:1 비교');
+    const ids = allDrivers.map(d => d.id).filter(id => DRV_ID.test(id || ''));
+    const a = DRV_ID.test(idA || '') ? idA : (ids[0] || '');
+    const b = DRV_ID.test(idB || '') && idB !== a ? idB : (ids.find(id => id !== a) || '');
+    const y = Number.isInteger(year) && year >= 1950 && year <= 2100 ? year : null;
+    cmpA = a || null;
+    cmpB = b || null;
+    cmpYear = y;
+    populateCompareSelects();
+
+    const el = document.getElementById('compare-body');
+    if (!a || !b) {
+        el.innerHTML = '<div class="card"><p class="muted">드라이버 목록을 불러오는 중입니다...</p></div>';
+        return;
+    }
+    if (a === b) {
+        el.innerHTML = '<div class="card"><p class="muted">서로 다른 두 드라이버를 골라 주세요.</p></div>';
+        return;
+    }
+    const key = `${a}|${b}|${y || ''}`;
+    if (cmpCache[key]) {
+        cmpData = cmpCache[key];
+        cmpYear = cmpData.year;
+        populateCompareSelects();
+        renderCompare();
+        return;
+    }
+    const token = ++cmpToken;
+    el.innerHTML = '<div class="card"><p class="muted">비교 기록을 불러오는 중...</p></div>';
+    try {
+        const q = new URLSearchParams({ a, b });
+        if (y) q.set('year', String(y));
+        const res = await fetch('/api/compare?' + q.toString());
+        if (token !== cmpToken) return;
+        if (!res.ok) {
+            el.innerHTML = res.status === 503
+                ? '<div class="card"><p class="muted">기록 제공처 호출 제한으로 잠시 기다려야 합니다.</p><button class="back-btn" data-action="route">다시 시도</button></div>'
+                : '<div class="card"><p class="muted">비교 기록을 불러오지 못했습니다.</p><button class="back-btn" data-action="route">다시 시도</button></div>';
+            return;
+        }
+        cmpData = await res.json();
+        cmpCache[key] = cmpData;
+        cmpYear = cmpData.year;
+        populateCompareSelects();
+        renderCompare();
+    } catch (e) {
+        if (token === cmpToken) {
+            el.innerHTML = '<div class="card"><p class="muted">비교 기록을 불러오지 못했습니다.</p><button class="back-btn" data-action="route">다시 시도</button></div>';
+        }
+    }
+}
+
+function renderCompare() {
+    const el = document.getElementById('compare-body');
+    const d = cmpData;
+    if (!el || !d) return;
+    const { a, b, year, shared_years: shared, h2h } = d;
+    setPage(`${ko.driver(a.name)} vs ${ko.driver(b.name)}`);
+
+    const card = (p, side) => `
+        <div class="cmp-card ${side}" style="--team:${teamColor(p.team)}">
+            ${faceImg(p.image_url, 'cmp-avatar')}
+            <div class="cmp-info">
+                <div class="cmp-name">${drvLink(p.id, esc(ko.driver(p.name)))}</div>
+                <div class="cmp-sub">${p.team ? teamLink(p.team) : '현재 그리드 외'}${p.number ? ` · #${Number(p.number)}` : ''}</div>
+            </div>
+        </div>`;
+
+    const ca = a.career || {}, cb = b.career || {};
+    const careerHtml = `<div class="card">
+        <h2>통산 기록 비교</h2>
+        <div class="h2h-box" style="margin-bottom:0;">
+            <div class="h2h-names">
+                <span>${drvLink(a.id, esc(ko.driver(a.name)))}</span>
+                <span>${drvLink(b.id, esc(ko.driver(b.name)))}</span>
+            </div>
+            ${cmpBarRow('그랑프리 출전', ca.races, cb.races)}
+            ${cmpBarRow('우승', ca.wins, cb.wins)}
+            ${cmpBarRow('포디움', ca.podiums, cb.podiums)}
+            ${cmpBarRow('폴 포지션', ca.poles, cb.poles)}
+        </div>
+    </div>`;
+
+    const yearsHtml = (shared && shared.length) ? `<div class="chip-scroll">${shared.map(y =>
+        `<button type="button" class="year-chip ${y === year ? 'active' : ''}" data-action="pick-compare-year" data-year="${Number(y)}">${Number(y)}</button>`).join('')}</div>` : '';
+
+    let seasonBody = '';
+    if (!year) {
+        seasonBody = '<p class="muted">두 드라이버가 함께 출전한 공통 시즌이 없습니다.</p>';
+    } else if (!a.season || !b.season) {
+        seasonBody = `<p class="muted">${Number(year)} 시즌 기록을 모두 불러오지 못했습니다.</p>`;
+    } else {
+        const sa = a.season, sb = b.season, sta = sa.stats, stb = sb.stats;
+        const ptsA = sa.points ?? (sta.race_points + sta.sprint_points);
+        const ptsB = sb.points ?? (stb.race_points + stb.sprint_points);
+        const h2hRows = h2h ? `
+            ${cmpBarRow(`같은 라운드 레이스 (${Number(h2h.shared_races)}경기)`, h2h.race[0], h2h.race[1])}
+            ${cmpBarRow('같은 라운드 퀄리파잉', h2h.quali[0], h2h.quali[1])}
+            ${h2h.avg_finish[0] != null && h2h.avg_finish[1] != null
+                ? cmpBarRow('평균 완주 순위', h2h.avg_finish[0], h2h.avg_finish[1], 'P' + h2h.avg_finish[0], 'P' + h2h.avg_finish[1], true) : ''}` : '';
+        seasonBody = `<div class="h2h-box" style="margin-bottom:0;">
+            <div class="h2h-names">
+                <span>${drvLink(a.id, esc(ko.driver(a.name)))}</span>
+                <span>${drvLink(b.id, esc(ko.driver(b.name)))}</span>
+            </div>
+            ${h2hRows}
+            ${sa.position != null && sb.position != null
+                ? cmpBarRow('챔피언십 순위', sa.position, sb.position, sa.position + '위', sb.position + '위', true) : ''}
+            ${cmpBarRow('시즌 포인트', ptsA, ptsB, fmtPts(ptsA), fmtPts(ptsB))}
+            ${cmpBarRow('우승', sta.wins, stb.wins)}
+            ${cmpBarRow('포디움', sta.podiums, stb.podiums)}
+            ${cmpBarRow('폴 포지션', sta.poles, stb.poles)}
+            ${cmpBarRow('패스티스트 랩', sta.fastest_laps, stb.fastest_laps, flCount(year, sta.fastest_laps), flCount(year, stb.fastest_laps))}
+            ${cmpBarRow('미완주(DNF)', sta.dnf, stb.dnf, sta.dnf, stb.dnf, true)}
+        </div>`;
+    }
+
+    el.innerHTML = `
+        <div class="cmp-versus">${card(a, 'left')}<span class="cmp-vs-badge">VS</span>${card(b, 'right')}</div>
+        ${careerHtml}
+        <div class="card">
+            <h2>${year ? `${Number(year)} 시즌 맞대결` : '공통 시즌 맞대결'}</h2>
+            ${yearsHtml}
+            ${seasonBody}
+        </div>`;
+}

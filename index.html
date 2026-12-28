@@ -91,6 +91,19 @@
         <div id="team-page"></div>
     </div>
 
+    <div id="tab-compare" class="tab-content">
+        <div class="card">
+            <h2>드라이버 1:1 비교</h2>
+            <p class="muted" style="margin:-8px 0 var(--s4);">두 드라이버의 통산 기록과 공통 시즌 성적, 같은 라운드 맞대결(레이스·퀄리파잉)을 비교합니다.</p>
+            <div class="cmp-controls">
+                <select id="cmp-a" class="source-select cmp-select" aria-label="드라이버 A"></select>
+                <button type="button" class="btn-ghost cmp-swap" data-action="swap-compare" title="드라이버 위치 바꾸기" aria-label="드라이버 위치 바꾸기">⇄</button>
+                <select id="cmp-b" class="source-select cmp-select" aria-label="드라이버 B"></select>
+            </div>
+        </div>
+        <div id="compare-body"></div>
+    </div>
+
     <div id="tab-live" class="tab-content">
             <div class="card">
                 <h2 id="live-title">타이밍 보드</h2>
@@ -200,7 +213,7 @@
             <div class="trend-wrap" id="trend-wrap-drivers"></div>
         </div>
         <div class="card">
-            <h2 id="h-drivers">드라이버 챔피언십 순위</h2>
+            <h2><span id="h-drivers">드라이버 챔피언십 순위</span><button type="button" class="more-link" data-action="open-compare">1:1 비교</button></h2>
             <table>
                 <thead><tr><th>순위</th><th class="stand-num">번호</th><th>이름</th><th class="stand-team">팀</th><th class="stat-col stand-stat">우승</th><th class="stat-col stand-stat">포디움</th><th>포인트</th></tr></thead>
                 <tbody id="driver-table"></tbody>

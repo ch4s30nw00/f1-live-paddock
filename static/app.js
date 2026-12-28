@@ -26,6 +26,9 @@ const CLICK_ACTIONS = {
     'route': () => route(),
     'open-driver': d => openDriver(d.driver),
     'open-team': d => openTeam(d.team),
+    'open-compare': d => openCompare(d.driver),
+    'swap-compare': () => swapCompare(),
+    'pick-compare-year': d => pickCompareYear(Number(d.year)),
     'pick-driver-year': d => {
         pickDriverYear(Number(d.year));
         if (d.scroll) {
@@ -84,6 +87,7 @@ document.addEventListener('change', e => {
     const id = e.target && e.target.id;
     if (id === 'replay-select') onSelectChange();
     else if (id === 'tel-a' || id === 'tel-b') telPick();
+    else if (id === 'cmp-a' || id === 'cmp-b') onComparePick();
 });
 
 document.addEventListener('input', e => {

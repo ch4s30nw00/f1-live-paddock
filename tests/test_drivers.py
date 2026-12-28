@@ -447,3 +447,62 @@ def test_제한_시간이_지나면_다시_나간다(throttle, monkeypatch):
     queue.append(_Resp(200))
     assert results._jolpi("2026.json") == {"ok": True}
     assert len(calls) == 2
+
+
+# --- 임의 드라이버 1:1 비교 (/api/compare) -------------------------------------
+def test_드라이버_맞대결_H2H_집계():
+    sa = {"rounds": [
+        {"round": 1, "pos": "1", "quali_pos": 2},
+        {"round": 2, "pos": "R", "quali_pos": 1},
+        {"round": 3, "pos": "R", "quali_pos": 4},
+        {"round": 4, "pos": "3", "quali_pos": 3},
+    ]}
+    sb = {"rounds": [
+        {"round": 1, "pos": "2", "quali_pos": 1},
+        {"round": 2, "pos": "4", "quali_pos": 3},
+        {"round": 3, "pos": "R", "quali_pos": 2},
+    ]}
+    h2h = drivers._build_driver_h2h(sa, sb)
+    assert h2h["shared_races"] == 3
+    assert h2h["race"] == [1, 1]              # R1 A승, R2 B승(A 미완주), R3 동시 미완주 무승부
+    assert h2h["quali"] == [1, 2]             # R1 B승, R2 A승, R3 B승
+    assert h2h["avg_finish"] == [1.0, 3.0]    # R1~R3 완주 기준
+
+
+def test_드라이버_비교_API(app_client, jolpi):
+    client, _ = app_client
+    routes, _, _ = jolpi
+    _seed()
+    ver = {"driverId": "max_verstappen", "givenName": "Max", "familyName": "Verstappen",
+           "code": "VER", "permanentNumber": "3", "nationality": "Dutch"}
+    routes.update({
+        "drivers/max_verstappen/results": _total(230, ver),
+        "drivers/max_verstappen/results/1": _total(70),
+        "drivers/max_verstappen/results/2": _total(40),
+        "drivers/max_verstappen/results/3": _total(20),
+        "drivers/max_verstappen/qualifying/1": _total(48),
+        "drivers/max_verstappen/seasons": _seasons(2025, 2026),
+        "2026/drivers/max_verstappen/results": _races(
+            _race(1, "Australian Grand Prix", 1, 1, 25),
+            _race(2, "Chinese Grand Prix", 3, 2, 15),
+            _race(3, "Japanese Grand Prix", 2, 4, 18)),
+        "2026/drivers/max_verstappen/sprint": _races(),
+        "2026/drivers/max_verstappen/qualifying": _races(
+            _quali(1, "Australian Grand Prix", 1),
+            _quali(2, "Chinese Grand Prix", 2),
+            _quali(3, "Japanese Grand Prix", 4)),
+    })
+
+    # 같은 드라이버는 400, 형식 오류는 404
+    assert client.get("/api/compare?a=antonelli&b=antonelli").status_code == 400
+    assert client.get("/api/compare?a=Bad-Id&b=antonelli").status_code == 404
+
+    r = client.get("/api/compare?a=antonelli&b=max_verstappen")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["year"] == 2026 and body["shared_years"] == [2026, 2025]
+    assert body["a"]["id"] == "antonelli" and body["b"]["id"] == "max_verstappen"
+    assert body["a"]["career"]["wins"] == 10 and body["b"]["career"]["wins"] == 70
+    assert body["h2h"]["shared_races"] == 3
+    assert body["h2h"]["race"] == [1, 2]      # R1 VER(1 vs 2), R2 ANT(1 vs 3), R3 VER(2 vs R)
+    assert body["h2h"]["quali"] == [2, 1]     # R1 VER(1 vs 2), R2 ANT(1 vs 2), R3 ANT(3 vs 4)

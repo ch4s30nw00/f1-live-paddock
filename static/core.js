@@ -86,7 +86,7 @@ function switchTab(tabId) {
 }
 
 // 상세 화면은 메뉴에 없다 → 그 화면이 속한 메뉴를 켜 둔다
-const MENU_OF = { 'tab-driver': 'tab-drivers', 'tab-team': 'tab-constructors' };
+const MENU_OF = { 'tab-driver': 'tab-drivers', 'tab-team': 'tab-constructors', 'tab-compare': 'tab-drivers' };
 
 // 탭 본문과 메뉴 버튼의 활성 표시만 바꾼다(주소는 건드리지 않는다)
 // 메뉴가 화면보다 길 때 가려진 쪽을 표시한다 (CSS 의 .more-l · .more-r)
@@ -135,6 +135,11 @@ function route() {
         backTo = { path: 'constructors', label: '컨스트럭터 순위' };
         renderBack();
         return showTeam(parts[1], Number(parts[2]));
+    }
+    if (head === 'compare') {
+        backTo = { path: 'drivers', label: '드라이버 순위' };
+        renderBack();
+        return showCompare(parts[1], parts[2], Number(parts[3]));
     }
     if (head === 'privacy') {                      // 메뉴가 아니라 바닥글에서 연다
         backTo = { path: '', label: '홈' };

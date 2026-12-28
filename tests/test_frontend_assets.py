@@ -208,6 +208,7 @@ def test_확장_UI_요소가_갖춰져_있다():
     assert 'id="my-predictions-section"' in html and "function renderMyPredictions(" in code
     assert 'id="post-more-wrap"' in html and "function toggleLike(" in code and "function toggleComments(" in code
     assert 'id="post-search"' in html and "function setPostSort(" in code
+    assert 'id="tab-compare"' in html and "function showCompare(" in code and "function renderCompare(" in code
     assert "function teamH2hHtml(" in code
     assert 'id="cal-ics-btn"' in html and "/api/calendar.ics" in code
     assert "e.code === 'Space'" in code and "obFullscreen()" in code
