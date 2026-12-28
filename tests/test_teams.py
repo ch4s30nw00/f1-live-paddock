@@ -422,6 +422,13 @@ def test_저장소의_SVG_로고에는_스크립트가_없다():
             assert bad not in svg, f"{name} 에 {bad} 가 있다"
 
 
+def test_2026_그리드_11개_팀_로고가_모두_있다():
+    expected = ("mercedes", "ferrari", "red_bull", "mclaren", "rb", "alpine",
+                "haas", "audi", "williams", "aston_martin", "cadillac")
+    missing = [tid for tid in expected if not teams.team_logo(tid)]
+    assert not missing, f"로고가 없는 팀: {missing}"
+
+
 # --- 팀 동료 헤드투헤드(H2H) --------------------------------------------------
 def test_팀_동료_헤드투헤드_집계():
     out = teams._build_season(SEASON_2026["2026/constructors/mercedes/results"]["RaceTable"]["Races"],

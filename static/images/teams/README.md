@@ -11,15 +11,15 @@
 |---|---|---|
 | 메르세데스 | `mercedes` | 있음 |
 | 페라리 | `ferrari` | 있음 |
-| 레드불 | `red_bull` | 없음 |
+| 레드불 | `red_bull` | 있음 |
 | 맥라렌 | `mclaren` | 있음 |
-| 레이싱 불스 | `rb` | 없음 |
-| 알핀 | `alpine` | 없음 |
+| 레이싱 불스 | `rb` | 있음 |
+| 알핀 | `alpine` | 있음 |
 | 하스 | `haas` | 있음 |
-| 아우디 | `audi` | 없음 |
+| 아우디 | `audi` | 있음 |
 | 윌리엄스 | `williams` | 있음 |
-| 애스턴 마틴 | `aston_martin` | 없음 |
-| 캐딜락 | `cadillac` | 없음 |
+| 애스턴 마틴 | `aston_martin` | 있음 |
+| 캐딜락 | `cadillac` | 있음 |
 
 ## 어떤 파일이 좋은가
 
@@ -30,13 +30,18 @@
 
 ## 지금 들어 있는 파일의 출처
 
-모두 위키미디어 공용(commons.wikimedia.org)에 퍼블릭 도메인으로 올라와 있는 파일이다. 모양은 그대로이고, 보이는 영역을 엠블럼에 맞추거나
-어두운 바탕에서 보이도록 색만 바꿨다. 로고는 각 팀의 등록 상표이므로 팀을 가리키는 용도로만 쓴다.
+위키미디어 공용(퍼블릭 도메인)과 Simple Icons(CC0)의 벡터 엠블럼을 바탕으로, 보이는 영역을 엠블럼에 맞게 자르고 어두운 바탕에서 잘 보이도록 색만 맞췄다. 로고는 각 팀의 등록 상표이므로 팀을 가리키는 용도로만 쓴다.
 
 | 파일 | 원본 | 바꾼 것 |
 |---|---|---|
 | `mercedes.svg` | [Mercedes-Benz free logo.svg](https://commons.wikimedia.org/wiki/File:Mercedes-Benz_free_logo.svg) | 회색을 흰색으로 |
 | `mclaren.svg` | [Mclaren Logo 2021.svg](https://commons.wikimedia.org/wiki/File:Mclaren_Logo_2021.svg) | 스피드마크만 보이게 자름 |
 | `haas.svg` | [Haas F1 Team Logo.svg](https://commons.wikimedia.org/wiki/File:Haas_F1_Team_Logo.svg) | 원형 엠블럼만 보이게 자름 |
+| `alpine.svg` | [Alpine F1 Team Logo.svg](https://commons.wikimedia.org/wiki/File:Alpine_F1_Team_Logo.svg) | A 엠블럼만 남기고 밝은 파랑(`#00a1e8`)으로 |
+| `red_bull.svg` | [Simple Icons — redbull](https://simpleicons.org/) (CC0) | 엠블럼 여백을 자르고 레드불 레드(`#db0a40`)로 |
+| `audi.svg` | [Simple Icons — audi](https://simpleicons.org/) (CC0) | 엠블럼 여백을 자르고 흰색으로 |
+| `aston_martin.svg` | [Simple Icons — astonmartin](https://simpleicons.org/) (CC0) | 엠블럼 여백을 자르고 흰색으로 |
+| `cadillac.svg` | [Simple Icons — cadillac](https://simpleicons.org/) (CC0) | 엠블럼 여백을 자르고 흰색으로 |
+| `rb.svg` | [VCARB F1 logo.svg](https://en.wikipedia.org/wiki/File:VCARB_F1_logo.svg) | 중앙 레이싱 불스 엠블럼만 남기고 흰색으로 |
 
 `ferrari.webp` · `williams.webp` 는 직접 구해 넣은 파일이다(여백을 잘라 내고 크기만 줄임. 흰 배경이면 투명으로 바꿈).
