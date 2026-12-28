@@ -77,7 +77,14 @@ async def _lifespan(_app: FastAPI):
             t.cancel()
 
 
-app = FastAPI(lifespan=_lifespan)
+# API 문서(/docs·/redoc·/openapi.json)는 기본 비공개. 로컬 개발에서 필요할 때만 ENABLE_DOCS=1 로 연다.
+_ENABLE_DOCS = os.environ.get("ENABLE_DOCS", "").strip().lower() in ("1", "true", "yes")
+app = FastAPI(
+    lifespan=_lifespan,
+    docs_url="/docs" if _ENABLE_DOCS else None,
+    redoc_url="/redoc" if _ENABLE_DOCS else None,
+    openapi_url="/openapi.json" if _ENABLE_DOCS else None,
+)
 
 # 모든 응답에 캐시·보안 머리말을 붙인다 (middleware.py)
 app.add_middleware(ResponseHeaders)

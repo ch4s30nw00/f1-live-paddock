@@ -220,14 +220,20 @@ document.addEventListener('keydown', e => {
 // 뉴스·영상은 한 번 받아서 뉴스 탭(전체)과 홈(앞의 몇 개)에 같이 그린다
 const HOME_NEWS = 4, HOME_VIDEOS = 4;
 
+function safeHttpUrl(url) {
+    const u = (url || '').trim();
+    return /^https?:\/\//i.test(u) ? u : '';
+}
+
 function newsItemHtml(n) {
     const d = new Date(n.date);
     const ds = isNaN(d) ? '' : d.toLocaleDateString('ko-KR', { month: '2-digit', day: '2-digit' });
-    const small = (n.image || '').replace(/\/w_\d+\//, '/w_320/');  // F1 CDN 썸네일 축소
-    const thumb = n.image
-        ? `<img class="news-thumb" src="${esc(small)}" loading="lazy" data-hide-on-error="1">`
+    const link = safeHttpUrl(n.link);
+    const imgUrl = safeHttpUrl((n.image || '').replace(/\/w_\d+\//, '/w_320/'));  // F1 CDN 썸네일 축소
+    const thumb = imgUrl
+        ? `<img class="news-thumb" src="${esc(imgUrl)}" loading="lazy" data-hide-on-error="1">`
         : '';
-    return `<a class="news-item" href="${esc(n.link)}" target="_blank" rel="noopener">
+    return `<a class="news-item" href="${esc(link || '#')}" target="_blank" rel="noopener noreferrer">
         ${thumb}
         <div class="news-text">
             <span class="news-title">${esc(n.title)}</span>

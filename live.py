@@ -18,9 +18,11 @@ import asyncio
 import time as _time
 from datetime import timedelta
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 
 import replay
+from community import _current_user
 from log_config import get_logger
 from openf1 import _get, _utcnow, _stamp, _epoch   # OpenF1 호출·시간 헬퍼(공용)
 
@@ -381,8 +383,13 @@ async def _feed_watcher(get_schedule):
 
 
 @router.get("/api/feed_status")
-async def feed_status():
-    """F1 공식 피드 수신 상태 (라이브 테스트/디버깅용)."""
+def feed_status(request: Request):
+    """F1 공식 피드 수신 상태 (관리자 디버깅 전용)."""
+    u = _current_user(request)
+    if not u:
+        return JSONResponse({"error": "login_required"}, status_code=401)
+    if not u["is_admin"]:
+        return JSONResponse({"error": "forbidden"}, status_code=403)
     if FEED is None:
         return {"error": "f1feed 모듈이 로드되지 않음"}
     return FEED.status()

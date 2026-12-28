@@ -75,6 +75,7 @@ def app_client(monkeypatch, db_path):
 def make_user(server, name="테스터"):
     """임시 DB에 사용자 한 명과 유효한 세션을 만들고 (user_id, session_id) 반환."""
     from datetime import datetime, timezone, timedelta
+    import community
 
     now = datetime.now(timezone.utc)
     with db.get_conn() as conn:
@@ -87,7 +88,7 @@ def make_user(server, name="테스터"):
         conn.execute(
             """INSERT INTO sessions (session_id, user_id, provider, created_at, expires_at)
                VALUES (?, ?, ?, ?, ?)""",
-            (sid, uid, "google", now.isoformat(), (now + timedelta(days=7)).isoformat()),
+            (community._hash_sid(sid), uid, "google", now.isoformat(), (now + timedelta(days=7)).isoformat()),
         )
     return uid, sid
 

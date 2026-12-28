@@ -9,6 +9,7 @@ import asyncio
 import requests
 import concurrent.futures
 import xml.etree.ElementTree as ET
+from urllib.parse import urlparse
 
 from fastapi import APIRouter
 
@@ -16,6 +17,15 @@ from log_config import get_logger
 
 log = get_logger(__name__)
 router = APIRouter()
+
+_YT_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
+
+
+def _safe_http_url(url):
+    """http/https 절대 주소만 허용한다(외부 RSS 변조 시 javascript: 링크 차단)."""
+    u = (url or "").strip()
+    p = urlparse(u)
+    return u if p.scheme in ("http", "https") and p.netloc else ""
 
 F1_NEWS_RSS = "https://www.formula1.com/en/latest/all.xml"
 F1_YT_CHANNEL = "UCB_qr75-ydFVKSF9Dmo6izg"     # 공식 'FORMULA 1' 채널
@@ -41,11 +51,13 @@ def _cached_feed(key, ttl, fetch_fn):
 
 def _og_image(url):
     """기사 페이지에서 og:image(대표 이미지) URL을 뽑아온다. 실패 시 빈 문자열."""
+    if not _safe_http_url(url):
+        return ""
     try:
         html = requests.get(url, headers=_UA, timeout=6).text
         m = (re.search(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"', html)
              or re.search(r'<meta[^>]+content="([^"]+)"[^>]+property="og:image"', html))
-        return m.group(1) if m else ""
+        return _safe_http_url(m.group(1)) if m else ""
     except Exception:
         return ""
 
@@ -57,7 +69,7 @@ def _fetch_news():
     out = []
     for it in root.findall(".//item"):
         t = (it.findtext("title") or "").strip()
-        link = (it.findtext("link") or "").strip()
+        link = _safe_http_url(it.findtext("link"))
         if t and link:
             out.append({
                 "title": t,
@@ -82,8 +94,8 @@ def _fetch_videos():
     yt = "{http://www.youtube.com/xml/schemas/2015}"
     out = []
     for e in root.findall(f"{atom}entry"):
-        vid = e.findtext(f"{yt}videoId")
-        if not vid:
+        vid = (e.findtext(f"{yt}videoId") or "").strip()
+        if not _YT_ID_RE.match(vid):
             continue
         out.append({
             "id": vid,

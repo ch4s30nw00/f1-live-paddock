@@ -311,3 +311,29 @@ def test_좋아요_수정_예측에도_사용자별_레이트_리밋이_적용�
     assert client.post(f"/api/posts/{pid}/like").status_code == 200
     assert client.put(f"/api/posts/{pid}", json={"content": "수정3"}).status_code == 200
     assert client.post("/api/predictions/2026/1", json={"driver_name": "Lando Norris"}).status_code == 200
+
+
+def test_feed_status는_관리자만_조회할_수_있다(app_client):
+    client, server = app_client
+    assert client.get("/api/feed_status").status_code == 401
+
+    uid, sid = make_user(server, "일반유저")
+    _login(client, sid)
+    assert client.get("/api/feed_status").status_code == 403
+
+    manage_users.set_admin(uid, True)
+    assert client.get("/api/feed_status").status_code == 200
+
+
+def test_운영_기본값에서_API_문서_경로는_비공개다(app_client):
+    client, _ = app_client
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404, path
+
+
+def test_외부_RSS_링크는_http_https만_허용한다():
+    import news
+    assert news._safe_http_url("https://www.formula1.com/en/latest/article.html") == "https://www.formula1.com/en/latest/article.html"
+    assert news._safe_http_url("http://example.com/a") == "http://example.com/a"
+    for bad in ("javascript:alert(1)", "data:text/html,<h1>x</h1>", "vbscript:x", "/relative/path", ""):
+        assert news._safe_http_url(bad) == "", bad

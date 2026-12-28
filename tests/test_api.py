@@ -198,13 +198,15 @@ def test_세션은_서버_재시작후에도_유지된다(app_client):
 
 def test_만료된_세션은_거부된다(app_client):
     from datetime import datetime, timezone, timedelta
+    import community
     import db
 
     client, server = app_client
     uid, sid = make_user(server)
     with db.get_conn() as conn:                 # 만료 시각을 과거로 되돌린다
         past = (datetime.now(timezone.utc) - timedelta(days=1)).isoformat()
-        conn.execute("UPDATE sessions SET expires_at = ? WHERE session_id = ?", (past, sid))
+        conn.execute("UPDATE sessions SET expires_at = ? WHERE session_id = ?",
+                     (past, community._hash_sid(sid)))
 
     client.cookies.set("session_id", sid)
     assert client.get("/api/me").json()["logged_in"] is False
@@ -212,6 +214,7 @@ def test_만료된_세션은_거부된다(app_client):
 
 
 def test_로그아웃하면_세션행이_지워진다(app_client):
+    import community
     import db
 
     client, server = app_client
@@ -220,9 +223,30 @@ def test_로그아웃하면_세션행이_지워진다(app_client):
 
     assert client.post("/auth/logout").status_code == 200
     with db.get_conn() as conn:
-        left = conn.execute("SELECT COUNT(*) c FROM sessions WHERE session_id = ?", (sid,)).fetchone()["c"]
+        left = conn.execute("SELECT COUNT(*) c FROM sessions WHERE session_id = ?",
+                            (community._hash_sid(sid),)).fetchone()["c"]
     assert left == 0
     assert client.get("/api/me").json()["logged_in"] is False
+
+
+def test_DB에는_세션_토큰_원문이_아니라_SHA256_해시가_저장된다(app_client):
+    import community
+    import db
+
+    client, server = app_client
+    uid, _ = make_user(server, "해시유저")
+    resp = community._finish_login({"id": uid, "provider": "google"})
+    cookie_hdr = resp.headers["set-cookie"]
+    raw_sid = cookie_hdr.split("session_id=", 1)[1].split(";", 1)[0]
+
+    with db.get_conn() as conn:
+        stored = [r["session_id"] for r in conn.execute("SELECT session_id FROM sessions WHERE user_id = ?", (uid,))]
+    assert raw_sid not in stored
+    assert community._hash_sid(raw_sid) in stored
+
+    # 해시값이 저장돼 있어도 쿠키 원문으로 정상 인증된다
+    client.cookies.set("session_id", raw_sid)
+    assert client.get("/api/me").json()["logged_in"] is True
 
 
 def test_알수없는_세션쿠키는_비로그인(app_client):

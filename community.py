@@ -11,6 +11,7 @@ DB 접근은 전부 db.get_conn() 을 거친다(테이블 생성은 server.init_
 import os
 import json
 import asyncio
+import hashlib
 import threading
 import time as _time
 import secrets
@@ -88,6 +89,14 @@ def _now():
     return datetime.now(timezone.utc)
 
 
+def _hash_sid(sid):
+    """쿠키 세션 토큰을 DB 저장·조회용 SHA-256 해시로 변환한다.
+
+    DB 파일이나 백업이 유출되더라도 만료 전 로그인 세션을 바로 재사용하지 못하게 한다.
+    """
+    return "sha256:" + hashlib.sha256(sid.encode("utf-8")).hexdigest()
+
+
 def _user_by_sid(sid):
     """세션 ID로 로그인 사용자를 찾는다. 없거나 만료됐으면 None.
 
@@ -102,7 +111,7 @@ def _user_by_sid(sid):
             FROM sessions s
             JOIN users u ON u.id = s.user_id
             WHERE s.session_id = ? AND s.expires_at > ?
-        """, (sid, _now().isoformat())).fetchone()
+        """, (_hash_sid(sid), _now().isoformat())).fetchone()
     if not row:
         return None
     return {"id": row["id"], "provider": row["provider"],
@@ -221,7 +230,7 @@ def _finish_login(user):
         conn.execute("""
             INSERT INTO sessions (session_id, user_id, provider, created_at, expires_at)
             VALUES (?, ?, ?, ?, ?)
-        """, (sid, user["id"], user["provider"], now.isoformat(),
+        """, (_hash_sid(sid), user["id"], user["provider"], now.isoformat(),
               (now + timedelta(seconds=SESSION_TTL)).isoformat()))
     resp = RedirectResponse("/?tab=community")
     resp.set_cookie("session_id", sid, httponly=True, samesite="lax",
@@ -251,7 +260,7 @@ def logout(request: Request):
     sid = request.cookies.get("session_id")
     if sid:
         with get_conn() as conn:
-            conn.execute("DELETE FROM sessions WHERE session_id = ?", (sid,))
+            conn.execute("DELETE FROM sessions WHERE session_id = ?", (_hash_sid(sid),))
     resp = JSONResponse({"ok": True})
     resp.delete_cookie("session_id")
     return resp
