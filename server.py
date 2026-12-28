@@ -50,6 +50,7 @@ from drivers import router as drivers_router
 from teams import router as teams_router
 from progress import router as progress_router
 from scenario import router as scenario_router
+from recap import router as recap_router
 
 
 def _as_tasks(val):
@@ -198,6 +199,7 @@ app.include_router(drivers_router)
 app.include_router(teams_router)
 app.include_router(progress_router)
 app.include_router(scenario_router)
+app.include_router(recap_router)
 app.include_router(standings.router)
 app.include_router(schedule.router)
 app.include_router(live.router)
