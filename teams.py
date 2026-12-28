@@ -18,7 +18,7 @@ import os
 
 from fastapi import APIRouter
 
-from db import get_conn
+from db import DEFAULT_DRIVER_IMAGE, get_conn, resolve_driver_photos, stored_season
 from drivers import (_ID_RE, _WORKERS, _cached, _int, _not_found, _points, _season_state,
                      _stamp_for, _total, _upstream)
 from log_config import get_logger
@@ -293,18 +293,21 @@ def _grid_info(team_id):
         row = next(((i, t) for i, t in enumerate(teams, 1) if t["team_id"].lower() == team_id), None)
         if not row:
             return None
+        year = stored_season(conn)[0]
         drivers = conn.execute("""
-            SELECT d.driver_id, d.driver_name, d.driver_number, d.points, p.image_url
+            SELECT d.driver_id, d.driver_name, d.driver_number, d.points
             FROM drivers d
-            LEFT JOIN driver_profiles p ON p.driver_number = d.driver_number
             WHERE d.team_id = ?
             ORDER BY d.points DESC, d.driver_number
         """, (row[1]["team_id"],)).fetchall()
+        numbers = {d["driver_id"]: d["driver_number"] for d in drivers if d["driver_id"]}
+        photos = resolve_driver_photos(conn, list(numbers), season=year, numbers=numbers)
     rank, t = row
     return {
         "standing": {"rank": rank, "points": t["points"], "wins": t["wins"], "podiums": t["podiums"]},
         "drivers": [{"id": d["driver_id"], "name": d["driver_name"], "number": d["driver_number"],
-                     "points": d["points"], "image_url": d["image_url"] or "/static/images/default.svg"}
+                     "points": d["points"],
+                     "image_url": photos.get(d["driver_id"], DEFAULT_DRIVER_IMAGE)}
                     for d in drivers],
     }
 

@@ -21,7 +21,15 @@ from typing import Optional
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
-from db import get_conn, stored_season
+from db import (
+    DEFAULT_DRIVER_IMAGE,
+    driver_photos_by_year,
+    driver_profile_index,
+    get_conn,
+    lookup_driver_profile,
+    resolve_driver_photo,
+    stored_season,
+)
 from log_config import get_logger
 from results import JolpicaBusy, _jolpi, _res_cache_read, _res_cache_write, jolpica_retry_in
 
@@ -230,22 +238,39 @@ def _season(driver_id, year, cur_year, cur_stamp):
 def _grid_info(driver_id):
     """지금 순위표에 있는 드라이버면 팀·사진·소개. 아니면 None.
 
-    프로필은 카 넘버로 묶여 있어서 driver_id 로 현역임을 확인한 뒤에만 붙인다.
-    번호만 보고 붙이면 은퇴한 드라이버에게 같은 번호를 쓰는 현역의 사진이 간다.
+    프로필과 사진은 driver_id 기준으로 묶는다. 같은 번호를 쓰던 은퇴 드라이버에게
+    현역 사진이 가거나, 새 시즌 번호 변경으로 엉뚱한 사진이 붙는 일을 막는다.
     """
     with get_conn() as conn:
+        year = stored_season(conn)[0]
         row = conn.execute("""
-            SELECT d.driver_number, c.team_id, c.team_name, p.image_url, p.car_model, p.career_bio
+            SELECT d.driver_number, c.team_id, c.team_name
             FROM drivers d
             JOIN constructors c ON d.team_id = c.team_id
-            LEFT JOIN driver_profiles p ON p.driver_number = d.driver_number
             WHERE d.driver_id = ?
         """, (driver_id,)).fetchone()
-    if not row:
-        return None
+        if not row:
+            return None
+        by_id, by_num = driver_profile_index(conn)
+        prof = lookup_driver_profile(by_id, by_num, driver_id, row["driver_number"])
+        same_season = bool(prof and (year is None or prof["season"] == year))
+        image_url = resolve_driver_photo(conn, driver_id, season=year, driver_number=row["driver_number"])
     return {"number": row["driver_number"], "team": row["team_name"], "team_id": row["team_id"].lower(),
-            "image_url": row["image_url"], "car_model": row["car_model"],
-            "career_bio": row["career_bio"]}
+            "image_url": image_url,
+            "car_model": prof["car_model"] if same_season else None,
+            "career_bio": prof["career_bio"] if same_season else None}
+
+
+def _photo_for(driver_id, season=None):
+    """현역이 아닌 과거·은퇴 드라이버도 driver_photos 에 저장된 사진이 있으면 반환."""
+    with get_conn() as conn:
+        return resolve_driver_photo(conn, driver_id, season=season)
+
+
+def _photos_by_year(driver_id):
+    """드라이버의 시즌별 프로필 사진 맵 {'2024': url, ...}."""
+    with get_conn() as conn:
+        return driver_photos_by_year(conn, driver_id)
 
 
 def _not_found():
@@ -277,7 +302,8 @@ def api_driver(driver_id: str):
     out["on_grid"] = bool(grid)
     out["team"] = grid["team"] if grid else None
     out["team_id"] = grid["team_id"] if grid else None       # 팀 페이지 주소(#team/<id>)
-    out["image_url"] = (grid and grid["image_url"]) or "/static/images/default.svg"
+    out["image_url"] = (grid and grid["image_url"]) or _photo_for(driver_id, season=cur_year) or DEFAULT_DRIVER_IMAGE
+    out["photos"] = _photos_by_year(driver_id)
     out["car_model"] = grid["car_model"] if grid else None
     out["career_bio"] = grid["career_bio"] if grid else None
     if grid and grid["number"]:
@@ -426,7 +452,8 @@ def _driver_profile(driver_id, stamp):
     out["on_grid"] = bool(grid)
     out["team"] = grid["team"] if grid else None
     out["team_id"] = grid["team_id"] if grid else None
-    out["image_url"] = (grid and grid["image_url"]) or "/static/images/default.svg"
+    out["image_url"] = (grid and grid["image_url"]) or _photo_for(driver_id) or DEFAULT_DRIVER_IMAGE
+    out["photos"] = _photos_by_year(driver_id)
     if grid and grid["number"]:
         out["number"] = grid["number"]
     return out

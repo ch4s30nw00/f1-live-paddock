@@ -215,6 +215,25 @@ def _v8_post_comments_and_likes(cur):
     )""")
 
 
+def _v9_driver_photos(cur):
+    """시즌별 자동 수집 드라이버 프로필 사진(OpenF1 headshot_url).
+
+    driver_id 기준으로 저장해 새 시즌(2027+)에서 카 넘버가 바뀌거나 이적·신인이
+    생겨도 자동으로 사진이 갱신되고, 과거 시즌·은퇴 드라이버 사진도 함께 유지된다.
+    """
+    cur.execute("""
+    CREATE TABLE IF NOT EXISTS driver_photos (
+        driver_id TEXT NOT NULL,
+        season INTEGER NOT NULL,
+        image_url TEXT NOT NULL,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (driver_id, season)
+    )""")
+    cur.execute("""
+    CREATE INDEX IF NOT EXISTS idx_driver_photos_driver
+    ON driver_photos(driver_id, season DESC)""")
+
+
 # (버전, 설명, 실행함수) — 순서대로 적용된다. 기존 항목 수정 금지, 추가만.
 MIGRATIONS = [
     (1, "기준선: 순위·게시판·사용자·예측 표 + 세션 표 도입", _v1_baseline),
@@ -225,6 +244,7 @@ MIGRATIONS = [
     (6, "predictions.points: 예측 채점 결과", _v6_prediction_points),
     (7, "users.is_admin: 게시글을 관리하는 관리자", _v7_user_admin),
     (8, "post_comments / post_likes: 게시글 댓글과 좋아요", _v8_post_comments_and_likes),
+    (9, "driver_photos: 시즌별 자동 수집 드라이버 프로필 사진", _v9_driver_photos),
 ]
 
 def latest_version():

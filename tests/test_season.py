@@ -301,15 +301,19 @@ def test_프로필_파일이_없어도_서버는_뜬다(app_client, monkeypatch,
 
 def test_저장소의_프로필_파일은_형식이_맞다():
     """실제 data/driver_profiles.json — 오타 하나로 프로필이 통째로 빠지는 걸 막는다."""
+    import re
     with open(standings.PROFILES_FILE, encoding="utf-8") as f:
         data = json.load(f)
     assert data, "시즌이 하나도 없음"
     for season, profiles in data.items():
         assert season.isdigit()
+        ids = [p["driver_id"] for p in profiles]
         numbers = [p["number"] for p in profiles]
+        assert len(ids) == len(set(ids)), f"{season}: driver_id 중복"
         assert len(numbers) == len(set(numbers)), f"{season}: 카 넘버 중복"
         for p in profiles:
-            assert set(p) == {"number", "image", "car", "bio"}
+            assert set(p) == {"driver_id", "number", "image", "car", "bio"}
+            assert re.fullmatch(r"[a-z0-9_]{1,40}", p["driver_id"])
             assert isinstance(p["number"], int)
 
 
@@ -321,6 +325,249 @@ def test_프로필이_없는_드라이버는_시즌이_들어간_기본문구(ap
     first = client.get("/api/standings/drivers").json()[0]
     assert first["car_model"] == "2026 시즌 머신"
     assert first["image_url"] == "/static/images/default.svg"
+
+
+def test_카_넘버가_바뀌어도_driver_id로_사진이_어긋나지_않는다(app_client, jolpica, monkeypatch, tmp_path):
+    """2027년에 새 챔피언이 #1 을 달아도 이전 #1 드라이버 사진이 잘못 붙지 않는다."""
+    f = tmp_path / "profiles.json"
+    f.write_text(json.dumps({
+        "2026": [
+            {"driver_id": "norris", "number": 1, "image": "/static/images/norris.webp", "car": "MCL", "bio": "2026"},
+            {"driver_id": "antonelli", "number": 12, "image": "/static/images/antonelli.webp", "car": "W17", "bio": "2026"},
+        ]
+    }), encoding="utf-8")
+    monkeypatch.setattr(standings, "PROFILES_FILE", str(f))
+    monkeypatch.setattr(standings, "openf1_get", lambda *a, **kw: [])
+    responses, _ = jolpica
+
+    # 2027: 안토넬리가 챔피언 #1 을 달고, 노리스는 #4 로 복귀
+    responses[2027] = _standings_payload(2027, 1, [
+        (1, "Kimi", "Antonelli", "Mercedes", 25),
+        (4, "Lando", "Norris", "McLaren", 18),
+    ])
+    assert standings.sync_standings(_at("2027-03-08T00:00:00")) is True
+    client, _ = app_client
+    rows = {r["id"]: r for r in client.get("/api/standings/drivers").json()}
+    assert rows["antonelli"]["image_url"] == "/static/images/antonelli.webp"
+    assert rows["norris"]["image_url"] == "/static/images/norris.webp"
+    # 2027 전용 car/bio 가 없으므로 2026 문구를 재사용하지 않고 시즌 기본 문구를 쓴다
+    assert rows["antonelli"]["car_model"] == "2027 시즌 머신"
+
+
+def test_새_시즌은_OpenF1_사진이_자동_동기화되고_2col로_해상도가_올라간다(app_client, jolpica, monkeypatch, tmp_path):
+    f = tmp_path / "profiles.json"
+    f.write_text(json.dumps({
+        "2026": [
+            {"driver_id": "antonelli", "number": 12, "image": "/static/images/antonelli.webp", "car": "W17", "bio": "2026"},
+        ]
+    }), encoding="utf-8")
+    monkeypatch.setattr(standings, "PROFILES_FILE", str(f))
+
+    openf1_calls = []
+
+    def fake_openf1(path, params=None, **kw):
+        openf1_calls.append((path, dict(params or {})))
+        if path == "sessions":
+            return [{"session_key": 202701, "date_start": "2027-03-07T04:00:00+00:00"}]
+        if path == "drivers":
+            return [
+                {"driver_number": 1, "name_acronym": "ANT", "first_name": "Kimi", "last_name": "Antonelli",
+                 "full_name": "Kimi ANTONELLI",
+                 "headshot_url": "https://media.formula1.com/content/dam/fom-website/drivers/K/KIMANT01/kimant01.png.transform/1col/image.png"},
+                {"driver_number": 99, "name_acronym": "ROO", "first_name": "New", "last_name": "Rookie",
+                 "full_name": "New ROOKIE",
+                 "headshot_url": "https://media.formula1.com/content/dam/fom-website/drivers/N/NEWROO01/newroo01.png.transform/1col/image.png"},
+                {"driver_number": 11, "name_acronym": "PER", "first_name": "Sergio", "last_name": "Perez",
+                 "full_name": "Sergio PEREZ",
+                 "headshot_url": "javascript:alert(1)"},
+            ]
+        return []
+
+    monkeypatch.setattr(standings, "PHOTO_OPENF1_DELAY", 0)
+    monkeypatch.setattr(standings, "openf1_get", fake_openf1)
+    responses, _ = jolpica
+    responses[2027] = {"MRData": {"StandingsTable": {"StandingsLists": [{
+        "season": "2027", "round": "1",
+        "DriverStandings": [
+            {"points": "25", "Driver": {"driverId": "antonelli", "permanentNumber": "1", "code": "ANT",
+                                        "givenName": "Andrea Kimi", "familyName": "Antonelli"},
+             "Constructors": [{"constructorId": "mercedes", "name": "Mercedes"}]},
+            {"points": "18", "Driver": {"driverId": "new_rookie", "permanentNumber": "99", "code": "ROO",
+                                        "givenName": "New", "familyName": "Rookie"},
+             "Constructors": [{"constructorId": "ferrari", "name": "Ferrari"}]},
+            {"points": "12", "Driver": {"driverId": "perez", "permanentNumber": "11", "code": "PER",
+                                        "givenName": "Sergio", "familyName": "Pérez"},
+             "Constructors": [{"constructorId": "cadillac", "name": "Cadillac"}]},
+        ],
+    }]}}}
+
+    assert standings.sync_standings(_at("2027-03-08T00:00:00")) is True
+    client, _ = app_client
+    rows = {r["id"]: r for r in client.get("/api/standings/drivers").json()}
+    # 2027 시즌이므로 2026 로컬 대신 2027 OpenF1 사진(2col 승격)이 적용된다
+    assert rows["antonelli"]["image_url"].endswith(".transform/2col/image.png")
+    assert "KIMANT01" in rows["antonelli"]["image_url"]
+    assert "NEWROO01" in rows["new_rookie"]["image_url"]
+    # 위험한 URL 스킴은 거부되어 기본 이미지로 떨어진다
+    assert rows["perez"]["image_url"] == "/static/images/default.svg"
+
+    # 같은 라운드 재동기화 때는 OpenF1 을 다시 호출하지 않는다
+    openf1_calls.clear()
+    assert standings.sync_standings(_at("2027-03-08T00:15:00")) is True
+    assert openf1_calls == []
+
+
+def test_OpenF1이_실패해도_순위_동기화는_성공한다(app_client, jolpica, monkeypatch):
+    def boom(*a, **kw):
+        raise RuntimeError("429 rate-limited")
+
+    monkeypatch.setattr(standings, "openf1_get", boom)
+    responses, _ = jolpica
+    responses[2027] = _standings_payload(2027, 1, [(12, "Kimi", "Antonelli", "Mercedes", 25)])
+    assert standings.sync_standings(_at("2027-03-08T00:00:00")) is True
+
+
+def test_은퇴_드라이버도_driver_photos에_있으면_상세에서_사진이_나온다(app_client, monkeypatch):
+    import drivers as drv_mod
+    _seed_standings(2026, 23, 23)
+    url = "https://media.formula1.com/content/dam/fom-website/drivers/D/DANRIC01/danric01.png.transform/2col/image.png"
+    with db.get_conn() as conn:
+        conn.execute(
+            "INSERT INTO driver_photos (driver_id, season, image_url, updated_at) VALUES (?, ?, ?, ?)",
+            ("ricciardo", 2024, url, "2026-12-28T00:00:00+00:00"),
+        )
+    monkeypatch.setattr(drv_mod, "_career", lambda did, stamp: {
+        "id": did, "name": "Daniel Ricciardo", "code": "RIC", "number": 3,
+        "nationality": "Australian", "date_of_birth": "1989-07-01",
+        "career": {"races": 257, "wins": 8, "podiums": 32, "poles": 3}, "years": [2024],
+    })
+    monkeypatch.setattr(drv_mod, "_season", lambda *a, **kw: None)
+
+    client, _ = app_client
+    body = client.get("/api/drivers/ricciardo").json()
+    assert body["on_grid"] is False
+    assert body["image_url"] == url
+
+
+def test_과거_시즌_백필은_한번만_실행된다(app_client, jolpica, monkeypatch):
+    responses, calls = jolpica
+    responses[2023] = _standings_payload(2023, 22, [(3, "Daniel", "Ricciardo", "AlphaTauri", 6)])
+    responses[2024] = _standings_payload(2024, 24, [(24, "Guanyu", "Zhou", "Sauber", 4)])
+
+    def fake_openf1(path, params=None, **kw):
+        if path == "sessions":
+            return [{"session_key": params["year"] * 10, "date_start": f"{params['year']}-11-01T00:00:00+00:00"}]
+        if path == "drivers":
+            if params["session_key"] == 20230:
+                return [{"driver_number": 3, "name_acronym": "RIC", "first_name": "Daniel", "last_name": "Ricciardo",
+                         "headshot_url": "https://www.formula1.com/content/dam/fom-website/drivers/D/DANRIC01/danric01.png.transform/1col/image.png"}]
+            if params["session_key"] == 20240:
+                return [{"driver_number": 24, "name_acronym": "ZHO", "first_name": "Guanyu", "last_name": "Zhou",
+                         "headshot_url": "https://media.formula1.com/content/dam/fom-website/drivers/G/GUAZHO01/guazho01.png.transform/1col/image.png"}]
+        return []
+
+    monkeypatch.setattr(standings, "PHOTO_OPENF1_DELAY", 0)
+    monkeypatch.setattr(standings, "openf1_get", fake_openf1)
+    assert standings.backfill_recent_driver_photos(cur_year=2025, now=_at("2025-05-01T00:00:00")) == 2
+    assert calls == [2023, 2024]
+
+    # 두 번째 호출은 이미 백필 완료된 시즌을 건너뛴다
+    calls.clear()
+    assert standings.backfill_recent_driver_photos(cur_year=2025, now=_at("2025-05-02T00:00:00")) == 0
+    assert calls == []
+
+    with db.get_conn() as conn:
+        assert "DANRIC01" in db.resolve_driver_photo(conn, "ricciardo", season=2026)
+        assert "GUAZHO01" in db.resolve_driver_photo(conn, "zhou", season=2026)
+
+
+def test_시즌_초반_교체_드라이버도_개막_세션에서_찾는다(app_client, monkeypatch):
+    """최종전에 없던 시즌 초반 드라이버도 최신·개막·중반 세션 분산 조회로 잡힌다."""
+    def fake_openf1(path, params=None, **kw):
+        if path == "sessions":
+            return [
+                {"session_key": 101, "date_start": "2025-03-16T04:00:00+00:00"},
+                {"session_key": 112, "date_start": "2025-07-06T14:00:00+00:00"},
+                {"session_key": 124, "date_start": "2025-12-07T13:00:00+00:00"},
+            ]
+        if path == "drivers":
+            if params["session_key"] == 124:
+                return [{"driver_number": 43, "name_acronym": "COL", "first_name": "Franco", "last_name": "Colapinto",
+                         "headshot_url": "https://media.formula1.com/content/dam/fom-website/drivers/F/FRACOL01/fracol01.png.transform/1col/image.png"}]
+            if params["session_key"] == 101:
+                return [{"driver_number": 7, "name_acronym": "DOO", "first_name": "Jack", "last_name": "Doohan",
+                         "headshot_url": "https://media.formula1.com/content/dam/fom-website/drivers/J/JACDOO01/jacdoo01.png.transform/1col/image.png"}]
+        return []
+
+    monkeypatch.setattr(standings, "PHOTO_OPENF1_DELAY", 0)
+    monkeypatch.setattr(standings, "openf1_get", fake_openf1)
+    items = [
+        {"Driver": {"driverId": "colapinto", "permanentNumber": "43", "code": "COL", "givenName": "Franco", "familyName": "Colapinto"}},
+        {"Driver": {"driverId": "doohan", "permanentNumber": "7", "code": "DOO", "givenName": "Jack", "familyName": "Doohan"}},
+    ]
+    assert standings.sync_season_driver_photos(2025, items, done_round=24, now=_at("2025-12-20T00:00:00")) == 2
+    with db.get_conn() as conn:
+        assert "JACDOO01" in db.resolve_driver_photo(conn, "doohan", season=2026)
+        assert "FRACOL01" in db.resolve_driver_photo(conn, "colapinto", season=2025)
+        assert db.resolve_driver_photo(conn, "colapinto", season=2026) == "/static/images/colapinto.webp"
+
+
+def test_2024_이후_시즌은_연도_팀별_정식_유니폼_사진으로_저장하고_드라이버_상세에_전달한다(app_client, monkeypatch):
+    """2024 메르세데스 해밀턴 · 2025 페라리 해밀턴처럼 연도별 유니폼 사진이 구분된다."""
+    import drivers as drv_mod
+
+    ok_urls = {
+        "https://media.formula1.com/image/upload/c_fill,w_440,h_440,g_north/q_auto/v1740000000/common/f1/2024/mercedes/lewham01/2024mercedeslewham01right.webp",
+        "https://media.formula1.com/image/upload/c_fill,w_440,h_440,g_north/q_auto/v1740000000/common/f1/2024/haas/nichul01/2024haasnichul01right.webp",
+    }
+
+    class _Head:
+        def __init__(self, code):
+            self.status_code = code
+
+    monkeypatch.setattr(standings.requests, "head", lambda url, **kw: _Head(200 if url in ok_urls else 404))
+    monkeypatch.setattr(standings, "PHOTO_OPENF1_DELAY", 0)
+
+    def fake_openf1(path, params=None, **kw):
+        if path == "sessions":
+            return [{"session_key": 202401, "date_start": "2024-12-01T13:00:00+00:00"}]
+        if path == "drivers":
+            return [
+                {"driver_number": 44, "name_acronym": "HAM", "first_name": "Lewis", "last_name": "Hamilton",
+                 "team_name": "Mercedes",
+                 "headshot_url": "https://media.formula1.com/content/dam/fom-website/drivers/L/LEWHAM01/lewham01.png.transform/1col/image.png"},
+                {"driver_number": 27, "name_acronym": "HUL", "first_name": "Nico", "last_name": "Hulkenberg",
+                 "team_name": "Haas F1 Team",
+                 "headshot_url": "https://media.formula1.com/content/dam/fom-website/drivers/N/NICHUL01/nichul01.png.transform/1col/image.png"},
+            ]
+        return []
+
+    monkeypatch.setattr(standings, "openf1_get", fake_openf1)
+    items = [
+        {"Driver": {"driverId": "hamilton", "permanentNumber": "44", "code": "HAM", "givenName": "Lewis", "familyName": "Hamilton"}},
+        {"Driver": {"driverId": "hulkenberg", "permanentNumber": "27", "code": "HUL", "givenName": "Nico", "familyName": "Hülkenberg"}},
+    ]
+    assert standings.sync_season_driver_photos(2024, items, done_round=24, now=_at("2024-12-10T00:00:00")) == 2
+
+    with db.get_conn() as conn:
+        ham_map = db.driver_photos_by_year(conn, "hamilton")
+        hul_map = db.driver_photos_by_year(conn, "hulkenberg")
+    assert "/2024/mercedes/lewham01/2024mercedeslewham01right.webp" in ham_map["2024"]
+    assert ham_map["2026"] == "/static/images/hamilton.webp"
+    assert "/2024/haas/nichul01/2024haasnichul01right.webp" in hul_map["2024"]
+
+    # 드라이버 상세 API 응답에 연도별 photos 맵이 포함된다
+    _seed_standings(2026, 23, 23)
+    monkeypatch.setattr(drv_mod, "_career", lambda did, stamp: {
+        "id": did, "name": "Lewis Hamilton", "code": "HAM", "number": 44,
+        "nationality": "British", "date_of_birth": "1985-01-07",
+        "career": {"races": 356, "wins": 105, "podiums": 202, "poles": 104}, "years": [2024, 2026],
+    })
+    monkeypatch.setattr(drv_mod, "_season", lambda *a, **kw: None)
+    client, _ = app_client
+    body = client.get("/api/drivers/hamilton").json()
+    assert "/2024/mercedes/lewham01/" in body["photos"]["2024"]
+    assert body["photos"]["2026"] == "/static/images/hamilton.webp"
 
 
 # --- 일정 --------------------------------------------------------------------

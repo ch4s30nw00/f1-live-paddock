@@ -19,15 +19,30 @@
 server.py 는 router 를 등록하고 init_db() 와 start() 에서 이 모듈을 부르기만 한다.
 """
 import os
+import re
 import json
+import time
 import asyncio
+import concurrent.futures
+import unicodedata
 
 import requests
 from fastapi import APIRouter
 
-from db import get_conn, meta_set, stored_season
+from db import (
+    DEFAULT_DRIVER_IMAGE,
+    driver_profile_index,
+    get_conn,
+    lookup_driver_profile,
+    meta_all,
+    meta_set,
+    resolve_driver_photo,
+    resolve_driver_photos,
+    safe_photo_url,
+    stored_season,
+)
 from log_config import get_logger
-from openf1 import _utcnow
+from openf1 import _get as openf1_get, _utcnow
 from results import JOLPICA, season_round_count, season_podiums, current_teams
 from schemas import DriverStanding, ConstructorStanding
 from teams import team_logo
@@ -37,11 +52,105 @@ router = APIRouter()
 
 LAST_SYNC_AT = None             # 마지막 순위 동기화 성공 시각(UTC ISO)
 LAST_SYNC_OK = None             # 직전 순위 동기화 결과(True/False/None)
+OPENF1_PHOTO_START_YEAR = 2023  # OpenF1 /v1/drivers 가 존재하는 첫 시즌
+CLOUDINARY_MIN_YEAR = 2024      # F1 CDN 연도·팀별 정식 유니폼 사진이 존재하는 첫 시즌
+PHOTO_SYNC_VERSION = 2          # 사진 수집 규칙 버전(올리면 기존 캐시·백필을 1회 재수집)
+PHOTO_SESSION_SCAN_MAX = 4      # 최신·개막·중반·후반 세션을 골고루 훑어 시즌 중 교체 드라이버까지 찾는다
+PHOTO_OPENF1_DELAY = 0.6        # OpenF1 호출 제한(초당 3회)을 넘지 않도록 사진 동기화 호출 간격(초)
+PHOTO_BACKFILL_DELAY = 5.0      # 부팅 직후 schedule/live 의 OpenF1 호출과 겹치지 않게 백필을 늦춘다
+_FOM_CODE_RE = re.compile(r"/([a-z]{6}\d{2})\.png", re.I)
+_CLOUDINARY_PORTRAIT = (
+    "https://media.formula1.com/image/upload/c_fill,w_440,h_440,g_north/q_auto/"
+    "v1740000000/common/f1/{year}/{team}/{code}/{year}{team}{code}right.webp"
+)
 
 
 # 드라이버 프로필 원본. 실행 위치(CWD)와 무관하게 찾도록 모듈 기준 절대경로로 둔다.
 PROFILES_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                              "data", "driver_profiles.json")
+
+
+_safe_photo_url = safe_photo_url
+
+
+def _norm_name(text):
+    """악센트·대소문자·기호를 걷어낸 비교용 이름 ('Pérez' → 'perez')."""
+    if not text:
+        return ""
+    decomposed = unicodedata.normalize("NFKD", str(text))
+    ascii_only = "".join(ch for ch in decomposed if not unicodedata.combining(ch))
+    return re.sub(r"[^a-z0-9]+", " ", ascii_only.lower()).strip()
+
+
+def _extract_standing_targets(standings_items):
+    """Jolpica DriverStandings 항목에서 사진 매칭에 쓸 드라이버 목록을 뽑는다."""
+    targets = []
+    seen = set()
+    for item in standings_items or []:
+        info = item.get("Driver") or {}
+        did = (info.get("driverId") or "").strip().lower()
+        if not did or did in seen:
+            continue
+        seen.add(did)
+        try:
+            num = int(info.get("permanentNumber"))
+        except (TypeError, ValueError):
+            num = None
+        targets.append({
+            "driver_id": did,
+            "code": (info.get("code") or "").strip().upper(),
+            "number": num,
+            "given": _norm_name(info.get("givenName")),
+            "family": _norm_name(info.get("familyName")),
+        })
+    return targets
+
+
+def _match_openf1_driver(item, targets):
+    """OpenF1 드라이버 한 건을 같은 시즌의 Jolpica driver_id 에 연결한다. 못 찾으면 None."""
+    acronym = (item.get("name_acronym") or "").strip().upper()
+    first = _norm_name(item.get("first_name"))
+    last = _norm_name(item.get("last_name"))
+    full = _norm_name(item.get("full_name")) or f"{first} {last}".strip()
+    try:
+        num = int(item.get("driver_number"))
+    except (TypeError, ValueError):
+        num = None
+
+    # 1) FIA 3글자 코드 일치 (같은 시즌 안에서 유일할 때)
+    if acronym:
+        hits = [t for t in targets if t["code"] == acronym]
+        if len(hits) == 1:
+            return hits[0]["driver_id"]
+
+    # 2) 정규화한 전체 이름 일치
+    if full:
+        hits = [t for t in targets if f'{t["given"]} {t["family"]}'.strip() == full]
+        if len(hits) == 1:
+            return hits[0]["driver_id"]
+
+    # 3) 성(familyName) 일치 (같은 성이 여럿이면 번호·이름 첫 글자로 구분)
+    if last:
+        hits = [t for t in targets if t["family"] == last]
+        if len(hits) == 1:
+            return hits[0]["driver_id"]
+        if len(hits) > 1:
+            by_num = [t for t in hits if num is not None and t["number"] == num]
+            if len(by_num) == 1:
+                return by_num[0]["driver_id"]
+            if first:
+                by_first = [t for t in hits if t["given"].startswith(first[:1])]
+                if len(by_first) == 1:
+                    return by_first[0]["driver_id"]
+
+    # 4) 같은 시즌 카 넘버 + 이름 토큰 겹침 (번호만 보고 다른 사람에게 붙이지 않는다)
+    if num is not None and full:
+        tokens = set(full.split())
+        hits = [t for t in targets if t["number"] == num
+                and tokens & set(f'{t["given"]} {t["family"]}'.split())]
+        if len(hits) == 1:
+            return hits[0]["driver_id"]
+    return None
 
 
 def _profiles_for(year):
@@ -72,28 +181,195 @@ def load_driver_profiles(cursor, year):
     다시 만든다. 사용자가 쓴 게 아니라 '파일이 원본인 참조 데이터'라서 버려도 잃을 게
     없고, 파일을 고치면 다음 재시작에 바로 반영되기 때문이다.
 
-    drivers 를 참조하는 FK는 일부러 걸지 않는다. drivers 는 15분마다 통째로
-    DELETE 후 재삽입되는 '캐시'라서, FK를 걸면
-      (1) 순위에 아직 없는 드라이버의 프로필을 넣을 수 없고
-      (2) sync_standings 의 DELETE FROM drivers 가 FK 위반으로 실패한다.
-    프로필이 없는 드라이버는 조회 쿼리의 LEFT JOIN + COALESCE 가 이미 처리한다.
+    기본키는 driver_id 다. 카 넘버는 새 시즌에 바뀔 수 있어서(챔피언 1번 등) driver_id 로
+    묶어야 사람이 어긋나지 않는다. driver_id 가 빠진 구형 항목만 '#<번호>' 로 받아 호환한다.
     """
     cursor.execute("DROP TABLE IF EXISTS driver_profiles")
     cursor.execute("""
     CREATE TABLE driver_profiles (
-        driver_number INTEGER PRIMARY KEY,
+        driver_id TEXT PRIMARY KEY,
+        driver_number INTEGER,
         image_url TEXT NOT NULL,
         car_model TEXT NOT NULL,
-        career_bio TEXT NOT NULL
+        career_bio TEXT NOT NULL,
+        season INTEGER NOT NULL
     )""")
 
     picked, profiles = _profiles_for(year)
-    # number 는 외부 API의 공식 카 넘버와 일치해야 한다
+    rows = []
+    for p in profiles:
+        num = p.get("number")
+        did = (p.get("driver_id") or "").strip().lower()
+        key = did if did else f"#{num}"
+        rows.append((key, num, p["image"], p["car"], p["bio"], picked))
     cursor.executemany(
-        "INSERT OR REPLACE INTO driver_profiles VALUES (?, ?, ?, ?)",
-        [(p["number"], p["image"], p["car"], p["bio"]) for p in profiles])
+        "INSERT OR REPLACE INTO driver_profiles VALUES (?, ?, ?, ?, ?, ?)",
+        rows)
     log.info("driver_profiles 참조 데이터 %d건 적재 (%s 시즌용, 원본 %s)",
-             len(profiles), year, picked if picked else "없음")
+             len(rows), year, picked if picked else "없음")
+
+
+def _pick_photo_sessions(sessions, now_iso, limit=PHOTO_SESSION_SCAN_MAX):
+    """시즌 전체에서 드라이버 사진을 고르게 찾을 세션 키 순서를 고른다.
+
+    마지막 레이스만 보면 시즌 초반에 교체된 드라이버(예: 2023 데 브리스, 2024 리카도,
+    2025 두한)를 놓친다. 최신 → 개막 → 중반 → 3/4 시점 순으로 최대 limit 개만 골라
+    호출 수를 아끼면서 시즌 전체 출전자를 덮는다.
+    """
+    started = [s for s in sessions if (s.get("date_start") or "") <= now_iso]
+    pool = started if started else sessions
+    n = len(pool)
+    if not n:
+        return []
+    order = [n - 1, 0, n // 2, (3 * n) // 4, n // 4]
+    keys = []
+    for idx in order:
+        if 0 <= idx < n:
+            sk = pool[idx].get("session_key")
+            if sk is not None and sk not in keys:
+                keys.append(sk)
+                if len(keys) >= limit:
+                    break
+    return keys
+
+
+def _team_slug_candidates(team_name):
+    """OpenF1 team_name → F1 Cloudinary 팀 경로 후보('Haas F1 Team' → ['haasf1team', 'haas'])."""
+    slug = re.sub(r"[^a-z0-9]+", "", (team_name or "").lower())
+    if not slug:
+        return []
+    out = [slug]
+    if slug.endswith("f1team") and len(slug) > 6:
+        out.append(slug[:-6])
+    return out
+
+
+def _resolve_season_portrait(year, team_name, headshot_url):
+    """2024+ 시즌은 연도·팀별 F1 정식 유니폼 사진(440x440)을 우선 사용하고, 없으면 OpenF1 2col 로 대체한다."""
+    fallback = _safe_photo_url(headshot_url)
+    if not fallback:
+        return None
+    if year and year >= CLOUDINARY_MIN_YEAR and team_name:
+        m = _FOM_CODE_RE.search(headshot_url or "")
+        if m:
+            code = m.group(1).lower()
+            for slug in _team_slug_candidates(team_name):
+                cand = _CLOUDINARY_PORTRAIT.format(year=year, team=slug, code=code)
+                try:
+                    r = requests.head(cand, timeout=4)
+                    if r.status_code == 200:
+                        return cand
+                except Exception:
+                    break
+    return fallback
+
+
+def sync_season_driver_photos(year, standings_items, done_round=None, now=None, force=False):
+    """OpenF1 /v1/drivers 에서 해당 시즌 드라이버 headshot_url 을 받아 driver_photos 에 저장한다.
+
+    같은 시즌·라운드에서 이미 확인했으면 외부 호출을 건너뛴다.
+    네트워크 오류·호출 제한이 나도 예외를 삼키고 0을 반환해 순위 동기화를 방해하지 않는다.
+    """
+    if not year or year < OPENF1_PHOTO_START_YEAR:
+        return 0
+    targets = _extract_standing_targets(standings_items)
+    if not targets:
+        return 0
+
+    now = now or _utcnow()
+    stamp_key = f"photos_stamp_v{PHOTO_SYNC_VERSION}_{year}"
+    stamp = f"{year}-{done_round}"
+    if not force:
+        with get_conn() as conn:
+            if meta_all(conn).get(stamp_key) == stamp:
+                return 0
+
+    try:
+        sessions = openf1_get("sessions", {"year": year, "session_name": "Race"}) or []
+        if not sessions:
+            if PHOTO_OPENF1_DELAY > 0:
+                time.sleep(PHOTO_OPENF1_DELAY)
+            sessions = openf1_get("sessions", {"year": year}) or []
+        session_keys = _pick_photo_sessions(sessions, now.isoformat())
+        if not session_keys:
+            return 0
+
+        raw_matched = {}
+        remaining = {t["driver_id"]: t for t in targets}
+        for sk in session_keys:
+            if not remaining:
+                break
+            if PHOTO_OPENF1_DELAY > 0:
+                time.sleep(PHOTO_OPENF1_DELAY)
+            openf1_drivers = openf1_get("drivers", {"session_key": sk}) or []
+            for item in openf1_drivers:
+                raw_url = item.get("headshot_url")
+                if not _safe_photo_url(raw_url):
+                    continue
+                did = _match_openf1_driver(item, list(remaining.values()))
+                if did and did not in raw_matched:
+                    raw_matched[did] = (item.get("team_name") or "", raw_url)
+                    remaining.pop(did, None)
+
+        matched = {}
+        if raw_matched:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=6) as ex:
+                futs = {
+                    did: ex.submit(_resolve_season_portrait, year, team_name, raw_url)
+                    for did, (team_name, raw_url) in raw_matched.items()
+                }
+                for did, fut in futs.items():
+                    url = fut.result()
+                    if url:
+                        matched[did] = url
+
+        ts = now.isoformat()
+        with get_conn() as conn:
+            if matched:
+                conn.executemany(
+                    """INSERT INTO driver_photos (driver_id, season, image_url, updated_at)
+                       VALUES (?, ?, ?, ?)
+                       ON CONFLICT(driver_id, season) DO UPDATE
+                       SET image_url = excluded.image_url, updated_at = excluded.updated_at""",
+                    [(did, year, url, ts) for did, url in matched.items()],
+                )
+            meta_set(conn, stamp_key, stamp)
+        if matched:
+            log.info("드라이버 사진 자동 동기화: %s 시즌 %d명 (미매칭 %d명)",
+                     year, len(matched), len(remaining))
+        return len(matched)
+    except Exception as e:
+        log.warning("드라이버 사진 동기화 실패(%s 시즌): %s", year, e)
+        return 0
+
+
+def backfill_recent_driver_photos(cur_year=None, now=None):
+    """과거 시즌(2023 ~ 현재-1)의 드라이버 사진을 OpenF1 에서 한 번만 채워 둔다.
+
+    한 번 채운 시즌은 app_meta 에 기록해 재시작 후 다시 부르지 않는다.
+    """
+    now = now or _utcnow()
+    if cur_year is None:
+        with get_conn() as conn:
+            cur_year = stored_season(conn)[0] or now.year
+    total = 0
+    for y in range(OPENF1_PHOTO_START_YEAR, cur_year):
+        flag_key = f"photos_backfilled_v{PHOTO_SYNC_VERSION}_{y}"
+        with get_conn() as conn:
+            if meta_all(conn).get(flag_key) == "1":
+                continue
+        try:
+            st = _fetch_driver_standings(y)
+            if not st:
+                continue
+            saved = sync_season_driver_photos(y, st.get("DriverStandings"), st.get("round"), now=now, force=True)
+            total += saved
+            if saved > 0:
+                with get_conn() as conn:
+                    meta_set(conn, flag_key, "1")
+        except Exception as e:
+            log.warning("과거 시즌(%s) 드라이버 사진 백필 실패: %s", y, e)
+    return total
 
 
 def _fetch_driver_standings(year):
@@ -268,6 +544,8 @@ def sync_standings(now=None):
         LAST_SYNC_AT = _utcnow().isoformat()
         LAST_SYNC_OK = True
         log.info("순위 동기화 완료 (Jolpica %s 시즌, R%s/%s)", year, done_round, total_rounds or "?")
+        # 시즌별 드라이버 사진(OpenF1 headshot_url) 자동 동기화. 실패해도 순위 반영은 성공으로 둔다
+        sync_season_driver_photos(year, standings["DriverStandings"], done_round, now=now)
         # 끝난 레이스의 예측 채점. 순위 반영과는 별개라 실패해도 동기화는 성공으로 둔다
         if podium and podium.get("rounds"):
             try:
@@ -289,14 +567,25 @@ async def _standings_refresher():
     while True:
         await asyncio.sleep(900)
         await asyncio.to_thread(sync_standings)
+        # 부팅 시 일시적 429 로 못 채운 과거 시즌이 남아 있으면 다음 주기에 자동으로 이어서 채운다
+        await asyncio.to_thread(backfill_recent_driver_photos)
+
+
+async def _delayed_photo_backfill():
+    """부팅 직후 다른 OpenF1 호출이 끝난 뒤 과거 시즌 사진 백필을 한 번 실행한다."""
+    await asyncio.sleep(PHOTO_BACKFILL_DELAY)
+    await asyncio.to_thread(backfill_recent_driver_photos)
 
 
 def start():
-    """서버가 뜰 때 한 번 부른다: 순위 새로고침 루프를 백그라운드로 띄운다."""
-    return [asyncio.create_task(_standings_refresher())]
+    """서버가 뜰 때 한 번 부른다: 순위 새로고침 루프와 과거 시즌 사진 1회 백필을 띄운다."""
+    return [
+        asyncio.create_task(_standings_refresher()),
+        asyncio.create_task(_delayed_photo_backfill()),
+    ]
 
 
-# 드라이버 순위 조회 (프로필은 driver_number 기준 LEFT JOIN)
+# 드라이버 순위 조회 (프로필·사진은 driver_id 기준, 구형 #번호 픽스처 호환)
 @router.get("/api/standings/drivers", response_model=list[DriverStanding])
 def get_driver_standings():
     # async 가 아닌 이유: DB 호출은 동기(블로킹)라서 async 로 두면 이벤트 루프를
@@ -313,26 +602,35 @@ def get_driver_standings():
                 c.team_name AS team_name,
                 d.points,
                 d.wins,
-                d.podiums,
-                COALESCE(p.image_url, '/static/images/default.svg') AS image_url,
-                COALESCE(p.car_model, ?) AS car_model,
-                COALESCE(p.career_bio, ?) AS career_bio
+                d.podiums
             FROM drivers d
             JOIN constructors c ON d.team_id = c.team_id
-            LEFT JOIN driver_profiles p ON d.driver_number = p.driver_number
             ORDER BY d.points DESC
-        """, (f"{label} 머신", f"{label} 그리드 드라이버")).fetchall()
+        """).fetchall()
+        by_id, by_num = driver_profile_index(conn)
+        numbers = {r["driver_id"]: r["driver_number"] for r in rows if r["driver_id"]}
+        photos = resolve_driver_photos(conn, list(numbers), season=year, numbers=numbers)
 
-    return [
-        {
-            "id": r["driver_id"],
-            "rank": idx + 1, "number": r["driver_number"], "name": r["driver_name"],
+    out = []
+    for idx, r in enumerate(rows, 1):
+        did = r["driver_id"]
+        num = r["driver_number"]
+        prof = lookup_driver_profile(by_id, by_num, did, num)
+        same_season = bool(prof and (year is None or prof["season"] == year))
+        if did:
+            image_url = photos.get(did, DEFAULT_DRIVER_IMAGE)
+        else:
+            image_url = (safe_photo_url(prof["image_url"]) if prof else None) or DEFAULT_DRIVER_IMAGE
+        out.append({
+            "id": did,
+            "rank": idx, "number": num, "name": r["driver_name"],
             "team": r["team_name"], "points": r["points"],
             "wins": r["wins"], "podiums": r["podiums"],
-            "image_url": r["image_url"], "car_model": r["car_model"], "career_bio": r["career_bio"]
-        }
-        for idx, r in enumerate(rows)
-    ]
+            "image_url": image_url,
+            "car_model": prof["car_model"] if same_season else f"{label} 머신",
+            "career_bio": prof["career_bio"] if same_season else f"{label} 그리드 드라이버",
+        })
+    return out
 
 
 # 컨스트럭터(팀) 순위 조회

@@ -12,6 +12,7 @@ sqlite3.connect("f1_database.db") 를 호출했고, 그래서 아래 문제들�
   - FK 선언은 있었지만 SQLite 는 커넥션마다 켜 줘야 실제로 강제된다.
 """
 import os
+import re
 import sqlite3
 from contextlib import contextmanager
 
@@ -89,3 +90,134 @@ def stored_season(conn):
             return None
 
     return num("standings_year"), num("standings_round"), num("season_rounds")
+
+
+# ---- 드라이버 프로필·사진 조회 (standings · drivers · teams · schedule 공용) ----
+DEFAULT_DRIVER_IMAGE = "/static/images/default.svg"
+_PHOTO_URL_BAD = re.compile(r"[\s<>\"']")
+_F1_THUMB_RE = re.compile(r"\.transform/1col/image\.(png|jpg|jpeg|webp)$", re.I)
+
+
+def safe_photo_url(url):
+    """저장·표시 가능한 드라이버 사진 주소만 통과시키고 1col 썸네일은 2col 로 높인다."""
+    if not isinstance(url, str):
+        return None
+    u = url.strip()
+    if not u or _PHOTO_URL_BAD.search(u):
+        return None
+    if not (u.startswith("https://") or (u.startswith("/") and not u.startswith("//"))):
+        return None
+    if ("media.formula1.com/" in u or "www.formula1.com/" in u) and _F1_THUMB_RE.search(u):
+        u = _F1_THUMB_RE.sub(r".transform/2col/image.\1", u)
+    return u
+
+
+def driver_profile_index(conn):
+    """driver_profiles 를 (driver_id 기준 dict, 구형 #번호 기준 dict) 로 읽는다."""
+    by_id, by_num = {}, {}
+    rows = conn.execute(
+        "SELECT driver_id, driver_number, image_url, car_model, career_bio, season FROM driver_profiles"
+    ).fetchall()
+    for r in rows:
+        item = dict(r)
+        if item["driver_id"].startswith("#"):
+            if item["driver_number"] is not None:
+                by_num[item["driver_number"]] = item
+        else:
+            by_id[item["driver_id"]] = item
+    return by_id, by_num
+
+
+def lookup_driver_profile(by_id, by_num, driver_id, driver_number=None):
+    """driver_id 가 우선. driver_id 없는 구형 픽스처 행만 번호로 보조 매칭한다."""
+    if driver_id and driver_id in by_id:
+        return by_id[driver_id]
+    if driver_number is not None and driver_number in by_num:
+        return by_num[driver_number]
+    return None
+
+
+def resolve_driver_photos(conn, driver_ids, season=None, numbers=None):
+    """여러 driver_id 의 프로필 사진 URL 을 우선순위에 따라 한 번에 결정한다.
+
+    우선순위:
+      1) 해당 시즌(season)에 정확히 일치하는 로컬 큐레이션 프로필(driver_profiles)
+      2) 해당 시즌에 OpenF1 에서 자동 수집한 사진(driver_photos) → 내년(2027+) 새 유니폼·신인 자동 반영
+      3) 같은 driver_id 의 가장 최근 시즌 OpenF1 사진 → 과거·은퇴 드라이버 및 개막 직전 안전망
+      4) 이전 시즌 로컬 프로필(같은 driver_id) → 외부 API 장애 시 안전망
+      5) 기본 실루엣(/static/images/default.svg)
+    """
+    ids = [did for did in dict.fromkeys(driver_ids) if did]
+    cur_year = season if season is not None else stored_season(conn)[0]
+    by_id, by_num = driver_profile_index(conn)
+
+    season_photos = {}
+    latest_photos = {}
+    if ids:
+        marks = ",".join("?" for _ in ids)
+        rows = conn.execute(
+            f"SELECT driver_id, season, image_url FROM driver_photos "
+            f"WHERE driver_id IN ({marks}) ORDER BY season DESC",
+            ids,
+        ).fetchall()
+        for r in rows:
+            did, yr, url = r["driver_id"], r["season"], safe_photo_url(r["image_url"])
+            if not url:
+                continue
+            if did not in latest_photos:
+                latest_photos[did] = url
+            if cur_year is not None and yr == cur_year and did not in season_photos:
+                season_photos[did] = url
+
+    nums = numbers or {}
+    out = {}
+    for did in ids:
+        prof = lookup_driver_profile(by_id, by_num, did, nums.get(did))
+        prof_img = safe_photo_url(prof["image_url"]) if prof else None
+        if prof and cur_year is not None and prof["season"] == cur_year and prof_img:
+            out[did] = prof_img
+        elif did in season_photos:
+            out[did] = season_photos[did]
+        elif did in latest_photos:
+            out[did] = latest_photos[did]
+        elif prof_img:
+            out[did] = prof_img
+        else:
+            out[did] = DEFAULT_DRIVER_IMAGE
+    return out
+
+
+def resolve_driver_photo(conn, driver_id, season=None, driver_number=None):
+    """단일 드라이버의 프로필 사진 URL."""
+    if not driver_id:
+        return DEFAULT_DRIVER_IMAGE
+    nums = {driver_id: driver_number} if driver_number is not None else None
+    return resolve_driver_photos(conn, [driver_id], season=season, numbers=nums).get(
+        driver_id, DEFAULT_DRIVER_IMAGE
+    )
+
+
+def driver_photos_by_year(conn, driver_id):
+    """드라이버의 시즌별 프로필 사진 맵 {'2024': url, '2025': url, '2026': url}.
+
+    2024 시즌부터는 팀·시즌별 유니폼 사진이 구분되므로 연도 선택 시 사진 전환에 쓴다.
+    (2023 이전 OpenF1 주소는 F1 CDN 이 현재 연도 사진으로 덮어쓰므로 연도 전환 맵에서는 제외)
+    """
+    if not driver_id:
+        return {}
+    out = {}
+    rows = conn.execute(
+        "SELECT season, image_url FROM driver_photos WHERE driver_id = ? AND season >= 2024 ORDER BY season",
+        (driver_id,),
+    ).fetchall()
+    for r in rows:
+        url = safe_photo_url(r["image_url"])
+        if url:
+            out[str(r["season"])] = url
+    by_id, _ = driver_profile_index(conn)
+    prof = by_id.get(driver_id)
+    if prof and prof.get("season"):
+        url = safe_photo_url(prof["image_url"])
+        if url:
+            out[str(prof["season"])] = url
+    return out

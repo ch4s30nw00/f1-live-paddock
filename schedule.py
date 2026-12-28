@@ -28,7 +28,7 @@ from typing import Optional
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse, Response
 
-from db import get_conn, stored_season
+from db import get_conn, resolve_driver_photo, stored_season
 from log_config import get_logger
 from openf1 import _get, _utcnow, _epoch
 from results import FIRST_RESULTS_YEAR, cached_race_rounds
@@ -176,17 +176,17 @@ def _season_info(now=None):
         champion = team = None
         if final:
             d = conn.execute("""
-                SELECT d.driver_id, d.driver_number, d.driver_name, c.team_name, d.points,
-                       COALESCE(p.image_url, '/static/images/default.svg') AS image_url
+                SELECT d.driver_id, d.driver_number, d.driver_name, c.team_name, d.points
                 FROM drivers d
                 JOIN constructors c ON d.team_id = c.team_id
-                LEFT JOIN driver_profiles p ON d.driver_number = p.driver_number
                 ORDER BY d.points DESC LIMIT 1
             """).fetchone()
             if d:
                 champion = {"id": d["driver_id"], "name": d["driver_name"], "team": d["team_name"],
                             "number": d["driver_number"], "points": d["points"],
-                            "image_url": d["image_url"]}
+                            "image_url": resolve_driver_photo(
+                                conn, d["driver_id"], season=year, driver_number=d["driver_number"]
+                            )}
             c = conn.execute(
                 "SELECT team_id, team_name, points FROM constructors ORDER BY points DESC, rowid LIMIT 1"
             ).fetchone()

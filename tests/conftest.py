@@ -37,6 +37,7 @@ def _blocked(*args, **kwargs):
 
 requests.get = _blocked
 requests.post = _blocked
+requests.head = _blocked
 
 import db      # noqa: E402
 import server  # noqa: E402  (위 준비가 끝난 뒤에 import 해야 한다)
