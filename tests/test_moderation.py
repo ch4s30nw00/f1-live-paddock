@@ -51,11 +51,17 @@ class _Reply:
         return self.body
 
 
-def _callback(client, monkeypatch, info):
+def _callback(client, monkeypatch, info, *, cookie_state="MATCH"):
     monkeypatch.setattr(community.requests, "post", lambda *a, **k: _Reply({"access_token": "t"}))
     monkeypatch.setattr(community.requests, "get", lambda *a, **k: _Reply(info))
+    st = community._new_state()
+    client.cookies.clear()
+    if cookie_state == "MATCH":
+        client.cookies.set(community.OAUTH_STATE_COOKIE, st)
+    elif cookie_state is not None:
+        client.cookies.set(community.OAUTH_STATE_COOKIE, cookie_state)
     return client.get("/auth/google/callback", follow_redirects=False,
-                      params={"code": "c", "state": community._new_state()})
+                      params={"code": "c", "state": st})
 
 
 def test_이름_없는_계정으로_로그인해도_이메일이_저장되지_않는다(app_client, monkeypatch):
@@ -72,6 +78,84 @@ def test_구글_오류_응답으로는_회원을_만들지_않는다(app_client,
     assert "login_error" in r.headers["location"]
     with db.get_conn() as conn:
         assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+
+
+# --- OAuth 보안: state 쿠키 바인딩 · 만료 · 상한 · IP 레이트 리밋 -------------
+def test_OAuth_로그인은_state_쿠키를_심고_콜백에서_일치해야만_통과한다(app_client, monkeypatch):
+    client, _ = app_client
+    monkeypatch.setitem(community.OAUTH["google"], "client_id", "cid")
+
+    r = client.get("/auth/google/login", follow_redirects=False)
+    st = parse_qs(urlparse(r.headers["location"]).query)["state"][0]
+    set_cookie = r.headers["set-cookie"]
+    assert f"{community.OAUTH_STATE_COOKIE}={st}" in set_cookie
+    assert "httponly" in set_cookie.lower() and "path=/auth/google" in set_cookie.lower()
+
+    # 쿠키 없이 콜백 호출(Login CSRF 시나리오) → 차단
+    r_no_cookie = _callback(client, monkeypatch, {"id": "g2", "name": "공격"}, cookie_state=None)
+    assert "login_error=google" in r_no_cookie.headers["location"]
+
+    # 다른 브라우저의 state 쿠키 → 차단
+    r_wrong = _callback(client, monkeypatch, {"id": "g3", "name": "공격"}, cookie_state="other-state")
+    assert "login_error=google" in r_wrong.headers["location"]
+
+    with db.get_conn() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0
+
+
+def test_만료되었거나_재사용한_OAuth_state는_거부한다(app_client, monkeypatch):
+    client, _ = app_client
+    now = {"t": 1000.0}
+    monkeypatch.setattr(community._time, "time", lambda: now["t"])
+    monkeypatch.setattr(community.requests, "post", lambda *a, **k: _Reply({"access_token": "t"}))
+    monkeypatch.setattr(community.requests, "get", lambda *a, **k: _Reply({"id": "g1", "name": "유저"}))
+
+    # 유효 기간(10분) 초과 후 콜백 → 다른 로그인이 청소하지 않았어도 거부
+    st = community._new_state()
+    now["t"] += community.OAUTH_STATE_TTL + 1
+    client.cookies.set(community.OAUTH_STATE_COOKIE, st)
+    r = client.get("/auth/google/callback", follow_redirects=False, params={"code": "c", "state": st})
+    assert "login_error=google" in r.headers["location"]
+
+    # 정상 사용 후 같은 state 재사용(리플레이) → 거부
+    st2 = community._new_state()
+    client.cookies.set(community.OAUTH_STATE_COOKIE, st2)
+    assert client.get("/auth/google/callback", follow_redirects=False,
+                      params={"code": "c", "state": st2}).headers["location"] == "/?tab=community"
+    client.cookies.set(community.OAUTH_STATE_COOKIE, st2)
+    assert "login_error=google" in client.get("/auth/google/callback", follow_redirects=False,
+                                              params={"code": "c", "state": st2}).headers["location"]
+
+
+def test_OAuth_state_개수는_상한을_넘지_않는다(app_client, monkeypatch):
+    monkeypatch.setattr(community, "OAUTH_STATE_MAX", 3)
+    issued = [community._new_state() for _ in range(5)]
+    assert len(community._oauth_states) == 3
+    assert issued[0] not in community._oauth_states and issued[1] not in community._oauth_states
+    assert all(s in community._oauth_states for s in issued[2:])
+
+
+def test_OAuth_로그인과_콜백에_IP_레이트_리밋이_적용된다(app_client, monkeypatch):
+    client, _ = app_client
+    now = {"t": 5000.0}
+    monkeypatch.setattr(community._time, "time", lambda: now["t"])
+    monkeypatch.setattr(community, "AUTH_RATE_MAX", 3)
+    monkeypatch.setitem(community.OAUTH["google"], "client_id", "cid")
+
+    for _ in range(3):
+        assert client.get("/auth/google/login", follow_redirects=False).status_code == 307
+
+    blocked = client.get("/auth/google/login", follow_redirects=False)
+    assert blocked.status_code == 429 and blocked.json()["error"] == "too_many_requests"
+    assert int(blocked.headers["retry-after"]) >= 1
+
+    # 콜백도 같은 IP 제한을 공유
+    cb_blocked = client.get("/auth/google/callback", follow_redirects=False, params={"code": "c", "state": "s"})
+    assert cb_blocked.status_code == 429
+
+    # 제한 구간(5분)이 지나면 다시 허용
+    now["t"] += community.AUTH_RATE_WINDOW + 1
+    assert client.get("/auth/google/login", follow_redirects=False).status_code == 307
 
 
 # --- 도배 방지 ---------------------------------------------------------------

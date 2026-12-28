@@ -11,6 +11,7 @@ DB 접근은 전부 db.get_conn() 을 거친다(테이블 생성은 server.init_
 import os
 import json
 import asyncio
+import threading
 import time as _time
 import secrets
 import requests
@@ -64,7 +65,15 @@ POST_PAGE_SIZE = 20
 COMMENT_GAP_SEC = 5
 COMMENT_PER_HOUR = 30
 SESSION_TTL = 7 * 24 * 3600    # 로그인 유지 기간(초) — 쿠키와 DB 만료를 같은 값으로 맞춘다
-_oauth_states = {}             # state -> 생성시각(CSRF 방지). 로그인 왕복 중에만 쓰는 값이라 메모리로 충분
+OAUTH_STATE_TTL = 600          # OAuth state 유효 기간(10분)
+OAUTH_STATE_MAX = 1000         # 메모리 보호: 동시에 보관할 최대 state 수
+OAUTH_STATE_COOKIE = "oauth_state"
+AUTH_RATE_WINDOW = 300         # 로그인·콜백 시도 제한 구간(5분)
+AUTH_RATE_MAX = 15             # 구간 내 IP당 최대 시도 횟수
+AUTH_BUCKETS_MAX = 2000        # 메모리 보호: 동시에 추적할 최대 IP 수
+_oauth_lock = threading.Lock()
+_oauth_states = {}             # state -> 생성시각(CSRF 방지, 삽입순 유지)
+_auth_attempts = {}            # ip -> [시도시각, ...]
 
 
 def _now():
@@ -97,13 +106,65 @@ def _current_user(request: Request):
 
 
 def _new_state():
-    st = secrets.token_urlsafe(16)
+    """OAuth state 발급. 만료된 항목을 비우고 상한(OAUTH_STATE_MAX)을 넘으면 가장 오래된 것부터 버린다."""
+    st = secrets.token_urlsafe(24)
     now = _time.time()
-    _oauth_states[st] = now
-    for k, v in list(_oauth_states.items()):     # 10분 지난 state 청소
-        if now - v > 600:
-            _oauth_states.pop(k, None)
+    with _oauth_lock:
+        for k, v in list(_oauth_states.items()):
+            if now - v > OAUTH_STATE_TTL:
+                _oauth_states.pop(k, None)
+        while len(_oauth_states) >= OAUTH_STATE_MAX:
+            _oauth_states.pop(next(iter(_oauth_states)), None)
+        _oauth_states[st] = now
     return st
+
+
+def _consume_state(state, cookie_state):
+    """콜백의 state 가 (1) 로그인을 시작한 브라우저의 쿠키와 일치하고
+    (2) 서버에 발급 기록이 있으며 (3) 유효 기간(10분) 안인지 한 번에 검증·소비한다.
+    """
+    if not state or not cookie_state:
+        return False
+    if not secrets.compare_digest(state, cookie_state):
+        return False
+    now = _time.time()
+    with _oauth_lock:
+        created = _oauth_states.pop(state, None)
+    return created is not None and (now - created) <= OAUTH_STATE_TTL
+
+
+def _client_ip(request: Request):
+    """요청자 IP. 앞단 Caddy 뒤에서는 uvicorn --proxy-headers 가 실제 클라이언트 IP 로 채워 준다."""
+    return (request.client.host if request.client else "") or "unknown"
+
+
+def _auth_rate_wait(ip):
+    """IP별 OAuth 시도 제한. 통과면 0, 초과면 기다릴 초(올림)."""
+    now = _time.time()
+    cutoff = now - AUTH_RATE_WINDOW
+    with _oauth_lock:
+        bucket = [t for t in _auth_attempts.get(ip, ()) if t > cutoff]
+        if len(bucket) >= AUTH_RATE_MAX:
+            _auth_attempts[ip] = bucket
+            left = bucket[0] + AUTH_RATE_WINDOW - now
+            return max(1, int(left) + 1)
+        if not bucket and len(_auth_attempts) >= AUTH_BUCKETS_MAX:
+            # 오래된 버킷부터 정리해 메모리 상한 유지
+            for k in list(_auth_attempts):
+                if not any(t > cutoff for t in _auth_attempts[k]):
+                    _auth_attempts.pop(k, None)
+            while len(_auth_attempts) >= AUTH_BUCKETS_MAX:
+                _auth_attempts.pop(next(iter(_auth_attempts)), None)
+        bucket.append(now)
+        _auth_attempts[ip] = bucket
+    return 0
+
+
+def _rate_limited_response(request: Request, wait: int):
+    log.warning("OAuth 요청 제한(429): ip=%s path=%s retry_in=%ds",
+                _client_ip(request), request.url.path, wait)
+    return JSONResponse({"error": "too_many_requests", "retry_in": wait},
+                        status_code=429, headers={"Retry-After": str(wait)})
 
 
 def _cookie_secure():
@@ -163,19 +224,27 @@ def logout(request: Request):
 
 # ---- 구글 OAuth ----
 @router.get("/auth/google/login")
-async def google_login():
+async def google_login(request: Request):
+    wait = _auth_rate_wait(_client_ip(request))
+    if wait:
+        return _rate_limited_response(request, wait)
     cid = OAUTH["google"]["client_id"]
     if not cid:
         return RedirectResponse("/?login_error=google_not_configured")
+    st = _new_state()
     params = urlencode({
         "client_id": cid,
         "redirect_uri": OAUTH["base_url"] + "/auth/google/callback",
         "response_type": "code",
         "scope": "openid profile",      # 이메일은 쓰지 않으므로 요청하지도 않는다
-        "state": _new_state(),
+        "state": st,
         "prompt": "select_account",
     })
-    return RedirectResponse("https://accounts.google.com/o/oauth2/v2/auth?" + params)
+    resp = RedirectResponse("https://accounts.google.com/o/oauth2/v2/auth?" + params)
+    # Login CSRF 방지: 로그인을 시작한 바로 그 브라우저에만 state 쿠키를 심어 둔다
+    resp.set_cookie(OAUTH_STATE_COOKIE, st, httponly=True, samesite="lax",
+                    secure=_cookie_secure(), max_age=OAUTH_STATE_TTL, path="/auth/google")
+    return resp
 
 
 def _public_name(info):
@@ -184,12 +253,20 @@ def _public_name(info):
     return name if name and "@" not in name else DEFAULT_NAME
 
 
+def _clear_state_cookie(resp):
+    resp.delete_cookie(OAUTH_STATE_COOKIE, path="/auth/google")
+    return resp
+
+
 @router.get("/auth/google/callback")
-def google_callback(code: str = None, state: str = None):
+def google_callback(request: Request, code: str = None, state: str = None):
+    wait = _auth_rate_wait(_client_ip(request))
+    if wait:
+        return _rate_limited_response(request, wait)
     # 구글 토큰 교환(requests)도 DB도 전부 블로킹이라 스레드풀로 보낸다
-    if not code or state not in _oauth_states:
-        return RedirectResponse("/?login_error=google")
-    _oauth_states.pop(state, None)
+    cookie_state = request.cookies.get(OAUTH_STATE_COOKIE)
+    if not code or not _consume_state(state, cookie_state):
+        return _clear_state_cookie(RedirectResponse("/?login_error=google"))
     try:
         tok = requests.post("https://oauth2.googleapis.com/token", data={
             "code": code,
@@ -200,16 +277,16 @@ def google_callback(code: str = None, state: str = None):
         }, timeout=8).json()
         at = tok.get("access_token")
         if not at:
-            return RedirectResponse("/?login_error=google_token")
+            return _clear_state_cookie(RedirectResponse("/?login_error=google_token"))
         info = requests.get("https://www.googleapis.com/oauth2/v2/userinfo",
                             headers={"Authorization": f"Bearer {at}"}, timeout=8).json()
     except Exception as e:
         log.warning("구글 로그인 오류: %s", e)
-        return RedirectResponse("/?login_error=google")
+        return _clear_state_cookie(RedirectResponse("/?login_error=google"))
 
     google_id = info.get("id")
     if not google_id:                   # 오류 응답이면 id 가 없다 → 주인 없는 회원을 만들지 않는다
-        return RedirectResponse("/?login_error=google")
+        return _clear_state_cookie(RedirectResponse("/?login_error=google"))
     name = _public_name(info)
     picture = info.get("picture", "")
 
@@ -224,7 +301,7 @@ def google_callback(code: str = None, state: str = None):
             user_id = cur.lastrowid
 
     user = {"id": user_id, "provider": "google", "name": name, "picture": picture}
-    return _finish_login(user)
+    return _clear_state_cookie(_finish_login(user))
 
 
 # ---- 게시판 (CRUD: POST 작성 / GET 목록 / PUT 수정 / DELETE 삭제) ----
