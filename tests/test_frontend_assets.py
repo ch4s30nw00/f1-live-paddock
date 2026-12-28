@@ -9,7 +9,7 @@ import re
 
 from conftest import REPO_ROOT
 
-JS_MODULES = ("core.js", "standings.js", "live.js", "results.js", "laps.js", "schedule.js", "season.js", "community.js", "app.js")
+JS_MODULES = ("core.js", "standings.js", "live.js", "results.js", "laps.js", "schedule.js", "notify.js", "season.js", "community.js", "app.js")
 
 
 def _index_html():
@@ -258,3 +258,25 @@ def test_랩타임_비교는_레이스_화면에서만_필요할_때_받는다()
     assert "key === 'race' ? tyreChart(rows, extra) + lapSlot(" in results_js and "lapMount();" in results_js
     assert "IntersectionObserver" in code and "/laps`" in code
     assert 'tabindex="0"' in code and "ArrowRight" in code            # 키보드로도 랩을 짚는다
+
+
+def test_알림_허용은_버튼을_눌렀을_때만_묻는다():
+    code = _js("notify.js")
+    assert code.count("requestPermission(") == 1
+    toggle = re.search(r"async function notiToggle\(\) \{.*?\n\}\n", code, re.S).group(0)
+    assert "requestPermission(" in toggle
+    assert "notiToggle" not in _js("app.js").split("// 앱 초기화")[1]      # 화면이 뜰 때 부르지 않는다
+
+
+def test_알림용_서비스_워커는_요청을_가로채지_않는다():
+    """fetch 를 가로채면 배포 뒤에도 옛 화면이 남을 수 있다."""
+    sw = _js("sw.js")
+    assert "addEventListener('fetch'" not in sw and "caches" not in sw
+    assert "notificationclick" in sw and "'/static/sw.js'" in _js("notify.js")
+
+
+def test_알림이_다루는_세션_이름이_일정과_같다():
+    names = set(re.findall(r"'([^']+)'", re.search(r"NOTI_MAIN = new Set\(\[(.*?)\]", _js("notify.js")).group(1)))
+    assert {"Race", "Qualifying", "Sprint", "Sprint Qualifying"} <= names
+    for name in names:
+        assert re.search(rf"['\"]{name}['\"]\s*:", _js("ko.js")), f"ko.js 에 없는 세션 이름: {name}"

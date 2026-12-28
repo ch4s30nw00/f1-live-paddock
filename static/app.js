@@ -29,6 +29,8 @@ const CLICK_ACTIONS = {
     'open-compare': d => openCompare(d.driver),
     'swap-compare': () => swapCompare(),
     'open-scenario': () => openScenario(),
+    'noti-toggle': () => notiToggle(),
+    'noti-test': () => notiTest(),
     'lap-retry': () => loadLaps(),
     'open-recap': d => openRecap(d.year),
     'pick-recap-year': d => pickRecapYear(Number(d.year)),
@@ -97,6 +99,7 @@ document.addEventListener('change', e => {
     else if (e.target && e.target.dataset && e.target.dataset.scnPick) scnPick(e.target);
     else if (e.target && e.target.dataset && e.target.dataset.predSlot) pickPrediction(e.target);
     else if (e.target && e.target.dataset && e.target.dataset.lapPick) lapPick(e.target);
+    else if (e.target && e.target.dataset && e.target.dataset.noti) notiPick(e.target);
 });
 
 document.addEventListener('input', e => {
@@ -147,6 +150,8 @@ window.addEventListener('load', () => {
     loadTrend();                            // 순위 화면의 포인트 추이 그래프
     loadSchedule();
     setInterval(loadSchedule, 60000);       // 1분마다 일정 갱신(카운트다운·다음 세션)
+    renderNoti();                           // 세션 시작 알림 설정(일정 탭)
+    setInterval(notiTick, 20000);           // 가려진 탭에서는 브라우저가 1분에 한 번으로 늦춘다
     loadCalendar();                         // 시즌 일정(라운드 카드)
     setInterval(loadCalendar, 300000);      // 5분마다 — 끝남/진행 중 표시가 따라오게
     loadRecordings();                       // 녹화 목록 로드 → 드롭다운 채우고 최신 경기 재생

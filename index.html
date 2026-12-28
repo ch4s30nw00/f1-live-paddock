@@ -272,6 +272,7 @@
                 <div id="cd-timer" class="cd-timer">--:--:--</div>
                 <div id="cd-when" class="cd-when"></div>
             </div>
+            <div id="noti-box"></div>
         </div>
         <div class="card">
             <h2><span id="h-calendar">시즌 일정</span><a id="cal-ics-btn" class="ics-link" href="/api/calendar.ics" download style="display:none;">캘린더 내보내기 (.ics)</a></h2>
@@ -337,7 +338,7 @@
                 <ul>
                     <li><b>구글 계정 식별 번호, 이름, 프로필 사진 주소</b> — 로그인한 사람을 알아보는 데 씁니다.</li>
                     <li><b>작성한 글과 레이스 예측, 작성 시각</b> — 게시판과 예측 리더보드에 씁니다.</li>
-                    <li><b>로그인 쿠키</b> — 로그인을 유지하는 데만 쓰고 7일 뒤 만료됩니다. 광고·추적 쿠키는 없습니다.</li>
+                    <li><b>로그인 쿠키</b> — 로그인을 유지하는 데만 쓰고 7일 뒤 만료됩니다. 광고·추적 쿠키는 없습니다. 세션 알림 설정은 이 브라우저에만 저장하고 서버로 보내지 않습니다.</li>
                     <li><b>접속 기록(IP 주소, 요청한 주소)</b> — 로그인과 상관없이 서버에 남습니다. 장애와 악용을 확인하는 데 쓰고, 정해진 용량을 넘으면 오래된 것부터 지워집니다.</li>
                 </ul>
 
@@ -384,6 +385,7 @@
 <script src="/static/results.js"></script>
 <script src="/static/laps.js"></script>
 <script src="/static/schedule.js"></script>
+<script src="/static/notify.js"></script>
 <script src="/static/season.js"></script>
 <script src="/static/community.js"></script>
 <script src="/static/app.js"></script>

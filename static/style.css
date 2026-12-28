@@ -871,3 +871,9 @@ tbody tr.picked { background: var(--surface-2); }
 .lap-table summary { cursor: pointer; color: var(--text-2); font-weight: 600; font-size: var(--fs-md); padding: var(--s2) 0; }
 .lap-tyre { display: inline-block; width: 20px; margin-right: var(--s2); border-radius: var(--r1); text-align: center; font-size: var(--fs-xs); font-weight: 700; line-height: 18px; }
 @media (max-width: 480px) { .lap-pick { flex: 1 1 100%; } .lap-pick .tel-select { flex: 1; max-width: none; } .lap-picks .tel-vs { display: none; } }
+
+/* ---------- 세션 시작 알림 ---------- */
+.noti-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s2); margin-top: var(--s4); }
+.noti-row .btn-post:disabled { opacity: .45; cursor: not-allowed; }
+.noti-btn { font-size: var(--fs-md); padding: var(--s1) var(--s3); }
+.noti-note { margin: var(--s3) 0 0; font-size: var(--fs-sm); }
