@@ -3,6 +3,8 @@
 게시판 CRUD의 '소유자 검증'과 예측 게임의 '업서트(재투표)' 처럼, 이 프로젝트의
 핵심 서버 로직이 실제 HTTP 요청으로 올바르게 동작하는지 확인한다.
 """
+import pytest
+
 import standings
 from conftest import make_user, seed_drivers
 
@@ -422,6 +424,78 @@ def test_시즌_달력은_한_시간_붙잡고_실패하면_파일_캐시로(mon
     assert results.race_calendar(2027) == files["races_2027.json"]      # 실패 → 파일 캐시
     assert results.race_calendar(2027) and calls == [2026, 2027]        # 실패도 다시 나가지 않는다
     results._calendar_cache.clear()
+
+
+# --- 예측 게임: 2위·3위·폴 -------------------------------------------------------
+def _mine(client):
+    return {k: v for k, v in client.get("/api/my-predictions").json()[0].items()
+            if k in ("driver", "second", "third", "pole")}
+
+
+@pytest.fixture
+def predictor(app_client, race_open):
+    client, server = app_client
+    seed_drivers("Max Verstappen", "Lando Norris", "George Russell", "Oscar Piastri")
+    _, sid = make_user(server)
+    client.cookies.set("session_id", sid)
+
+    def post(rnd=1, **body):
+        r = client.post(f"/api/predictions/2026/{rnd}", json=body)
+        return r.status_code, r.json().get("error")
+    return client, post
+
+
+def test_포디움과_폴까지_예측한다(predictor):
+    client, post = predictor
+    assert post(driver_name="Max Verstappen", second="Lando Norris", third=" George Russell ",
+                pole="Max Verstappen") == (200, None)                    # 우승자와 폴은 같은 사람이어도 된다
+    assert _mine(client) == {"driver": "Max Verstappen", "second": "Lando Norris",
+                             "third": "George Russell", "pole": "Max Verstappen"}
+    # 보내지 않은 항목은 그대로, null 은 지움
+    assert post(driver_name="Max Verstappen", third=None) == (200, None)
+    assert _mine(client) == {"driver": "Max Verstappen", "second": "Lando Norris", "third": None,
+                             "pole": "Max Verstappen"}
+
+
+def test_우승자만_골라도_된다(predictor):
+    client, post = predictor
+    assert post(driver_name="Max Verstappen") == (200, None)
+    assert _mine(client) == {"driver": "Max Verstappen", "second": None, "third": None, "pole": None}
+
+
+def test_한_드라이버를_두_자리에_넣을_수_없다(predictor):
+    client, post = predictor
+    assert post(driver_name="Max Verstappen", second="Max Verstappen") == (400, "duplicate")
+    assert post(driver_name="Max Verstappen", second="Lando Norris") == (200, None)
+    assert post(driver_name="Lando Norris") == (400, "duplicate")        # 저장해 둔 2위와 겹친다
+    assert post(driver_name="Max Verstappen", pole="홍길동") == (400, "unknown_driver")
+    assert _mine(client)["driver"] == "Max Verstappen"
+
+
+def test_폴은_퀄리파잉이_시작하면_먼저_잠긴다(predictor, race_open):
+    client, post = predictor
+    assert post(driver_name="Max Verstappen", pole="Lando Norris") == (200, None)
+    race_open("2026-03-07T05:00:00")                                     # 퀄리파잉 시작
+    race = client.get("/api/predictions/open").json()["race"]
+    assert (race["locked"], race["pole_locked"], race["pole_seconds_left"]) == (False, True, 0)
+    assert race["pole_deadline"] == "2026-03-07T05:00:00+00:00"
+    assert post(driver_name="Max Verstappen", pole="Max Verstappen") == (409, "pole_locked")
+    assert post(driver_name="Max Verstappen", pole=None) == (409, "pole_locked")
+    # 우승·포디움은 아직 바꿀 수 있다(저장해 둔 폴을 그대로 보내도 된다)
+    assert post(driver_name="George Russell", second="Oscar Piastri", pole="Lando Norris") == (200, None)
+    assert _mine(client) == {"driver": "George Russell", "second": "Oscar Piastri", "third": None, "pole": "Lando Norris"}
+
+
+def test_퀄리파잉_시각을_모르면_레이스_30시간_전에_잠근다(monkeypatch):
+    import results
+    races = [{"round": 1, "date": "2026-03-08", "time": "04:00:00Z"},
+             {"round": 2, "date": "2026-03-15", "time": "07:00:00Z", "quali": "2026-03-14T07:00:00Z"},
+             {"round": 3, "date": "", "quali": ""}]
+    monkeypatch.setattr(results, "race_calendar", lambda year: races)
+    assert results.quali_start(2026, 1).isoformat() == "2026-03-06T22:00:00+00:00"
+    assert results.quali_start(2026, 2).isoformat() == "2026-03-14T07:00:00+00:00"
+    assert results.quali_start(2026, 3) is None and results.quali_start(2026, 9) is None
+    assert results._utc_text({"date": "2026-03-07"}) == "" and results._utc_text(None) == ""
 
 
 # --- 예측 게임: 채점과 리더보드 -------------------------------------------------

@@ -234,6 +234,14 @@ def _v9_driver_photos(cur):
     ON driver_photos(driver_id, season DESC)""")
 
 
+def _v10_prediction_extras(cur):
+    """predictions 에 2위·3위·폴(퀄리파잉 1위) 예측. NULL = 고르지 않음(우승자만 예측)."""
+    have = _columns(cur, "predictions")
+    for col in ("predicted_p2", "predicted_p3", "predicted_pole"):
+        if col not in have:
+            cur.execute(f"ALTER TABLE predictions ADD COLUMN {col} TEXT")
+
+
 # (버전, 설명, 실행함수) — 순서대로 적용된다. 기존 항목 수정 금지, 추가만.
 MIGRATIONS = [
     (1, "기준선: 순위·게시판·사용자·예측 표 + 세션 표 도입", _v1_baseline),
@@ -245,6 +253,7 @@ MIGRATIONS = [
     (7, "users.is_admin: 게시글을 관리하는 관리자", _v7_user_admin),
     (8, "post_comments / post_likes: 게시글 댓글과 좋아요", _v8_post_comments_and_likes),
     (9, "driver_photos: 시즌별 자동 수집 드라이버 프로필 사진", _v9_driver_photos),
+    (10, "predictions: 2위·3위·폴 예측", _v10_prediction_extras),
 ]
 
 def latest_version():

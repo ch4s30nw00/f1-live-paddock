@@ -25,7 +25,7 @@ from fastapi.responses import RedirectResponse, JSONResponse
 
 from db import get_conn, stored_season
 from log_config import get_logger
-from results import race_start, open_race, _res_cache_read
+from results import race_start, quali_start, open_race, _res_cache_read
 from schemas import (PostBody, CommentBody, PredictionBody, PostOut, CommentOut, MeOut,
                      PredictionTally, MyPrediction, OpenRaceOut, Leaderboard)
 
@@ -641,14 +641,15 @@ def get_open_race():
     return {"race": open_race(_now())}
 
 
-def _save_prediction(sid, year, round, driver_name):
+def _save_prediction(sid, year, round, picks):
+    """picks: {"winner": 이름, 그리고 보낸 것만 "second" · "third" · "pole": 이름 또는 None(지움)}"""
     u = _user_by_sid(sid)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
     wait = _action_rate_wait("pred", u["id"], PRED_RATE_WINDOW, PRED_RATE_MAX)
     if wait:
         return _too_fast_response(wait)
-    if not driver_name:
+    if not picks.get("winner"):
         return JSONResponse({"error": "empty"}, status_code=400)
     # 마감: 레이스가 시작하면 예측을 넣지도 바꾸지도 못한다. 화면에서 버튼을 숨기는 것만으로는
     # 부족하다 — 결과를 보고 나서 API를 직접 불러 '맞힌 예측'을 만들 수 있다.
@@ -658,27 +659,46 @@ def _save_prediction(sid, year, round, driver_name):
         return JSONResponse({"error": "unknown_race"}, status_code=404)
     if _now() >= start:
         return JSONResponse({"error": "locked", "deadline": start.isoformat()}, status_code=409)
+    pole_closed = _now() >= quali_start(year, round)
     now = _now().isoformat()
-    with get_conn() as conn:
+    with get_conn(write=True) as conn:
+        old = conn.execute("""
+            SELECT predicted_p2 AS second, predicted_p3 AS third, predicted_pole AS pole
+            FROM predictions WHERE user_id = ? AND year = ? AND round = ?
+        """, (u["id"], year, round)).fetchone()
+        final = {**(dict(old) if old else {"second": None, "third": None, "pole": None}), **picks}
+        # 폴은 퀄리파잉이 시작하면 잠긴다. 우승·포디움은 레이스 시작까지 계속 바꿀 수 있으므로,
+        # 저장해 둔 폴을 그대로 보내는 것은 괜찮다.
+        if pole_closed and final["pole"] != (old["pole"] if old else None):
+            return JSONResponse({"error": "pole_locked"}, status_code=409)
+        podium = [final[k] for k in ("winner", "second", "third") if final[k]]
+        if len(podium) != len(set(podium)):          # 한 드라이버가 1위이면서 2위일 수는 없다
+            return JSONResponse({"error": "duplicate"}, status_code=400)
         # 예전에는 아무 문자열이나 저장돼서, 프런트가 렌더링할 때 조용히 버리는
         # 유령 표가 DB에 쌓였다. 실제 그리드에 있는 드라이버만 받는다.
-        if not conn.execute("SELECT 1 FROM drivers WHERE driver_name = ?", (driver_name,)).fetchone():
-            return JSONResponse({"error": "unknown_driver"}, status_code=400)
+        for name in {v for v in picks.values() if v}:
+            if not conn.execute("SELECT 1 FROM drivers WHERE driver_name = ?", (name,)).fetchone():
+                return JSONResponse({"error": "unknown_driver"}, status_code=400)
         conn.execute("""
-            INSERT INTO predictions (user_id, year, round, predicted_winner, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO predictions (user_id, year, round, predicted_winner, predicted_p2, predicted_p3,
+                                     predicted_pole, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id, year, round) DO UPDATE SET
                 predicted_winner = excluded.predicted_winner,
+                predicted_p2 = excluded.predicted_p2,
+                predicted_p3 = excluded.predicted_p3,
+                predicted_pole = excluded.predicted_pole,
                 updated_at = excluded.updated_at
-        """, (u["id"], year, round, driver_name, now, now))
+        """, (u["id"], year, round, final["winner"], final["second"], final["third"], final["pole"], now, now))
     return {"ok": True}
 
 
 @router.post("/api/predictions/{year}/{round}")
 async def save_prediction(year: int, round: int, body: PredictionBody, request: Request):
-    """현재 사용자의 예측 저장"""
-    return await asyncio.to_thread(
-        _save_prediction, request.cookies.get("session_id"), year, round, body.driver_name)
+    """현재 사용자의 예측 저장 (우승자 + 선택: 2위·3위·폴)"""
+    picks = {"winner": body.driver_name,
+             **{k: getattr(body, k) for k in ("second", "third", "pole") if k in body.model_fields_set}}
+    return await asyncio.to_thread(_save_prediction, request.cookies.get("session_id"), year, round, picks)
 
 
 @router.get("/api/my-predictions", response_model=list[MyPrediction])
@@ -689,7 +709,8 @@ def get_my_predictions(request: Request):
         return JSONResponse({"error": "login_required"}, status_code=401)
     with get_conn() as conn:
         rows = conn.execute("""
-            SELECT year, round, predicted_winner, updated_at, points
+            SELECT year, round, predicted_winner, predicted_p2, predicted_p3, predicted_pole,
+                   updated_at, points
             FROM predictions
             WHERE user_id = ?
             ORDER BY year DESC, round DESC
@@ -701,6 +722,7 @@ def get_my_predictions(request: Request):
             if race.get("round") is not None:
                 names[(year, int(race["round"]))] = race.get("name", "")
     return [{"year": r["year"], "round": r["round"], "driver": r["predicted_winner"],
+             "second": r["predicted_p2"], "third": r["predicted_p3"], "pole": r["predicted_pole"],
              "updated_at": r["updated_at"], "points": r["points"],
              "race_name": names.get((r["year"], r["round"]), "")} for r in rows]
 

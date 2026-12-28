@@ -121,7 +121,8 @@ def race_open(monkeypatch):
 
     calendar = {2026: [
         {"round": 1, "name": "Australian Grand Prix", "circuit": "Albert Park Grand Prix Circuit",
-         "country": "Australia", "date": "2026-03-08", "time": "04:00:00Z"},
+         "country": "Australia", "date": "2026-03-08", "time": "04:00:00Z",
+         "quali": "2026-03-07T05:00:00Z"},
         {"round": 2, "name": "Chinese Grand Prix", "circuit": "Shanghai International Circuit",
          "country": "China", "date": "2026-03-15", "time": "07:00:00Z"},
         {"round": 3, "name": "Japanese Grand Prix", "circuit": "Suzuka Circuit",

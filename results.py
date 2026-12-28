@@ -16,7 +16,7 @@ import asyncio
 import threading
 import time as _time
 import requests
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
@@ -143,8 +143,15 @@ def _fetch_year_races(year):
         "country": r["Circuit"]["Location"].get("country", ""),
         "date": r.get("date", ""),
         "time": r.get("time", ""),                # 레이스 시작(UTC) "15:00:00Z" — 예측 마감에 쓴다
+        "quali": _utc_text(r.get("Qualifying")),  # 퀄리파잉 시작(UTC) — 폴 예측 마감에 쓴다
         "has_sprint": bool(r.get("Sprint")),
     } for r in races]
+
+
+def _utc_text(session):
+    """{"date": "2026-03-07", "time": "05:00:00Z"} → "2026-03-07T05:00:00Z". 하나라도 없으면 빈 문자열."""
+    s = session or {}
+    return f'{s["date"]}T{s["time"]}' if s.get("date") and s.get("time") else ""
 
 
 # ---- 시즌 달력(라운드 → 레이스 시작 시각) — 예측 게임의 마감 판정용 ----
@@ -192,6 +199,28 @@ def race_start(year, rnd):
     return None
 
 
+# 퀄리파잉 시각을 모를 때 레이스보다 얼마나 앞서 잠글지. 보통 하루 전(21~26시간)이라 넉넉히 잡는다.
+QUALI_LEAD = timedelta(hours=30)
+
+
+def _quali_start(race):
+    """폴 예측을 잠글 시각(UTC): 퀄리파잉 시작. 레이스 시각도 모르면 None."""
+    start = _race_start(race)
+    try:
+        quali = datetime.fromisoformat(race["quali"].rstrip("Z")).replace(tzinfo=timezone.utc)
+    except (AttributeError, KeyError, ValueError):
+        return start and start - QUALI_LEAD
+    return min(quali, start) if start else quali
+
+
+def quali_start(year, rnd):
+    """(year, rnd) 퀄리파잉 시작 시각. 달력에 없는 레이스면 None."""
+    for race in race_calendar(year):
+        if race.get("round") == rnd:
+            return _quali_start(race)
+    return None
+
+
 def open_race(now=None):
     """지금 예측 게임이 다루는 레이스: 아직 안 끝난(시작 후 3시간이 안 지난) 첫 레이스.
 
@@ -205,10 +234,13 @@ def open_race(now=None):
         for race in sorted(race_calendar(year), key=lambda x: x.get("round") or 0):
             start = _race_start(race)
             if start and (now - start).total_seconds() < RACE_WINDOW_SEC:
+                quali = _quali_start(race)
                 return {"year": year, "round": race["round"], "name": race.get("name", ""),
                         "circuit": race.get("circuit", ""), "country": race.get("country", ""),
                         "deadline": start.isoformat(), "locked": now >= start,
-                        "seconds_left": max(0, int((start - now).total_seconds()))}
+                        "seconds_left": max(0, int((start - now).total_seconds())),
+                        "pole_deadline": quali.isoformat(), "pole_locked": now >= quali,
+                        "pole_seconds_left": max(0, int((quali - now).total_seconds()))}
     return None
 
 

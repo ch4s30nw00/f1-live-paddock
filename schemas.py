@@ -47,8 +47,19 @@ class CommentBody(BaseModel):
 
 
 class PredictionBody(BaseModel):
-    """우승자 예측 본문."""
+    """예측 본문. driver_name = 우승자(필수). 나머지는 골라도 되고 안 골라도 된다.
+
+    보내지 않은 항목은 전에 저장한 값을 그대로 두고, null(또는 빈 문자열)을 보내면 지운다.
+    """
     driver_name: str = ""
+    second: Optional[str] = None
+    third: Optional[str] = None
+    pole: Optional[str] = None            # 퀄리파잉 1위
+
+    @field_validator("second", "third", "pole")
+    @classmethod
+    def _trim_extra(cls, v: Optional[str]) -> Optional[str]:
+        return (v or "").strip() or None
 
     @field_validator("driver_name")
     @classmethod
@@ -123,7 +134,10 @@ class PredictionTally(BaseModel):
 class MyPrediction(BaseModel):
     year: int
     round: int
-    driver: str
+    driver: str                           # 우승자 예측
+    second: Optional[str] = None
+    third: Optional[str] = None
+    pole: Optional[str] = None
     updated_at: str
     points: Optional[int] = None          # None = 아직 채점 전
     race_name: str = ""                   # 캐시에 있으면 그랑프리 영문명, 없으면 빈 문자열
@@ -138,6 +152,9 @@ class OpenRace(BaseModel):
     deadline: str                         # 레이스 시작(UTC ISO) — 이 시각부터 예측을 못 바꾼다
     locked: bool
     seconds_left: int = 0                 # 마감까지 남은 시간(서버 시계 기준). 잠겼으면 0
+    pole_deadline: str = ""               # 퀄리파잉 시작 — 폴 예측은 이때 먼저 잠긴다
+    pole_locked: bool = False
+    pole_seconds_left: int = 0
 
 
 class OpenRaceOut(BaseModel):
