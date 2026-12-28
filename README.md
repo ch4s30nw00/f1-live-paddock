@@ -190,6 +190,7 @@ OpenF1 무료 티어는 라이브 세션 중 401을 반환합니다. 그래서 �
 | `standings.py` · `schedule.py` | 시즌 순위 동기화(Jolpica → DB)와 순위 API / 일정·시즌 상태(오프시즌·챔피언)·캘린더 API |
 | `live.py` · `replay.py` | 라이브 엔진(세션 감지·보드 조립·방송·백필·감독 루프, WebSocket) / 녹화 파일 보관과 다시보기 API |
 | `results.py` · `drivers.py` · `teams.py` | 경기 결과 / 드라이버 상세 / 팀 상세 API 와 파일 캐시(`results_cache/`) |
+| `progress.py` · `season_data.py` · `scenario.py` | 라운드별 포인트 추이 / 시즌 결과 모음 / 챔피언 시나리오 계산 |
 | `community.py` · `news.py` | 구글 로그인·게시판·예측 게임 / 뉴스·영상 RSS |
 | `f1feed.py` · `openf1.py` | F1 공식 SignalR 수신기 / OpenF1 호출 헬퍼 |
 | `db.py` · `migrations.py` · `schemas.py` | SQLite 접근 계층 / 스키마 버전 관리 / 요청·응답 모델(Pydantic) |
