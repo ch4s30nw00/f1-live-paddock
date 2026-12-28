@@ -164,7 +164,7 @@ function sessionView(key, d, year) {
     const rows = d.sessions[key];
     const extra = (key === 'race' && d.race_extra) || {};   // 예전 캐시에는 race_extra 가 없다
     const isRace = key === 'race' || key === 'sprint';
-    return (isRace ? raceSummary(key, rows, extra, year) : '')
+    return (isRace ? raceSummary(key, rows, extra, year, d.driver_photos) : '')
         + sessionTable(key, rows, year, { extra })
         + (key === 'race' ? tyreChart(rows, extra) : '');
 }
@@ -220,15 +220,16 @@ function gridDelta(r) {
     return '<span class="delta same" title="변동 없음">–</span>';
 }
 
-function raceSummary(key, rows, extra, year) {
+function raceSummary(key, rows, extra, year, photos) {
     const idOf = drvIdOf(year);
+    const photoOf = id => (photos && id && photos[id]) || faceOf(id);
     const name = r => drvLink(idOf(r), esc(ko.driver(r.driver)));
     const done = rows.filter(isClassified);
     const podium = done.slice(0, 3).map((r, i) => {
         const id = idOf(r);
         return `<div class="podium-row p${i + 1} ${id ? 'clickable' : ''}" ${drvClick(id)}>
             <span class="podium-pos">${i + 1}</span>
-            ${faceImg(faceOf(id), 'podium-photo')}
+            ${faceImg(photoOf(id), 'podium-photo')}
             <div class="podium-text">
                 <b>${name(r)}</b>
                 <small>${teamBadge(r.team)}${teamLink(r.team)}</small>

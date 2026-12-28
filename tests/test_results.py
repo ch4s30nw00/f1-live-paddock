@@ -275,3 +275,35 @@ def test_범위_밖의_연도와_라운드는_외부_호출_없이_404(app_clien
     r = client.get(path)
     assert (r.status_code, r.json()) == (404, {"error": "not_found"})
     assert calls == []
+
+
+def test_GP_결과에_그_시즌의_드라이버_사진이_실린다(app_client, api):
+    """2024년 캐시된 그랑프리라도 DB 의 2024년 유니폼 사진·은퇴 드라이버 사진이 동적으로 붙는다."""
+    import db
+
+    client, _ = app_client
+    _, _, _, cache = api
+    ham_2024 = "https://media.formula1.com/image/upload/c_fill,w_440,h_440,g_north/q_auto/v1740000000/common/f1/2024/mercedes/lewham01/2024mercedeslewham01right.webp"
+    ric_2024 = "https://media.formula1.com/image/upload/c_fill,w_440,h_440,g_north/q_auto/v1740000000/common/f1/2024/rb/danric01/2024rbdanric01right.webp"
+    with db.get_conn() as conn:
+        conn.executemany(
+            "INSERT INTO driver_photos (driver_id, season, image_url, updated_at) VALUES (?, ?, ?, ?)",
+            [("hamilton", 2024, ham_2024, "2026-12-28T00:00:00+00:00"),
+             ("ricciardo", 2024, ric_2024, "2026-12-28T00:00:00+00:00")],
+        )
+    cached_2024 = {
+        "v": results.GP_SCHEMA, "year": 2024, "round": 12,
+        "name": "British Grand Prix", "circuit": "Silverstone", "date": "2024-07-07",
+        "sessions": {
+            "race": [{"pos": "1", "id": "hamilton"}, {"pos": "2", "id": "ricciardo"}],
+            "fp1": [{"pos": 1}],
+        },
+        "race_extra": {"pit": {}, "stints": {}, "weather": None},
+    }
+    cache["gp_2024_12.json"] = cached_2024
+
+    body = client.get("/api/results/2024/12").json()
+    assert body["driver_photos"]["hamilton"] == ham_2024
+    assert body["driver_photos"]["ricciardo"] == ric_2024
+    # 캐시 원본 딕셔너리에는 driver_photos 를 섞어 쓰지 않는다
+    assert "driver_photos" not in cache["gp_2024_12.json"]

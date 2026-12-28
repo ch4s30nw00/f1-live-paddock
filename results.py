@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 
+from db import get_conn, resolve_driver_photos
 from log_config import get_logger
 from openf1 import _get, _epoch, _utcnow
 
@@ -642,6 +643,32 @@ GP_RECENT_MAX = 64
 _gp_recent = {}          # (year, rnd) -> (받은 시각, detail)
 
 
+def _attach_driver_photos(detail, year):
+    """그랑프리 상세 응답에 해당 시즌 기준 드라이버 사진 맵(driver_photos)을 덧붙인다.
+
+    캐시 파일(results_cache)에는 저장하지 않고 응답 시점에 DB 에서 붙인다 —
+    나중에 사진이 보강되거나 갱신돼도 이미 캐시된 과거 그랑프리에 바로 반영된다.
+    """
+    if not isinstance(detail, dict):
+        return detail
+    ss = detail.get("sessions") or {}
+    ids = []
+    for key in ("race", "sprint"):
+        for row in ss.get(key) or ():
+            did = row.get("id")
+            if did:
+                ids.append(did)
+    if not ids:
+        return detail
+    try:
+        with get_conn() as conn:
+            photos = resolve_driver_photos(conn, ids, season=year)
+    except Exception as e:
+        log.warning("GP 드라이버 사진 조회 실패(%s): %s", year, e)
+        return detail
+    return {**detail, "driver_photos": photos}
+
+
 @router.get("/api/results/{year}/{rnd}")
 async def api_results_gp(year: int, rnd: int):
     if not (_valid_year(year) and _valid_round(rnd)):
@@ -649,17 +676,17 @@ async def api_results_gp(year: int, rnd: int):
     cname = f"gp_{year}_{rnd}.json"
     cached = _res_cache_read(cname)
     if cached and _gp_cacheable(cached):
-        return cached
+        return _attach_driver_photos(cached, year)
     now = _time.time()
     recent = _gp_recent.get((year, rnd))
     if recent and now - recent[0] < GP_RETRY_SEC:
-        return recent[1]
+        return _attach_driver_photos(recent[1], year)
     try:
         detail = await asyncio.to_thread(_fetch_gp_detail, year, rnd)
     except Exception as e:
         log.warning("GP 결과 로드 실패(%s R%s): %s", year, rnd, e)
         # 예전 구조의 캐시라도 빈 화면보다 낫다(화면은 없는 항목을 건너뛴다)
-        return cached or {"year": year, "round": rnd, "name": "", "sessions": {}}
+        return _attach_driver_photos(cached or {"year": year, "round": rnd, "name": "", "sessions": {}}, year)
     if _gp_cacheable(detail):
         _res_cache_write(cname, detail)
         _gp_recent.pop((year, rnd), None)
@@ -670,4 +697,4 @@ async def api_results_gp(year: int, rnd: int):
         while len(_gp_recent) >= GP_RECENT_MAX:
             _gp_recent.pop(next(iter(_gp_recent)), None)
         _gp_recent[(year, rnd)] = (_time.time(), detail)
-    return detail
+    return _attach_driver_photos(detail, year)
