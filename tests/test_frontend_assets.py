@@ -207,6 +207,23 @@ def test_확장_UI_요소가_갖춰져_있다():
     html, code = _index_html(), _all_js()
     assert 'id="my-predictions-section"' in html and "function renderMyPredictions(" in code
     assert 'id="post-more-wrap"' in html and "function toggleLike(" in code and "function toggleComments(" in code
+    assert 'id="post-search"' in html and "function setPostSort(" in code
     assert "function teamH2hHtml(" in code
     assert 'id="cal-ics-btn"' in html and "/api/calendar.ics" in code
     assert "e.code === 'Space'" in code and "obFullscreen()" in code
+
+
+def test_공유_미리보기와_PWA_매니페스트가_유효하다():
+    import json
+
+    html = _index_html()
+    assert '<meta property="og:image" content="/static/images/og-preview.jpg">' in html
+    assert '<meta name="twitter:card" content="summary_large_image">' in html
+    assert '<link rel="manifest" href="/static/manifest.json">' in html
+    assert (REPO_ROOT / "static" / "images" / "og-preview.jpg").is_file()
+
+    manifest = json.loads((REPO_ROOT / "static" / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["name"] and manifest["start_url"] == "/" and manifest["display"] == "standalone"
+    assert manifest["icons"]
+    for icon in manifest["icons"]:
+        assert (REPO_ROOT / icon["src"].lstrip("/")).is_file(), icon["src"]

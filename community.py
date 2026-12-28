@@ -242,31 +242,56 @@ def _owner_error_response(err):
     return JSONResponse({"error": err}, status_code=404 if err == "not_found" else 403)
 
 
+def _like_escape(text):
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
 @router.get("/api/posts", response_model=list[PostOut])
 def get_posts(request: Request, response: Response,
-              before: Optional[int] = None, limit: int = POST_PAGE_SIZE):
+              before: Optional[int] = None, offset: int = 0,
+              limit: int = POST_PAGE_SIZE, q: str = "", sort: str = "latest"):
     u = _current_user(request)
     uid = u.get("id") if u else None
     page_limit = max(1, min(limit, 100))
+    sort_mode = "popular" if sort == "popular" else "latest"
+    query = (q or "").strip()[:100]
+
+    where_parts, params = [], []
+    if query:
+        pat = f"%{_like_escape(query)}%"
+        where_parts.append("(p.content LIKE ? ESCAPE '\\' OR p.author LIKE ? ESCAPE '\\')")
+        params.extend([pat, pat])
+
+    base_where = f"WHERE {' AND '.join(where_parts)}" if where_parts else ""
     with get_conn() as conn:
-        total = conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0]
-        if before is not None:
-            rows = conn.execute("""
+        total = conn.execute(f"SELECT COUNT(*) FROM posts p {base_where}", params).fetchone()[0]
+        if sort_mode == "popular":
+            skip = max(0, offset)
+            rows = conn.execute(f"""
                 SELECT p.id, p.author, p.provider, p.content, p.created_at, p.user_id, p.updated_at,
                        (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
                        (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id) AS comment_count
                 FROM posts p
-                WHERE p.id < ?
-                ORDER BY p.id DESC LIMIT ?
-            """, (before, page_limit + 1)).fetchall()
+                {base_where}
+                ORDER BY likes DESC, p.id DESC
+                LIMIT ? OFFSET ?
+            """, [*params, page_limit + 1, skip]).fetchall()
         else:
-            rows = conn.execute("""
+            page_parts = list(where_parts)
+            page_params = list(params)
+            if before is not None:
+                page_parts.append("p.id < ?")
+                page_params.append(before)
+            page_where = f"WHERE {' AND '.join(page_parts)}" if page_parts else ""
+            rows = conn.execute(f"""
                 SELECT p.id, p.author, p.provider, p.content, p.created_at, p.user_id, p.updated_at,
                        (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
                        (SELECT COUNT(*) FROM post_comments c WHERE c.post_id = p.id) AS comment_count
                 FROM posts p
-                ORDER BY p.id DESC LIMIT ?
-            """, (page_limit + 1,)).fetchall()
+                {page_where}
+                ORDER BY p.id DESC
+                LIMIT ?
+            """, [*page_params, page_limit + 1]).fetchall()
         has_more = len(rows) > page_limit
         rows = rows[:page_limit]
         liked_ids = set()

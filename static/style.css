@@ -700,7 +700,12 @@ tbody tr.picked { background: var(--surface-2); }
 .confirm-msg { margin: 0 0 var(--s4); color: var(--text); font-size: var(--fs-base); line-height: 1.6; word-break: keep-all; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: var(--s2); }
 
-/* ---------- 커뮤니티 확장: 좋아요 · 댓글 · 더보기 · 내 예측 ---------- */
+/* ---------- 커뮤니티 확장: 좋아요 · 댓글 · 더보기 · 검색 · 내 예측 ---------- */
+.post-toolbar { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; margin-bottom: var(--s4); }
+.post-search { flex: 1 1 200px; min-width: 0; background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); color: var(--text); padding: var(--s2) var(--s3); font-family: inherit; font-size: var(--fs-md); outline: none; transition: border-color .15s; }
+.post-search::placeholder { color: var(--text-3); }
+.post-search:focus { border-color: var(--f1-red); }
+.post-sort { margin: 0; }
 .post-foot { display: flex; align-items: center; gap: var(--s2); margin-top: var(--s3); }
 .post-react { display: inline-flex; align-items: center; gap: 5px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-family: inherit; font-size: var(--fs-xs); font-weight: 600; padding: 4px var(--s3); border-radius: var(--rf); cursor: pointer; transition: .15s; font-variant-numeric: var(--num); }
 .post-react:hover { color: var(--text); border-color: var(--border-2); }

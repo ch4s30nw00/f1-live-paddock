@@ -21,7 +21,7 @@ import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from db import get_conn, stored_season
@@ -106,6 +106,19 @@ init_db()
 @app.api_route("/", methods=["GET", "HEAD"])
 def get_homepage(request: Request):
     return STATIC.file_response("index.html", os.stat("index.html"), request.scope)
+
+
+ROBOTS_TXT = "User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\n"
+
+
+@app.api_route("/robots.txt", methods=["GET", "HEAD"])
+def get_robots():
+    return PlainTextResponse(ROBOTS_TXT)
+
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"])
+def get_favicon():
+    return RedirectResponse("/static/images/icon.svg", status_code=301)
 
 
 def _git_commit():

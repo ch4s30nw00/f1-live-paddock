@@ -649,3 +649,47 @@ def test_내_예측_조회에_캐시된_그랑프리명이_포함된다(app_clie
                         lambda name: [{"round": 1, "name": "Australian Grand Prix"}] if name == "races_2026.json" else None)
     mine = client.get("/api/my-predictions").json()
     assert mine[0]["race_name"] == "Australian Grand Prix"
+
+
+def test_게시판_검색과_인기순_정렬(app_client, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+    import community
+
+    client, server = app_client
+    now = {"t": datetime.now(timezone.utc)}
+    monkeypatch.setattr(community, "_now", lambda: now["t"])
+
+    _, sid_a = make_user(server, "맥스팬")
+    _, sid_b = make_user(server, "랜도팬")
+    _, sid_c = make_user(server, "샤를팬")
+
+    client.cookies.set("session_id", sid_a)
+    p1 = client.post("/api/posts", json={"content": "모나코 예선 대박"}).json()["id"]
+    now["t"] += timedelta(seconds=community.POST_GAP_SEC + 1)
+    p2 = client.post("/api/posts", json={"content": "100% 비 예보 실화냐"}).json()["id"]
+
+    client.cookies.set("session_id", sid_b)
+    p3 = client.post("/api/posts", json={"content": "모나코 레이스 기대됨"}).json()["id"]
+
+    # p1 에 좋아요 2개, p3 에 좋아요 1개 → 인기순: p1, p3, p2
+    for sid in (sid_b, sid_c):
+        client.cookies.set("session_id", sid)
+        client.post(f"/api/posts/{p1}/like")
+    client.cookies.set("session_id", sid_a)
+    client.post(f"/api/posts/{p3}/like")
+
+    # 내용 검색 + 작성자 검색
+    r_q = client.get("/api/posts", params={"q": "모나코"})
+    assert [x["id"] for x in r_q.json()] == [p3, p1]
+    assert r_q.headers["x-total-count"] == "2"
+    assert [x["id"] for x in client.get("/api/posts", params={"q": "랜도팬"}).json()] == [p3]
+    # % 와일드카드 이스케이프 확인 — "100%" 는 p2 만 매칭되어야 한다
+    assert [x["id"] for x in client.get("/api/posts", params={"q": "100%"}).json()] == [p2]
+
+    # 인기순 정렬 + offset 페이지네이션
+    pop1 = client.get("/api/posts", params={"sort": "popular", "limit": 2})
+    assert [x["id"] for x in pop1.json()] == [p1, p3]
+    assert pop1.headers["x-has-more"] == "1"
+    pop2 = client.get("/api/posts", params={"sort": "popular", "limit": 2, "offset": 2})
+    assert [x["id"] for x in pop2.json()] == [p2]
+    assert pop2.headers["x-has-more"] == "0"

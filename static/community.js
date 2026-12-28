@@ -267,15 +267,38 @@ const POST_PAGE_SIZE = 20;
 let postItems = [];
 let postHasMore = false;
 let postTotal = 0;
+let postSort = 'latest';
+let postQuery = '';
+let postSearchTimer = null;
 const postComments = {};
 const openComments = new Set();
+
+function setPostSort(mode) {
+    const next = mode === 'popular' ? 'popular' : 'latest';
+    if (next === postSort) return;
+    postSort = next;
+    const latestBtn = document.getElementById('sort-latest');
+    const popBtn = document.getElementById('sort-popular');
+    if (latestBtn) latestBtn.classList.toggle('active', postSort === 'latest');
+    if (popBtn) popBtn.classList.toggle('active', postSort === 'popular');
+    loadPosts(false);
+}
+
+function onPostSearchInput(val) {
+    postQuery = (val || '').trim();
+    clearTimeout(postSearchTimer);
+    postSearchTimer = setTimeout(() => loadPosts(false), 250);
+}
 
 function renderPostList() {
     const el = document.getElementById('post-list');
     const moreWrap = document.getElementById('post-more-wrap');
     document.getElementById('post-count').textContent = postTotal ? `${postTotal}개` : '';
     if (!postItems.length) {
-        el.innerHTML = '<p class="muted" style="padding:12px;">아직 글이 없어요. 첫 글을 남겨보세요!</p>';
+        const emptyMsg = postQuery
+            ? `"${esc(postQuery)}" 검색 결과가 없습니다.`
+            : '아직 글이 없어요. 첫 글을 남겨보세요!';
+        el.innerHTML = `<p class="muted" style="padding:12px;">${emptyMsg}</p>`;
         if (moreWrap) moreWrap.hidden = true;
         return;
     }
@@ -307,15 +330,20 @@ function renderPostList() {
     if (moreWrap) {
         moreWrap.hidden = !postHasMore;
         moreWrap.innerHTML = postHasMore
-            ? `<button type="button" class="btn-more" data-action="load-more-posts">이전 글 더 보기</button>` : '';
+            ? `<button type="button" class="btn-more" data-action="load-more-posts">${postSort === 'popular' ? '글 더 보기' : '이전 글 더 보기'}</button>` : '';
     }
 }
 
 async function loadPosts(append = false) {
     const el = document.getElementById('post-list');
     try {
-        const before = append && postItems.length ? `&before=${Number(postItems[postItems.length - 1].id)}` : '';
-        const res = await fetch(`/api/posts?limit=${POST_PAGE_SIZE}${before}`);
+        const params = new URLSearchParams({ limit: String(POST_PAGE_SIZE), sort: postSort });
+        if (postQuery) params.set('q', postQuery);
+        if (append && postItems.length) {
+            if (postSort === 'popular') params.set('offset', String(postItems.length));
+            else params.set('before', String(postItems[postItems.length - 1].id));
+        }
+        const res = await fetch('/api/posts?' + params.toString());
         if (!res.ok) throw new Error('posts');
         const page = await res.json();
         postHasMore = res.headers.get('X-Has-More') === '1';

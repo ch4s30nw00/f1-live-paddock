@@ -63,6 +63,7 @@ const CLICK_ACTIONS = {
     'toggle-like': d => toggleLike(Number(d.id)),
     'toggle-comments': d => toggleComments(Number(d.id)),
     'load-more-posts': () => loadPosts(true),
+    'sort-posts': d => setPostSort(d.sort),
     'submit-comment': d => submitComment(Number(d.id)),
     'delete-comment': d => deleteComment(Number(d.postId), Number(d.id), d.mine === '1'),
     'cancel-edit': () => renderPostList(),
@@ -92,6 +93,8 @@ document.addEventListener('input', e => {
     else if (t.id === 'post-input') {
         const cc = document.getElementById('char-count');
         if (cc) cc.textContent = t.value.length + ' / 1000';
+    } else if (t.id === 'post-search') {
+        onPostSearchInput(t.value);
     }
 });
 

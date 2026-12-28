@@ -133,10 +133,19 @@ def test_HTTPS로_온_요청에는_HSTS를_붙인다(app_client):
 def test_HEAD_요청에도_답한다(app_client, site_files):
     """가동 감시 서비스와 링크 미리보기는 HEAD 로 묻는 일이 많다 — 405 면 죽은 사이트로 본다."""
     client, _ = app_client
-    for path in ("/", "/api/health"):
+    for path in ("/", "/api/health", "/robots.txt"):
         r = client.head(path)
         assert r.status_code == 200, path
         assert r.headers["x-content-type-options"] == "nosniff", path
+
+
+def test_robots와_favicon_응답(app_client):
+    client, _ = app_client
+    r = client.get("/robots.txt")
+    assert r.status_code == 200 and r.headers["content-type"].startswith("text/plain")
+    assert "Disallow: /api/" in r.text and "Disallow: /auth/" in r.text
+    fav = client.get("/favicon.ico", follow_redirects=False)
+    assert fav.status_code == 301 and fav.headers["location"] == "/static/images/icon.svg"
 
 
 def test_실행_중인_커밋은_git_파일에서_읽는다(tmp_path, monkeypatch):
