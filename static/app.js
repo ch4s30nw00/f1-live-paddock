@@ -61,7 +61,7 @@ const CLICK_ACTIONS = {
     'open-gp-home': d => openGpFromHome(Number(d.year), Number(d.round)),
     'pick-sess': d => pickSess(d.sess),
     'pick-cal-year': d => pickCalYear(Number(d.year)),
-    'submit-vote': d => submitVote(Number(d.idx)),
+    'save-prediction': () => savePrediction(),
     'pick-lb-year': d => pickLbYear(Number(d.year)),
     'logout': () => logout(),
     'submit-post': () => submitPost(),
@@ -94,6 +94,7 @@ document.addEventListener('change', e => {
     else if (id === 'cmp-a' || id === 'cmp-b') onComparePick();
     else if (id === 'scn-after') navigate('scenario/' + Number(e.target.value), { replace: true });
     else if (e.target && e.target.dataset && e.target.dataset.scnPick) scnPick(e.target);
+    else if (e.target && e.target.dataset && e.target.dataset.predSlot) pickPrediction(e.target);
 });
 
 document.addEventListener('input', e => {

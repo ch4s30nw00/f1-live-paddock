@@ -614,10 +614,23 @@ tbody tr.picked { background: var(--surface-2); }
 .prediction-row.my-vote { background: rgba(255,24,1,.07); border-color: var(--f1-red); }
 .prediction-driver { flex: 1; color: var(--text); font-weight: 600; }
 .prediction-votes { color: var(--gold); font-weight: 700; min-width: 42px; text-align: right; font-variant-numeric: var(--num); }
-.btn-vote { padding: var(--s2) var(--s4); background: var(--surface-3); color: var(--text-2); border: 1px solid var(--border-2); border-radius: var(--r1); cursor: pointer; font-weight: 600; font-family: inherit; font-size: var(--fs-md); transition: .15s; white-space: nowrap; }
-.btn-vote:hover { background: var(--border-2); color: var(--text); }
-.btn-vote.active { background: var(--f1-red); color: #fff; border-color: var(--f1-red); }
 /* 마감 안내 — 열려 있을 때는 남은 시간, 잠기면 빨간 띠 */
+.pred-form { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s3); }
+.pred-slot { min-width: 0; padding: var(--s3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); }
+.pred-slot.set { border-color: var(--border-2); }
+.pred-slot > span { display: flex; justify-content: space-between; gap: var(--s2); margin-bottom: var(--s2); font-size: var(--fs-sm); font-weight: 700; }
+.pred-slot > span i { font-style: normal; font-weight: 500; color: var(--text-3); font-size: var(--fs-xs); white-space: nowrap; }
+.pred-slot select { width: 100%; background: var(--surface); }
+.pred-slot select:disabled { opacity: .6; }
+.pred-save { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s3); margin-top: var(--s4); }
+.pred-tally-h { margin: var(--s5) 0 var(--s3); font-size: var(--fs-base); }
+.pred-tally-h span { margin-left: var(--s2); color: var(--text-3); font-size: var(--fs-sm); font-weight: 500; }
+.pred-bar { flex: 1; height: 6px; background: var(--surface-3); border-radius: var(--rf); overflow: hidden; }
+.pred-bar i { display: block; height: 100%; background: var(--team); }
+.lb-rule { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s4); margin: 0 0 var(--s4); padding: 0; list-style: none; color: var(--text-2); font-size: var(--fs-sm); }
+.lb-rule b { color: var(--text); }
+@media (max-width: 900px) { .pred-form { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 480px) { .pred-form { grid-template-columns: minmax(0, 1fr); gap: var(--s2); } }
 .pred-deadline { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s1) var(--s3); margin-bottom: var(--s4); padding: var(--s3) var(--s4); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r1); font-size: var(--fs-md); color: var(--text-2); }
 .pred-deadline b { color: var(--text); font-variant-numeric: var(--num); }
 .pred-deadline.locked { border-color: var(--f1-red-dim); }
@@ -733,7 +746,11 @@ tbody tr.picked { background: var(--surface-2); }
 .my-pred-row { display: flex; align-items: center; gap: var(--s3); padding: var(--s2) var(--s3); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); font-size: var(--fs-md); flex-wrap: wrap; }
 .my-pred-round { color: var(--text-3); font-weight: 700; font-variant-numeric: var(--num); min-width: 68px; }
 .my-pred-race { color: var(--text-2); flex: 1; min-width: 120px; }
-.my-pred-pick { color: var(--text); font-weight: 700; }
+.my-pred-picks { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s3); flex: 2 1 260px; }
+.my-pred-pick { color: var(--text); font-weight: 700; white-space: nowrap; }
+.my-pred-pick i { margin-right: var(--s1); font-style: normal; font-weight: 500; font-size: var(--fs-xs); color: var(--text-3); }
+.my-pred-pick b { margin-left: var(--s1); color: var(--gold); font-size: var(--fs-sm); }
+.my-pred-pick.miss { color: var(--text-3); font-weight: 500; }
 .pred-pts-tag { font-size: var(--fs-xs); font-weight: 700; padding: 2px var(--s2); border-radius: var(--r1); font-variant-numeric: var(--num); white-space: nowrap; }
 .pred-pts-tag.win { background: rgba(255,201,60,.16); color: var(--gold); }
 .pred-pts-tag.podium { background: rgba(127,176,255,.16); color: var(--blue); }
@@ -830,3 +847,4 @@ tbody tr.picked { background: var(--surface-2); }
 .rc-h2hs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s3); }
 .rc-h2h { margin-bottom: 0; }
 .rc-h2h .h2h-head h3 { display: inline-flex; align-items: center; gap: var(--s2); }
+@media (max-width: 640px) { .season-strip .more-link { margin-left: 0; } }    /* 버튼 둘이 나란히 놓이게 */

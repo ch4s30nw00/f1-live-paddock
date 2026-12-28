@@ -39,7 +39,7 @@ async function loadScenario() {
         renderScenario();
     } catch (e) {
         if (token !== scnToken) return;
-        if (scnData) { toast('계산하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'error'); return renderScenario(); }
+        if (scnData) { toast('계산하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err'); return renderScenario(); }
         el.innerHTML = `<div class="card"><p class="muted">${e.message === '503'
             ? '기록 제공처 호출 제한으로 잠시 기다려야 합니다.' : '시즌 결과를 불러오지 못했습니다.'}</p>
             <button class="back-btn" data-action="route">다시 시도</button></div>`;

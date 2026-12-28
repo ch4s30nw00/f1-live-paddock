@@ -702,6 +702,7 @@ async function loadDriverStandings() {
         renderDriverStandings();
         populateCompareSelects();
         if (curPath().startsWith('compare') && (!cmpA || !cmpB)) showCompare(cmpA, cmpB, cmpYear);
+        if (communityLoaded && nextRace) loadPredictions();                     // 드라이버 고르는 칸을 채운다
         if (curPath().startsWith('recap')) route();
         if (curPath().startsWith('scenario') && scnData) renderScenario();      // 얼굴 사진이 이제 도착했다
     } catch (e) { console.error("드라이버 순위 및 라인업 로드 실패", e); }

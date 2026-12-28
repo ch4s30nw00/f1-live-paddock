@@ -11,6 +11,15 @@ async function loadCommunity() {
 let nextRace = null;       // 서버가 정한 '지금 예측을 받는 레이스' (마감 시각·잠김 여부 포함)
 let predReloadTimer = null;
 let currentMe = { logged_in: false };
+let predDraft = null;      // 고르는 중인 예측(저장 전). 화면을 다시 그려도 잃지 않게 들고 있는다
+
+// 예측 항목: 요청 본문의 이름 · 응답의 이름 · 채점 항목의 이름 · 화면 이름
+const PRED_SLOTS = [
+    { key: 'driver_name', mine: 'driver', part: 'winner', label: '우승' },
+    { key: 'second', mine: 'second', part: 'second', label: '2위' },
+    { key: 'third', mine: 'third', part: 'third', label: '3위' },
+    { key: 'pole', mine: 'pole', part: 'pole', label: '폴' },
+];
 
 function renderMyPredictions(preds) {
     const el = document.getElementById('my-predictions-section');
@@ -22,8 +31,8 @@ function renderMyPredictions(preds) {
     }
     const scored = preds.filter(p => p.points !== null && p.points !== undefined);
     const totalPts = scored.reduce((a, p) => a + Number(p.points), 0);
-    const hits = scored.filter(p => p.points === 10).length;
-    const pods = scored.filter(p => p.points === 3).length;
+    const hits = scored.filter(p => p.parts && p.parts.winner >= 10).length;     // 합계 10점은 다른 조합으로도 나온다
+    const poles = scored.filter(p => p.parts && p.parts.pole > 0).length;
     const raceLabel = p => {
         if (p.race_name) return ko.gp(p.race_name);
         if (calData && calData.year === p.year) {
@@ -32,23 +41,27 @@ function renderMyPredictions(preds) {
         }
         return `${p.year} 시즌 라운드 ${p.round}`;
     };
-    const badge = pts => {
-        if (pts === null || pts === undefined) return '<span class="pred-pts-tag wait">채점 대기</span>';
-        if (pts >= 10) return `<span class="pred-pts-tag win">+${Number(pts)}점 · 우승 적중</span>`;
-        if (pts > 0) return `<span class="pred-pts-tag podium">+${Number(pts)}점 · 포디움</span>`;
-        return '<span class="pred-pts-tag miss">0점</span>';
+    const badge = p => {
+        if (p.points === null || p.points === undefined) return '<span class="pred-pts-tag wait">채점 대기</span>';
+        const kind = p.parts && p.parts.winner >= 10 ? 'win' : p.points > 0 ? 'podium' : 'miss';
+        return `<span class="pred-pts-tag ${kind}">${p.points > 0 ? '+' : ''}${Number(p.points)}점${p.parts && p.parts.bonus ? ' · 순서까지 적중' : ''}</span>`;
     };
+    // 고른 항목마다: 얻은 점수를 옆에 적고, 빗나간 것은 흐리게
+    const picks = p => PRED_SLOTS.filter(x => p[x.mine]).map(x => {
+        const got = p.parts ? p.parts[x.part] : null;
+        return `<span class="my-pred-pick ${got === 0 ? 'miss' : got ? 'hit' : ''}"><i>${x.label}</i>${esc(ko.driver(p[x.mine]))}${got ? `<b>+${Number(got)}</b>` : ''}</span>`;
+    }).join('');
     el.innerHTML = `<div class="my-pred-box">
         <div class="my-pred-head">
             <h3>내 예측 기록</h3>
-            <span class="my-pred-summary">${preds.length}회 참여 · 적중 ${hits} · 포디움 ${pods} · 누적 <b>${totalPts}점</b></span>
+            <span class="my-pred-summary">${preds.length}회 참여 · 우승 적중 ${hits} · 폴 적중 ${poles} · 누적 <b>${totalPts}점</b></span>
         </div>
         <div class="my-pred-list">${preds.map(p => `
             <div class="my-pred-row">
                 <span class="my-pred-round">${Number(p.year)} R${Number(p.round)}</span>
                 <span class="my-pred-race">${esc(raceLabel(p))}</span>
-                <span class="my-pred-pick">${esc(ko.driver(p.driver))}</span>
-                ${badge(p.points)}
+                <span class="my-pred-picks">${picks(p)}</span>
+                ${badge(p)}
             </div>`).join('')}
         </div>
     </div>`;
@@ -79,14 +92,13 @@ async function loadPredictions() {
 
         // 3. 내 예측 찾기
         const myPred = (myPreds || []).find(p => p.year === year && p.round === round);
-        const myVote = myPred ? myPred.driver : null;
-
-        await renderPredictions(predictions, myVote);
+        await renderPredictions(predictions, myPred || null);
 
         // 마감 시각이 지나면 스스로 잠긴 화면으로 바꾼다(setTimeout 한계 때문에 하루 안쪽일 때만).
         // 남은 시간은 서버가 준 값을 쓴다 — 기기 시계가 틀려도 잠김 여부가 어긋나지 않게.
         clearTimeout(predReloadTimer);
-        const left = nextRace.seconds_left * 1000;
+        // 폴이 먼저 잠기므로(퀄리파잉 시작) 가까운 쪽 마감에 맞춘다
+        const left = (nextRace.pole_locked ? nextRace.seconds_left : nextRace.pole_seconds_left) * 1000;
         if (!nextRace.locked && left < 86400000) predReloadTimer = setTimeout(loadPredictions, left + 1500);
     } catch (e) {
         console.error("예측 로드 실패:", e);
@@ -103,71 +115,96 @@ function timeLeft(ms) {
     return `${mi}분`;
 }
 
-async function renderPredictions(predictions, myVote) {
+async function renderPredictions(predictions, mine) {
     const el = document.getElementById('prediction-section');
-    if (!nextRace) {
-        el.innerHTML = '<p class="muted">다음 레이스가 없습니다.</p>';
-        return;
-    }
-
+    const r = nextRace;
     const me = await (await fetch('/api/me')).json();
-    const driverList = allDrivers.map(d => d.name);
-    const locked = nextRace.locked;       // 잠김 여부는 서버가 정한다
-    const canVote = me.logged_in && !locked;
+    const canVote = me.logged_in && !r.locked;       // 잠김 여부는 서버가 정한다
+    const rkey = `${r.year}-${r.round}`;
+    if (!predDraft || predDraft.rkey !== rkey) predDraft = { rkey, picks: {} };
 
-    let html = `<p class="prediction-subtitle">R${Number(nextRace.round)} · ${esc(ko.gp(nextRace.name))} (${esc(ko.circuit(nextRace.circuit))}) 우승자 예측</p>`;
-    html += locked
+    let html = `<p class="prediction-subtitle">R${Number(r.round)} · ${esc(ko.gp(r.name))} (${esc(ko.circuit(r.circuit))})</p>`;
+    html += r.locked
         ? `<div class="pred-deadline locked"><b>예측 마감</b><span>레이스가 시작되어 더 이상 바꿀 수 없습니다. 레이스가 끝나면 자동으로 채점됩니다.</span></div>`
-        : `<div class="pred-deadline"><span>마감 <b>${fmtWhen(nextRace.deadline)}</b> (레이스 시작)</span><span>${timeLeft(nextRace.seconds_left * 1000)} 남음</span></div>`;
-    html += '<div class="prediction-table">';
+        : `<div class="pred-deadline"><span>마감 <b>${fmtWhen(r.deadline)}</b> (레이스 시작)</span><span>${timeLeft(r.seconds_left * 1000)} 남음</span>
+            <span>폴은 ${r.pole_locked ? '<b>마감</b> (퀄리파잉 시작)' : `<b>${fmtWhen(r.pole_deadline)}</b> (퀄리파잉 시작)까지`}</span></div>`;
 
-    for (const [idx, driver] of driverList.entries()) {
-        const pred = predictions.find(p => p.driver === driver);
-        const votes = pred ? pred.votes : 0;
-        const isMyVote = myVote === driver;
-        html += `<div class="prediction-row ${isMyVote ? 'my-vote' : ''}">
-            <span class="prediction-driver">${drvLink(allDrivers[idx].id, esc(ko.driver(driver)))}${isMyVote && !canVote ? '<span class="mini-tag gold">내 예측</span>' : ''}</span>
-            <span class="prediction-votes">${votes} 표</span>
-            ${canVote ? `<button class="btn-vote ${isMyVote ? 'active' : ''}" data-action="submit-vote" data-idx="${idx}">
-                ${isMyVote ? '✓ 선택됨' : '투표'}
-            </button>` : ''}
-        </div>`;
+    if (canVote) {
+        const saved = x => (mine && mine[x.mine]) || '';
+        const cell = x => {
+            const shut = x.key === 'pole' && r.pole_locked;
+            const cur = shut ? saved(x) : (predDraft.picks[x.key] ?? saved(x));
+            const hint = shut ? '마감' : { driver_name: '필수', pole: '퀄리파잉 1위' }[x.key] || '선택';
+            return `<label class="pred-slot ${cur ? 'set' : ''}"><span>${x.label}<i>${hint}</i></span>
+                <select class="source-select" data-pred-slot="${x.key}" ${shut ? 'disabled' : ''}>
+                    <option value="">고르지 않음</option>${allDrivers.map(d =>
+                `<option value="${esc(d.name)}" ${d.name === cur ? 'selected' : ''}>${esc(ko.driver(d.name))}</option>`).join('')}
+                </select></label>`;
+        };
+        html += `<div class="pred-form">${PRED_SLOTS.map(cell).join('')}</div>
+            <div class="pred-save"><button type="button" class="btn-post" data-action="save-prediction">${mine ? '예측 바꾸기' : '예측 저장'}</button>
+            <span class="muted">${mine ? '저장된 예측이 있습니다. 마감 전까지 바꿀 수 있어요.' : '우승자만 골라도 저장할 수 있어요.'}</span></div>`;
+    } else if (!me.logged_in && !r.locked) {
+        html += '<p class="muted">로그인하면 우승 · 2위 · 3위 · 폴을 예측할 수 있습니다.</p>';
     }
 
-    html += '</div>';
-    if (!me.logged_in && !locked) {
-        html += '<p class="muted" style="margin-top:10px;">로그인 후 우승자를 예측할 수 있습니다.</p>';
-    }
-
+    // 다른 사람들의 우승자 예측 — 표를 받은 드라이버만, 많은 순서로
+    const total = predictions.reduce((a, p) => a + p.votes, 0);
+    html += `<h3 class="pred-tally-h">우승자 예측 현황<span>${total ? `${total}명 참여` : ''}</span></h3>`;
+    html += total ? `<div class="prediction-table">${predictions.map(p => {
+        const d = allDrivers.find(x => x.name === p.driver) || {};
+        const my = mine && mine.driver === p.driver;
+        return `<div class="prediction-row ${my ? 'my-vote' : ''}" style="--team:${teamColor(d.team)}">
+            <span class="prediction-driver">${drvLink(d.id, esc(ko.driver(p.driver)))}${my ? '<span class="mini-tag gold">내 예측</span>' : ''}</span>
+            <span class="pred-bar"><i style="width:${(100 * p.votes / total).toFixed(1)}%"></i></span>
+            <span class="prediction-votes">${Number(p.votes)}표</span></div>`;
+    }).join('')}</div>` : '<p class="muted">아직 예측한 사람이 없습니다.</p>';
     el.innerHTML = html;
 }
 
-async function submitVote(idx) {
-    // 버튼은 순번만 넘긴다(이름을 onclick 문자열에 넣으면 작은따옴표에서 깨진다).
-    // 서버가 받는 키는 영문 이름 그대로다.
-    const driverName = (allDrivers[idx] || {}).name;
-    if (!nextRace || !driverName) return;
+// 항목 하나를 골랐다: 같은 드라이버가 다른 포디움 자리에 있으면 그 자리를 비운다(폴은 겹쳐도 된다)
+function pickPrediction(sel) {
+    const key = sel.dataset.predSlot;
+    if (key !== 'pole' && sel.value) {
+        document.querySelectorAll('[data-pred-slot]').forEach(o => {
+            if (o === sel || o.dataset.predSlot === 'pole' || o.value !== sel.value) return;
+            o.value = '';
+            predDraft.picks[o.dataset.predSlot] = '';
+            o.closest('.pred-slot').classList.remove('set');
+        });
+    }
+    predDraft.picks[key] = sel.value;
+    sel.closest('.pred-slot').classList.toggle('set', !!sel.value);
+}
+
+async function savePrediction() {
+    if (!nextRace) return;
+    // 서버가 받는 값은 영문 이름 그대로다. 잠긴 폴은 보내지 않는다(저장된 값이 그대로 남는다)
+    const body = {};
+    document.querySelectorAll('[data-pred-slot]').forEach(s => { if (!s.disabled) body[s.dataset.predSlot] = s.value || null; });
+    if (!body.driver_name) { toast('우승자를 골라 주세요.', 'err'); return; }
     try {
         const res = await fetch(`/api/predictions/${nextRace.year}/${nextRace.round}`, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ driver_name: driverName })
+            body: JSON.stringify(body)
         });
         if (res.ok) {
-            toast(`${ko.driver(driverName)} 우승 예측을 저장했습니다.`, 'ok');
-            loadPredictions();  // 새로고침
-        } else if (res.status === 401) {
-            toast('로그인이 필요합니다.', 'err');
-        } else if (res.status === 409) {
-            toast('예측이 마감되었습니다. 레이스가 시작된 뒤에는 바꿀 수 없습니다.', 'err');
-            loadPredictions();  // 잠긴 화면으로
-        } else if (res.status === 404) {
-            toast('이 레이스는 아직 예측을 받을 수 없습니다.', 'err');
-        } else if (res.status === 429) {
-            toast('요청이 너무 빠릅니다. 잠시 후 다시 시도해 주세요.', 'err');
-        } else {
-            toast('예측을 저장하지 못했습니다.', 'err');
+            toast(`${ko.driver(body.driver_name)} 우승 예측을 저장했습니다.`, 'ok');
+            predDraft = null;
+            loadPredictions();
+            return;
         }
+        const err = (await res.json().catch(() => ({}))).error;
+        if (res.status === 409) {
+            toast(err === 'pole_locked' ? '퀄리파잉이 시작되어 폴 예측은 바꿀 수 없습니다.'
+                : '예측이 마감되었습니다. 레이스가 시작된 뒤에는 바꿀 수 없습니다.', 'err');
+            loadPredictions();  // 잠긴 화면으로
+            return;
+        }
+        toast({ 401: '로그인이 필요합니다.', 404: '이 레이스는 아직 예측을 받을 수 없습니다.',
+                429: '요청이 너무 빠릅니다. 잠시 후 다시 시도해 주세요.' }[res.status]
+            || (err === 'duplicate' ? '한 드라이버를 두 자리에 넣을 수 없습니다.' : '예측을 저장하지 못했습니다.'), 'err');
     } catch (e) {
         console.error("예측 저장 실패:", e);
         toast('예측 저장 중 오류가 발생했습니다.', 'err');
@@ -184,7 +221,10 @@ async function loadLeaderboard() {
     try {
         const d = await (await fetch('/api/predictions/leaderboard' + (lbYear ? '?year=' + lbYear : ''))).json();
         document.getElementById('h-leaderboard').textContent = d.year && d.rows.length ? `${d.year} 예측 리더보드` : '예측 리더보드';
-        const rule = `<p class="muted" style="margin:0 0 var(--s4);">우승자를 맞히면 <b>${Number(d.win_points)}점</b>, 고른 드라이버가 2·3위면 <b>${Number(d.podium_points)}점</b>. 레이스가 끝나면 자동으로 채점됩니다.</p>`;
+        const pt = n => `<b>${Number(n)}점</b>`;
+        const rule = `<ul class="lb-rule">
+            <li>우승자 적중 ${pt(d.win_points)}</li><li>2위 · 3위 적중 각 ${pt(d.exact_points)}</li><li>폴 적중 ${pt(d.pole_points)}</li>
+            <li>자리는 틀렸지만 포디움 ${pt(d.podium_points)}</li><li>1 · 2 · 3위를 순서까지 모두 맞히면 ${pt(d.perfect_bonus)} 추가</li></ul>`;
         if (!d.rows.length) {
             el.innerHTML = rule + '<p class="muted">아직 채점된 예측이 없습니다. 예측한 레이스가 끝나면 여기에 순위가 나옵니다.</p>';
             return;
@@ -195,13 +235,13 @@ async function loadLeaderboard() {
         const row = r => `<tr class="no-link ${r.me ? 'lb-me' : ''}">
             <td><span class="rank-badge ${r.rank <= 3 ? 'r' + Number(r.rank) : ''}">${Number(r.rank)}</span></td>
             <td class="lb-name">${esc(r.name)}${r.me ? '<span class="mini-tag gold">나</span>' : ''}</td>
-            ${statCell(r.hits)}${statCell(r.podiums)}<td class="stat-col lb-played">${Number(r.played)}</td>
+            ${statCell(r.hits)}${statCell(r.podiums, 'lb-played')}${statCell(r.poles, 'lb-played')}<td class="stat-col lb-played">${Number(r.played)}</td>
             <td class="points">${Number(r.points)}<small>pts</small></td>
         </tr>`;
         const mineBelow = d.me && !d.rows.some(r => r.me)
-            ? `<tr class="no-link lb-gap"><td colspan="6">⋯</td></tr>${row(d.me)}` : '';
+            ? `<tr class="no-link lb-gap"><td colspan="7">⋯</td></tr>${row(d.me)}` : '';
         el.innerHTML = rule + years + `<table class="lb-table">
-            <thead><tr><th>순위</th><th>이름</th><th class="stat-col">적중</th><th class="stat-col">포디움</th><th class="stat-col lb-played">참여</th><th>점수</th></tr></thead>
+            <thead><tr><th>순위</th><th>이름</th><th class="stat-col">우승</th><th class="stat-col lb-played">포디움</th><th class="stat-col lb-played">폴</th><th class="stat-col lb-played">참여</th><th>점수</th></tr></thead>
             <tbody>${d.rows.map(row).join('')}${mineBelow}</tbody>
         </table>` + (d.players > d.rows.length ? `<p class="muted" style="margin-top:var(--s3);">참여 ${Number(d.players)}명 중 상위 ${d.rows.length}명</p>` : '');
     } catch (e) {

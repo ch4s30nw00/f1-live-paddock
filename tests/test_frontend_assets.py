@@ -243,3 +243,11 @@ def test_시즌_결산_화면이_이어져_있다():
     assert 'id="tab-recap"' in html and 'data-action="open-recap"' in html
     assert "head === 'recap'" in _js("core.js") and "function renderRecap(" in code
     assert 'data-action="open-recap"' in _js("schedule.js")            # 오프시즌 홈의 띠에서도 연다
+
+
+def test_예측_화면은_네_항목을_서버_이름으로_보낸다():
+    code = _js("community.js")
+    for key in ("driver_name", "second", "third", "pole"):
+        assert f"key: '{key}'" in code
+    assert "function savePrediction(" in code and "function pickPrediction(" in code
+    assert "p.points === 10" not in code          # 합계로 우승 적중을 세면 다른 조합의 10점까지 센다
