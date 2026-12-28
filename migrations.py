@@ -242,6 +242,19 @@ def _v10_prediction_extras(cur):
             cur.execute(f"ALTER TABLE predictions ADD COLUMN {col} TEXT")
 
 
+def _v11_prediction_part_points(cur):
+    """predictions 에 항목별 점수. points 는 이들의 합(+ 포디움 완전 적중 보너스).
+
+    NULL = 그 항목을 고르지 않았거나 아직 채점 전. 합계만으로는 '우승자를 맞혔는지'를 알 수
+    없어서(10점은 여러 조합으로 나온다) 따로 적는다. 예전 예측은 우승자만 있었으므로 그대로 옮긴다.
+    """
+    have = _columns(cur, "predictions")
+    for col in ("points_winner", "points_p2", "points_p3", "points_pole"):
+        if col not in have:
+            cur.execute(f"ALTER TABLE predictions ADD COLUMN {col} INTEGER")
+    cur.execute("UPDATE predictions SET points_winner = points WHERE points_winner IS NULL")
+
+
 # (버전, 설명, 실행함수) — 순서대로 적용된다. 기존 항목 수정 금지, 추가만.
 MIGRATIONS = [
     (1, "기준선: 순위·게시판·사용자·예측 표 + 세션 표 도입", _v1_baseline),
@@ -254,6 +267,7 @@ MIGRATIONS = [
     (8, "post_comments / post_likes: 게시글 댓글과 좋아요", _v8_post_comments_and_likes),
     (9, "driver_photos: 시즌별 자동 수집 드라이버 프로필 사진", _v9_driver_photos),
     (10, "predictions: 2위·3위·폴 예측", _v10_prediction_extras),
+    (11, "predictions: 항목별 점수", _v11_prediction_part_points),
 ]
 
 def latest_version():

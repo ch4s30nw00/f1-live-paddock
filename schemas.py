@@ -131,6 +131,15 @@ class PredictionTally(BaseModel):
     votes: int
 
 
+class PredictionParts(BaseModel):
+    """항목별 점수. None = 고르지 않았거나(폴은) 아직 결과를 모름."""
+    winner: Optional[int] = None
+    second: Optional[int] = None
+    third: Optional[int] = None
+    pole: Optional[int] = None
+    bonus: int = 0                        # 1·2·3위를 순서까지 모두 맞힌 보너스
+
+
 class MyPrediction(BaseModel):
     year: int
     round: int
@@ -140,6 +149,7 @@ class MyPrediction(BaseModel):
     pole: Optional[str] = None
     updated_at: str
     points: Optional[int] = None          # None = 아직 채점 전
+    parts: Optional[PredictionParts] = None
     race_name: str = ""                   # 캐시에 있으면 그랑프리 영문명, 없으면 빈 문자열
 
 
@@ -166,7 +176,8 @@ class LeaderboardRow(BaseModel):
     name: str
     points: int
     hits: int                             # 우승자를 맞힌 횟수
-    podiums: int                          # 고른 드라이버가 2·3위였던 횟수
+    podiums: int                          # 우승 적중 말고, 고른 드라이버가 포디움에 든 횟수
+    poles: int = 0                        # 폴을 맞힌 횟수
     played: int                           # 채점된 예측 수
     me: bool = False
 
@@ -176,6 +187,9 @@ class Leaderboard(BaseModel):
     years: list[int] = []                 # 채점된 예측이 있는 시즌(최신순)
     win_points: int
     podium_points: int
+    exact_points: int = 0
+    pole_points: int = 0
+    perfect_bonus: int = 0
     players: int = 0                      # 그 시즌에 채점된 예측이 있는 사람 수
     rows: list[LeaderboardRow] = []       # 상위권
     me: Optional[LeaderboardRow] = None   # 로그인했고 채점된 예측이 있으면 내 줄(상위권 밖이어도)

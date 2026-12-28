@@ -629,9 +629,12 @@ def get_predictions(year: int, round: int):
     return [{"driver": r["predicted_winner"], "votes": r["count"]} for r in rows]
 
 
-# 예측 점수: 우승자를 맞히면 WIN_POINTS, 고른 드라이버가 2·3위면 PODIUM_POINTS
-WIN_POINTS = 10
-PODIUM_POINTS = 3
+# 예측 점수
+WIN_POINTS = 10          # 우승자를 맞혔다
+EXACT_POINTS = 5         # 2위(3위)를 자리까지 맞혔다
+PODIUM_POINTS = 3        # 고른 드라이버가 포디움에는 들었지만 자리가 다르다
+POLE_POINTS = 5          # 퀄리파잉 1위를 맞혔다
+PERFECT_BONUS = 5        # 1·2·3위를 순서까지 모두 맞혔다
 LEADERBOARD_SIZE = 20
 
 
@@ -710,7 +713,7 @@ def get_my_predictions(request: Request):
     with get_conn() as conn:
         rows = conn.execute("""
             SELECT year, round, predicted_winner, predicted_p2, predicted_p3, predicted_pole,
-                   updated_at, points
+                   updated_at, points, points_winner, points_p2, points_p3, points_pole
             FROM predictions
             WHERE user_id = ?
             ORDER BY year DESC, round DESC
@@ -724,34 +727,61 @@ def get_my_predictions(request: Request):
     return [{"year": r["year"], "round": r["round"], "driver": r["predicted_winner"],
              "second": r["predicted_p2"], "third": r["predicted_p3"], "pole": r["predicted_pole"],
              "updated_at": r["updated_at"], "points": r["points"],
+             "parts": None if r["points"] is None else {
+                 "winner": r["points_winner"], "second": r["points_p2"], "third": r["points_p3"],
+                 "pole": r["points_pole"],
+                 "bonus": r["points"] - sum(r[k] or 0 for k in ("points_winner", "points_p2", "points_p3", "points_pole"))},
              "race_name": names.get((r["year"], r["round"]), "")} for r in rows]
 
 
-def score_predictions(year, rounds):
-    """끝난 레이스의 예측을 채점해 predictions.points 에 적는다. 반환: 점수가 바뀐 예측 수.
+def _score_pick(picks, podium, pole):
+    """예측 하나의 항목별 점수 (순수 함수).
+
+    picks: {"winner", "second", "third", "pole"} 이름 / podium: [1위, 2위, 3위] / pole: 퀄리파잉 1위
+    반환: {"winner", "second", "third", "pole", "total"}. 고르지 않은 항목과 결과를 모르는 폴은 None.
+    """
+    out = {}
+    for i, (key, exact) in enumerate((("winner", WIN_POINTS), ("second", EXACT_POINTS), ("third", EXACT_POINTS))):
+        name = picks.get(key)
+        out[key] = None if not name else exact if name == podium[i] else PODIUM_POINTS if name in podium else 0
+    out["pole"] = None if not picks.get("pole") or not pole else POLE_POINTS if picks["pole"] == pole else 0
+    perfect = all(podium) and [picks.get(k) for k in ("winner", "second", "third")] == list(podium)
+    out["total"] = sum(v or 0 for v in out.values()) + (PERFECT_BONUS if perfect else 0)
+    return out
+
+
+def score_predictions(year, rounds, poles=None):
+    """끝난 레이스의 예측을 채점해 predictions 에 적는다. 반환: 점수가 바뀐 예측 수.
 
     rounds: {"라운드": [1위, 2위, 3위 이름]} (results.season_podiums 의 rounds)
+    poles:  {"라운드": 퀄리파잉 1위 이름} (results.season_poles). 못 받았으면 None — 폴은 전에 매긴
+            점수를 그대로 두고, 다음 동기화에서 다시 본다.
     순위 동기화가 돌 때마다 시즌 전체를 다시 채점한다 — 레이스 뒤 실격·페널티로 결과가
     바뀌면 점수도 따라 바뀌어야 하고, 예측 수가 적어 다시 계산해도 부담이 없다.
     """
     changed = 0
-    with get_conn() as conn:
-        for rnd, podium in rounds.items():
-            first, second, third = (list(podium) + [None, None, None])[:3]
-            if not first:                    # 우승자를 모르면 그 라운드는 채점하지 않는다
+    with get_conn(write=True) as conn:
+        rows = conn.execute("""
+            SELECT id, round, predicted_winner AS winner, predicted_p2 AS second, predicted_p3 AS third,
+                   predicted_pole AS pole, points, points_winner, points_p2, points_p3, points_pole
+            FROM predictions WHERE year = ?
+        """, (year,)).fetchall()
+        for r in rows:
+            podium = (list(rounds.get(str(r["round"])) or []) + [None, None, None])[:3]
+            if not podium[0]:                # 우승자를 모르면 그 라운드는 채점하지 않는다
                 continue
-            cur = conn.execute("""
-                UPDATE predictions SET points = CASE
-                    WHEN predicted_winner = ? THEN ?
-                    WHEN predicted_winner IN (?, ?) THEN ?
-                    ELSE 0 END
-                WHERE year = ? AND round = ? AND points IS NOT (CASE
-                    WHEN predicted_winner = ? THEN ?
-                    WHEN predicted_winner IN (?, ?) THEN ?
-                    ELSE 0 END)
-            """, (first, WIN_POINTS, second or "", third or "", PODIUM_POINTS, year, int(rnd),
-                  first, WIN_POINTS, second or "", third or "", PODIUM_POINTS))
-            changed += cur.rowcount
+            pole = (poles or {}).get(str(r["round"]))
+            s = _score_pick(dict(r), podium, pole)
+            if not pole and r["points_pole"] is not None:
+                s["pole"], s["total"] = r["points_pole"], s["total"] + r["points_pole"]
+            new = (s["total"], s["winner"], s["second"], s["third"], s["pole"])
+            if new == (r["points"], r["points_winner"], r["points_p2"], r["points_p3"], r["points_pole"]):
+                continue
+            conn.execute("""
+                UPDATE predictions SET points = ?, points_winner = ?, points_p2 = ?, points_p3 = ?, points_pole = ?
+                WHERE id = ?
+            """, (*new, r["id"]))
+            changed += 1
     return changed
 
 
@@ -767,8 +797,10 @@ def _leaderboard(sid, year):
         rows = conn.execute("""
             SELECT u.id, u.name,
                    SUM(p.points) AS points,
-                   SUM(p.points = ?) AS hits,
-                   SUM(p.points = ?) AS podiums,
+                   SUM(COALESCE(p.points_winner, 0) = ?) AS hits,
+                   SUM((COALESCE(p.points_winner, 0) = ?) + (COALESCE(p.points_p2, 0) > 0)
+                       + (COALESCE(p.points_p3, 0) > 0)) AS podiums,
+                   SUM(COALESCE(p.points_pole, 0) > 0) AS poles,
                    COUNT(*) AS played
             FROM predictions p JOIN users u ON u.id = p.user_id
             WHERE p.year = ? AND p.points IS NOT NULL
@@ -781,12 +813,13 @@ def _leaderboard(sid, year):
         if i == 0 or r["points"] != rows[i - 1]["points"]:
             rank = i + 1                     # 점수가 같으면 같은 순위(1, 1, 3 …)
         row = {"rank": rank, "name": r["name"], "points": r["points"], "hits": r["hits"],
-               "podiums": r["podiums"], "played": r["played"], "me": bool(u and r["id"] == u["id"])}
+               "podiums": r["podiums"], "poles": r["poles"], "played": r["played"], "me": bool(u and r["id"] == u["id"])}
         if row["me"]:
             mine = row
         if i < LEADERBOARD_SIZE:
             board.append(row)
     return {"year": year, "years": years, "win_points": WIN_POINTS, "podium_points": PODIUM_POINTS,
+            "exact_points": EXACT_POINTS, "pole_points": POLE_POINTS, "perfect_bonus": PERFECT_BONUS,
             "players": len(rows), "rows": board, "me": mine}
 
 

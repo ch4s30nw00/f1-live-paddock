@@ -791,3 +791,68 @@ def test_게시판_검색과_인기순_정렬(app_client, monkeypatch):
     pop2 = client.get("/api/posts", params={"sort": "popular", "limit": 2, "offset": 2})
     assert [x["id"] for x in pop2.json()] == [p2]
     assert pop2.headers["x-has-more"] == "0"
+
+
+# --- 예측 게임: 2위·3위·폴 채점 ----------------------------------------------------
+@pytest.mark.parametrize("picks, parts, total", [
+    ({"winner": "A", "second": "B", "third": "C", "pole": "P"}, (10, 5, 5, 5), 30),      # 전부 적중 + 보너스 5
+    ({"winner": "A", "second": "C", "third": "B", "pole": "X"}, (10, 3, 3, 0), 16),      # 자리가 바뀌면 3점씩
+    ({"winner": "B", "second": "A", "third": "X"}, (3, 3, 0, None), 6),
+    ({"winner": "A"}, (10, None, None, None), 10),                                        # 우승자만 고른 예전 방식
+    ({"winner": "X", "pole": "P"}, (0, None, None, 5), 5),
+])
+def test_항목별_채점(picks, parts, total):
+    import community
+    s = community._score_pick(picks, ["A", "B", "C"], "P")
+    assert (s["winner"], s["second"], s["third"], s["pole"]) == parts and s["total"] == total
+
+
+def test_결과를_모르는_자리는_보너스도_없다():
+    import community
+    s = community._score_pick({"winner": "A", "second": "B"}, ["A", "B", None], None)
+    assert s["total"] == 15 and s["third"] is None
+
+
+def test_폴_결과를_못_받아도_나머지는_채점하고_나중에_더한다(predictor):
+    import community
+    client, post = predictor
+    post(driver_name="Lando Norris", second="Max Verstappen", third="George Russell", pole="Oscar Piastri")
+    assert community.score_predictions(2026, ROUNDS, None) == 1
+    p = client.get("/api/my-predictions").json()[0]
+    assert (p["points"], p["parts"]) == (25, {"winner": 10, "second": 5, "third": 5, "pole": None, "bonus": 5})
+    assert community.score_predictions(2026, ROUNDS, {"1": "Oscar Piastri"}) == 1
+    assert client.get("/api/my-predictions").json()[0]["points"] == 30
+    assert community.score_predictions(2026, ROUNDS, None) == 0          # 다시 실패해도 매긴 폴 점수는 남는다
+    row = client.get("/api/predictions/leaderboard").json()["rows"][0]
+    assert (row["points"], row["hits"], row["podiums"], row["poles"]) == (30, 1, 2, 1)
+
+
+def test_합계가_10점이어도_우승자를_못_맞혔으면_적중이_아니다(predictor):
+    import community
+    client, post = predictor
+    post(driver_name="Oscar Piastri", second="Max Verstappen", third=None, pole="Lando Norris")
+    community.score_predictions(2026, ROUNDS, {"1": "Lando Norris"})
+    body = client.get("/api/predictions/leaderboard").json()
+    assert (body["rows"][0]["points"], body["rows"][0]["hits"], body["rows"][0]["poles"]) == (10, 0, 1)
+    assert (body["exact_points"], body["pole_points"], body["perfect_bonus"]) == (5, 5, 5)
+
+
+def test_퀄리파잉_1위는_라운드마다_한_번만_받는다(monkeypatch):
+    import results
+    files, calls = {}, []
+    monkeypatch.setattr(results, "_res_cache_read", lambda name: files.get(name))
+    monkeypatch.setattr(results, "_res_cache_write", lambda name, data: files.__setitem__(name, data))
+    race = {"round": "1", "QualifyingResults": [{"position": "1", "Driver": {"givenName": "Lando", "familyName": "Norris"}}]}
+
+    def fake(path):
+        calls.append(path)
+        if len(calls) == 1:
+            raise results.JolpicaBusy("429")
+        return {"RaceTable": {"Races": [race, {"round": "2"}]}}
+
+    monkeypatch.setattr(results, "_jolpi", fake)
+    assert results.season_poles(2026, 1) is None and files == {}         # 실패는 저장하지 않는다
+    assert results.season_poles(2026, 1) == {"1": "Lando Norris"}
+    assert results.season_poles(2026, 1) == {"1": "Lando Norris"} and len(calls) == 2
+    results.season_poles(2026, 2)
+    assert len(calls) == 3

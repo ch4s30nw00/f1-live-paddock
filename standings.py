@@ -43,7 +43,7 @@ from db import (
 )
 from log_config import get_logger
 from openf1 import _get as openf1_get, _utcnow
-from results import JOLPICA, season_round_count, season_podiums, current_teams
+from results import JOLPICA, season_round_count, season_podiums, season_poles, current_teams
 from schemas import DriverStanding, ConstructorStanding
 from teams import team_logo
 
@@ -550,7 +550,7 @@ def sync_standings(now=None):
         if podium and podium.get("rounds"):
             try:
                 from community import score_predictions
-                changed = score_predictions(year, podium["rounds"])
+                changed = score_predictions(year, podium["rounds"], season_poles(year, done_round))
                 if changed:
                     log.info("예측 채점: %d건 반영", changed)
             except Exception as e:

@@ -336,6 +336,27 @@ def season_podiums(year, rnd):
     return data
 
 
+def season_poles(year, rnd):
+    """year 시즌 rnd 라운드까지의 퀄리파잉 1위. {"라운드": 이름} — 폴 예측 채점용. 알 수 없으면 None.
+
+    그리드 1번이 아니라 퀄리파잉 결과의 1위다(페널티로 출발 순서가 바뀌어도 예측은 맞은 것).
+    포디움 집계와 따로 받는 이유: 이쪽이 실패해도 우승·포디움 채점은 해야 한다.
+    """
+    name = f"poles_{year}.json"
+    hit = _res_cache_read(name)
+    if isinstance(hit, dict) and hit.get("round") == rnd and isinstance(hit.get("poles"), dict):
+        return hit["poles"]
+    try:
+        races = _jolpi(f"{year}/qualifying/1.json?limit=100")["RaceTable"]["Races"]
+    except Exception as e:
+        log.warning("%s 퀄리파잉 1위 조회 실패(폴 예측은 다음 동기화에서 채점): %s", year, e)
+        return None
+    poles = {str(r["round"]): _drv_name(r["QualifyingResults"][0])
+             for r in races if r.get("round") and r.get("QualifyingResults")}
+    _res_cache_write(name, {"round": rnd, "poles": poles})
+    return poles
+
+
 def current_teams(year, rnd, driver_ids):
     """시즌 중 팀을 옮긴 드라이버들의 '지금 팀'. 반환: {driverId: constructorId}
 

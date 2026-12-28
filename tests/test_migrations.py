@@ -123,3 +123,20 @@ def test_이미_최신이면_건너뛴다(monkeypatch, db_path):
         [(v, desc, _should_not_run) for v, desc, _ in migrations.MIGRATIONS])
     with db.get_conn() as conn:
         assert migrations.run_migrations(conn) == migrations.latest_version()
+
+
+def test_이미_채점된_우승자_예측은_항목별_점수로_옮겨진다(monkeypatch, db_path):
+    """v10 까지의 DB 에는 합계(points)만 있다. 옮기지 않으면 리더보드의 적중 횟수가 0이 된다."""
+    monkeypatch.setattr(db, "DB_PATH", db_path)
+    every = migrations.MIGRATIONS
+    monkeypatch.setattr(migrations, "MIGRATIONS", [m for m in every if m[0] <= 9])
+    _fresh(db_path)
+    with db.get_conn() as conn:
+        conn.execute("INSERT INTO users (id, google_id, name, picture, created_at) VALUES (1,'g','유저','','t')")
+        conn.executemany("""INSERT INTO predictions (user_id, year, round, predicted_winner, created_at, updated_at, points)
+                            VALUES (1, 2026, ?, 'A', 't', 't', ?)""", [(1, 10), (2, 3), (3, None)])
+    monkeypatch.setattr(migrations, "MIGRATIONS", every)
+    _fresh(db_path)
+    with db.get_conn() as conn:
+        rows = conn.execute("SELECT points, points_winner, points_pole FROM predictions ORDER BY round").fetchall()
+    assert [tuple(r) for r in rows] == [(10, 10, None), (3, 3, None), (None, None, None)]
