@@ -236,3 +236,10 @@ def test_챔피언_시나리오_화면은_서버_계산을_그대로_그린다()
     assert 'id="tab-scenario"' in html and "head === 'scenario'" in _js("core.js")
     assert "/api/scenario?" in code and "function renderScenario(" in code
     assert not re.search(r"25,\s*18,\s*15", code)
+
+
+def test_시즌_결산_화면이_이어져_있다():
+    html, code = _index_html(), _js("season.js")
+    assert 'id="tab-recap"' in html and 'data-action="open-recap"' in html
+    assert "head === 'recap'" in _js("core.js") and "function renderRecap(" in code
+    assert 'data-action="open-recap"' in _js("schedule.js")            # 오프시즌 홈의 띠에서도 연다

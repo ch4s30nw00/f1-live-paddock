@@ -147,3 +147,111 @@ function renderScenario() {
         if (back) back.focus({ preventScroll: true });
     }
 }
+
+// ===== 시즌 결산 (#recap[/<연도>]) =====
+const recapCache = {};         // 연도 → 응답
+let recapToken = 0;
+
+function openRecap(year) { navigate('recap' + (year ? '/' + Number(year) : '')); }
+function pickRecapYear(year) { navigate('recap/' + Number(year), { replace: true }); }
+
+async function showRecap(year) {
+    showTab('tab-recap');
+    setPage('시즌 결산');
+    const y = Number.isInteger(year) && year > 2000 ? year : null;
+    const el = document.getElementById('recap-body'), token = ++recapToken;
+    const key = y || 'now';
+    if (recapCache[key]) { renderRecap(recapCache[key]); return restoreScroll(); }
+    el.innerHTML = '<div class="card"><p class="muted">시즌 기록을 모으는 중... (첫 로드는 몇 초 걸릴 수 있어요)</p></div>';
+    try {
+        const res = await fetch('/api/recap' + (y ? '?year=' + y : ''));
+        if (!res.ok) throw new Error(String(res.status));
+        const d = await res.json();
+        recapCache[key] = recapCache[d.year] = d;
+        if (token !== recapToken || !curPath().startsWith('recap')) return;      // 그사이 다른 화면으로 넘어갔다
+        renderRecap(d);
+        restoreScroll();
+    } catch (e) {
+        if (token !== recapToken) return;
+        const msg = { 503: '기록 제공처 호출 제한으로 잠시 기다려야 합니다.', 404: '결산을 볼 수 없는 시즌입니다.' }[e.message];
+        el.innerHTML = `<div class="card"><p class="muted">${msg || '시즌 기록을 불러오지 못했습니다.'}</p>
+            ${e.message === '404' ? '<button class="back-btn" data-action="open-recap">최근 시즌 보기</button>'
+                : '<button class="back-btn" data-action="route">다시 시도</button>'}</div>`;
+    }
+}
+
+// 기록 하나의 상위권: 1위는 크게, 나머지는 한 줄씩
+function recapBoard(title, rows, unit, note = '') {
+    if (!rows || !rows.length) return '';
+    return `<div class="rc-board" style="--team:${teamColor(rows[0].team)}">
+        <h3>${title}</h3>${note ? `<small>${note}</small>` : ''}
+        <ol>${rows.map(x => `<li class="${x.rank === 1 ? 'first' : ''}"><i>${x.rank}</i>
+            <span>${drvLink(x.id, esc(ko.driver(x.name)))}</span><b>${trendNum(x.value)}${unit}</b></li>`).join('')}</ol></div>`;
+}
+
+function recapH2h(t) {
+    const h = t.h2h;
+    if (!h) return '';
+    const [a, b] = h.drivers;
+    return `<div class="h2h-box rc-h2h">
+        <div class="h2h-head"><h3>${teamBadge(t.name, 'sm')}${teamLink(t.name)}</h3><span class="muted">${trendNum(t.points)}점</span></div>
+        <div class="h2h-names"><span>${drvLink(a.id, esc(ko.driver(a.name)))}</span><span>${drvLink(b.id, esc(ko.driver(b.name)))}</span></div>
+        ${cmpBarRow('레이스', h.race[0], h.race[1])}
+        ${cmpBarRow('출발 그리드', h.grid[0], h.grid[1])}
+        ${cmpBarRow('포인트', a.points, b.points, trendNum(a.points), trendNum(b.points))}
+    </div>`;
+}
+
+function renderRecap(d) {
+    const el = document.getElementById('recap-body');
+    document.getElementById('h-recap').textContent = d.year ? `${d.year} 시즌 ${d.finished ? '결산' : '중간 결산'}` : '시즌 결산';
+    if (d.year) setPage(`${d.year} 시즌 결산`);
+    document.getElementById('recap-years').innerHTML = d.years.map(y =>
+        `<button type="button" class="year-chip ${y === d.year ? 'active' : ''}" data-action="pick-recap-year" data-year="${Number(y)}">${Number(y)}</button>`).join('');
+    if (!d.races) {
+        el.innerHTML = '<div class="card"><p class="muted">아직 치른 레이스가 없습니다.</p></div>';
+        return;
+    }
+    const gpLink = (round, name) => `<a class="name-link" href="#results/${Number(d.year)}/${Number(round)}">R${Number(round)}${name ? ' ' + esc(ko.gp(name)) : ''}</a>`;
+    const champ = d.top[0], second = d.top[1], team = d.top_teams[0];
+    const fact = (label, value, sub) => `<div class="fact"><i>${label}</i><b>${value}</b><span>${sub}</span></div>`;
+    const name = x => drvLink(x.id, esc(ko.driver(x.name)));
+    const moments = [];
+    const cb = d.comeback_win, g = d.biggest_gains[0];
+    if (cb) moments.push(fact('가장 뒤에서 출발한 우승', name(cb), `${gpLink(cb.round, cb.gp)} · ${cb.grid}번 그리드 → 1위`));
+    if (g) moments.push(fact('한 경기 최다 순위 상승', name(g), `${gpLink(g.round, g.gp)} · ${g.grid}번 그리드 → ${g.pos}위 (▲${g.gain})`));
+    const streak = (label, s, unit) => { if (s) moments.push(fact(label, `${name(s)} ${s.length}${unit}`, `R${s.from} – R${s.to}`)); };
+    streak('최다 연승', d.win_streak, '연승');
+    streak('최다 연속 포디움', d.podium_streak, '경기');
+    streak('최다 연속 득점', d.points_streak, '경기');
+    const b = d.boards;
+
+    el.innerHTML = `<div class="card">
+        <div class="champ-wrap">
+            <div class="champ clickable" style="--team:${teamColor(champ.team)}" ${drvClick(champ.id)}>
+                ${faceImg(faceOf(champ.id), 'cmp-avatar')}
+                <div class="champ-text"><div class="champ-label">${d.finished ? '드라이버 챔피언' : '드라이버 선두'}</div>
+                <div class="champ-name">${name(champ)}</div>
+                <div class="champ-meta">${teamLink(champ.team)} · ${trendNum(champ.points)}점 · ${champ.wins}승${second ? ` · 2위와 ${trendNum(champ.points - second.points)}점 차` : ''}</div></div>
+            </div>
+            ${team ? `<div class="champ" style="--team:${teamColor(team.name)}">${teamBadge(team.name, 'lg')}
+                <div class="champ-text"><div class="champ-label">${d.finished ? '컨스트럭터 챔피언' : '컨스트럭터 선두'}</div>
+                <div class="champ-name">${teamLink(team.name)}</div><div class="champ-meta">${trendNum(team.points)}점</div></div></div>` : ''}
+        </div>
+        <div class="fact-grid rc-facts">
+            ${fact('치른 경기', `레이스 ${d.races}회`, d.sprints ? `스프린트 ${d.sprints}회` : '스프린트 없음')}
+            ${fact('우승자', `${d.winners}명`, `포디움에 오른 드라이버 ${d.podium_drivers}명`)}
+            ${fact('완주율', d.finish_rate === null ? '-' : d.finish_rate + '%', `점수를 얻은 드라이버 ${d.scorers}명`)}
+        </div>
+    </div>
+    ${moments.length ? `<div class="card"><h2>인상적인 순간</h2><div class="fact-grid rc-facts">${moments.join('')}</div></div>` : ''}
+    <div class="card"><h2>기록 순위</h2><div class="rc-boards">
+        ${recapBoard('우승', b.wins, '회')}${recapBoard('포디움', b.podiums, '회')}
+        ${recapBoard('1번 그리드 출발', b.poles, '회')}${recapBoard('패스티스트 랩', b.fastest, '회')}
+        ${recapBoard('순위 상승', b.gained, '계단', '완주한 레이스에서 그리드보다 올라온 계단의 합')}
+        ${recapBoard('득점한 레이스', b.scored, '회')}${recapBoard('미완주', b.retired, '회')}
+    </div></div>
+    <div class="card"><h2>팀 동료 맞대결</h2>
+        <p class="muted scn-note">팀마다 가장 많이 출전한 두 드라이버가 함께 나온 레이스만 비교합니다.</p>
+        <div class="rc-h2hs">${d.teammates.map(recapH2h).join('')}</div></div>`;
+}

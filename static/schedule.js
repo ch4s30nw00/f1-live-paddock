@@ -96,6 +96,7 @@ function renderHomeSeason() {
         const when = new Date(s.opener.start).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
         parts.push(`<span><i>${s.next_season} 개막전</i> ${esc(ko.country(s.opener.country))} · ${when}</span>`);
     }
+    parts.push(`<button class="more-link" data-action="open-recap" data-year="${Number(s.year)}">${s.year} 결산</button>`);
     parts.push(`<button class="more-link" data-action="go-tab" data-tab="tab-schedule">${s.next_season} 일정</button>`);
     el.innerHTML = parts.join('');
     el.style.display = '';

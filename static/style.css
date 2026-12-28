@@ -811,3 +811,22 @@ tbody tr.picked { background: var(--surface-2); }
     .scn-line { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
     .scn-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* ---------- 시즌 결산 ---------- */
+.rc-years { margin: 0; }
+.rc-facts { margin-bottom: 0; }
+.champ-wrap + .rc-facts { margin-top: var(--s4); }
+.rc-boards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: var(--s3); }
+.rc-board { padding: var(--s4); background: var(--surface-2); border-top: 3px solid var(--team); border-radius: var(--r2); }
+.rc-board h3 { margin: 0 0 var(--s2); font-size: var(--fs-md); color: var(--text-2); }
+.rc-board small { display: block; margin: calc(-1 * var(--s1)) 0 var(--s2); color: var(--text-3); font-size: var(--fs-xs); }
+.rc-board ol { list-style: none; margin: 0; padding: 0; }
+.rc-board li { display: flex; align-items: baseline; gap: var(--s2); padding: 3px 0; color: var(--text-2); font-size: var(--fs-md); }
+.rc-board li i { width: 14px; font-style: normal; color: var(--text-3); font-variant-numeric: var(--num); }
+.rc-board li span { flex: 1; min-width: 0; }
+.rc-board li b { font-variant-numeric: var(--num); }
+.rc-board li.first { color: var(--text); font-size: var(--fs-lg); font-weight: 700; }
+.rc-board li.first b { color: var(--gold); }
+.rc-h2hs { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--s3); }
+.rc-h2h { margin-bottom: 0; }
+.rc-h2h .h2h-head h3 { display: inline-flex; align-items: center; gap: var(--s2); }
