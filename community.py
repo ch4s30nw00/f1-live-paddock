@@ -18,10 +18,11 @@ import secrets
 import requests
 from urllib.parse import urlencode
 from datetime import datetime, timezone, timedelta
-from typing import Optional
+from typing import Annotated, Optional
 
 from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse, JSONResponse
+from pydantic import Field
 
 from db import get_conn, stored_season
 from log_config import get_logger
@@ -31,6 +32,10 @@ from schemas import (PostBody, CommentBody, PredictionBody, PostOut, CommentOut,
 
 log = get_logger(__name__)
 router = APIRouter()
+
+# 주소로 받아 SQL 에 그대로 넘기는 번호. SQLite 정수는 64비트라서 더 큰 수를 넘기면 서버 오류(500)가 난다
+# → 받는 자리에서 422 로 거절한다.
+DbInt = Annotated[int, Field(ge=0, le=2**63 - 1)]
 
 
 def _load_oauth():
@@ -369,7 +374,7 @@ def _like_escape(text):
 
 @router.get("/api/posts", response_model=list[PostOut])
 def get_posts(request: Request, response: Response,
-              before: Optional[int] = None, offset: int = 0,
+              before: Optional[DbInt] = None, offset: DbInt = 0,
               limit: int = POST_PAGE_SIZE, q: str = "", sort: str = "latest"):
     u = _current_user(request)
     uid = u.get("id") if u else None
@@ -387,7 +392,6 @@ def get_posts(request: Request, response: Response,
     with get_conn() as conn:
         total = conn.execute(f"SELECT COUNT(*) FROM posts p {base_where}", params).fetchone()[0]
         if sort_mode == "popular":
-            skip = max(0, offset)
             rows = conn.execute(f"""
                 SELECT p.id, p.author, p.provider, p.content, p.created_at, p.user_id, p.updated_at,
                        (SELECT COUNT(*) FROM post_likes l WHERE l.post_id = p.id) AS likes,
@@ -396,7 +400,7 @@ def get_posts(request: Request, response: Response,
                 {base_where}
                 ORDER BY likes DESC, p.id DESC
                 LIMIT ? OFFSET ?
-            """, [*params, page_limit + 1, skip]).fetchall()
+            """, [*params, page_limit + 1, offset]).fetchall()
         else:
             page_parts = list(where_parts)
             page_params = list(params)
@@ -501,13 +505,13 @@ def _update_post(sid, post_id, content):
 
 
 @router.put("/api/posts/{post_id}")
-async def update_post(post_id: int, body: PostBody, request: Request):
+async def update_post(post_id: DbInt, body: PostBody, request: Request):
     return await asyncio.to_thread(
         _update_post, request.cookies.get("session_id"), post_id, body.content)
 
 
 @router.delete("/api/posts/{post_id}")
-def delete_post(post_id: int, request: Request):
+def delete_post(post_id: DbInt, request: Request):
     u = _current_user(request)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
@@ -524,7 +528,7 @@ def delete_post(post_id: int, request: Request):
 
 # ---- 게시글 좋아요 & 댓글 ----
 @router.post("/api/posts/{post_id}/like")
-def toggle_post_like(post_id: int, request: Request):
+def toggle_post_like(post_id: DbInt, request: Request):
     u = _current_user(request)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
@@ -548,7 +552,7 @@ def toggle_post_like(post_id: int, request: Request):
 
 
 @router.get("/api/posts/{post_id}/comments", response_model=list[CommentOut])
-def get_post_comments(post_id: int, request: Request):
+def get_post_comments(post_id: DbInt, request: Request):
     u = _current_user(request)
     uid = u.get("id") if u else None
     with get_conn() as conn:
@@ -591,13 +595,13 @@ def _create_comment(sid, post_id, content):
 
 
 @router.post("/api/posts/{post_id}/comments")
-async def create_comment(post_id: int, body: CommentBody, request: Request):
+async def create_comment(post_id: DbInt, body: CommentBody, request: Request):
     return await asyncio.to_thread(
         _create_comment, request.cookies.get("session_id"), post_id, body.content)
 
 
 @router.delete("/api/comments/{comment_id}")
-def delete_comment(comment_id: int, request: Request):
+def delete_comment(comment_id: DbInt, request: Request):
     u = _current_user(request)
     if not u:
         return JSONResponse({"error": "login_required"}, status_code=401)
@@ -616,7 +620,7 @@ def delete_comment(comment_id: int, request: Request):
 
 # ---- 예측 게임 ----
 @router.get("/api/predictions/{year}/{round}", response_model=list[PredictionTally])
-def get_predictions(year: int, round: int):
+def get_predictions(year: DbInt, round: DbInt):
     """해당 레이스의 예측 현황 조회"""
     with get_conn() as conn:
         rows = conn.execute("""
@@ -697,7 +701,7 @@ def _save_prediction(sid, year, round, picks):
 
 
 @router.post("/api/predictions/{year}/{round}")
-async def save_prediction(year: int, round: int, body: PredictionBody, request: Request):
+async def save_prediction(year: DbInt, round: DbInt, body: PredictionBody, request: Request):
     """현재 사용자의 예측 저장 (우승자 + 선택: 2위·3위·폴)"""
     picks = {"winner": body.driver_name,
              **{k: getattr(body, k) for k in ("second", "third", "pole") if k in body.model_fields_set}}

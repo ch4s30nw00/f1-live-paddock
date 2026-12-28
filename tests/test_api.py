@@ -856,3 +856,28 @@ def test_퀄리파잉_1위는_라운드마다_한_번만_받는다(monkeypatch):
     assert results.season_poles(2026, 1) == {"1": "Lando Norris"} and len(calls) == 2
     results.season_poles(2026, 2)
     assert len(calls) == 3
+
+
+@pytest.mark.parametrize("method, url", [
+    ("get", "/api/posts?before={n}"),
+    ("get", "/api/posts?sort=popular&offset={n}"),
+    ("put", "/api/posts/{n}"),
+    ("delete", "/api/posts/{n}"),
+    ("post", "/api/posts/{n}/like"),
+    ("get", "/api/posts/{n}/comments"),
+    ("post", "/api/posts/{n}/comments"),
+    ("delete", "/api/comments/{n}"),
+    ("get", "/api/predictions/{n}/1"),
+    ("get", "/api/predictions/2026/{n}"),
+    ("post", "/api/predictions/2026/{n}"),
+])
+def test_DB가_담지_못하는_큰_번호는_서버_오류_대신_거절한다(app_client, method, url):
+    client, server = app_client
+    _login(client, server)
+    body = {"json": {"content": "글", "driver_name": "Lando Norris"}} if method in ("put", "post") else {}
+
+    def ask(n):
+        return getattr(client, method)(url.format(n=n), **body).status_code
+
+    assert ask(2**63) == 422 and ask(-1) == 422
+    assert ask(2**63 - 1) in (200, 404, 409)              # 담을 수 있는 가장 큰 수는 평소대로 답한다
