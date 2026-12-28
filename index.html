@@ -104,6 +104,14 @@
         <div id="compare-body"></div>
     </div>
 
+    <div id="tab-scenario" class="tab-content">
+        <div class="card">
+            <h2>챔피언 시나리오</h2>
+            <p class="muted" style="margin:4px 0 0;">레이스 순위를 바꾸면 누가 챔피언이 되는지 계산합니다. 끝난 시즌도 원하는 시점으로 되감아 볼 수 있어요.</p>
+        </div>
+        <div id="scenario-body"></div>
+    </div>
+
     <div id="tab-live" class="tab-content">
             <div class="card">
                 <h2 id="live-title">타이밍 보드</h2>
@@ -213,7 +221,7 @@
             <div class="trend-wrap" id="trend-wrap-drivers"></div>
         </div>
         <div class="card">
-            <h2><span id="h-drivers">드라이버 챔피언십 순위</span><button type="button" class="more-link" data-action="open-compare">1:1 비교</button></h2>
+            <h2 class="h-links"><span id="h-drivers">드라이버 챔피언십 순위</span><button type="button" class="more-link" data-action="open-compare">1:1 비교</button><button type="button" class="more-link" data-action="open-scenario">챔피언 시나리오</button></h2>
             <table>
                 <thead><tr><th>순위</th><th class="stand-num">번호</th><th>이름</th><th class="stand-team">팀</th><th class="stat-col stand-stat">우승</th><th class="stat-col stand-stat">포디움</th><th>포인트</th></tr></thead>
                 <tbody id="driver-table"></tbody>
@@ -367,6 +375,7 @@
 <script src="/static/live.js"></script>
 <script src="/static/results.js"></script>
 <script src="/static/schedule.js"></script>
+<script src="/static/season.js"></script>
 <script src="/static/community.js"></script>
 <script src="/static/app.js"></script>
 

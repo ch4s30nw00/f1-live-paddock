@@ -28,6 +28,8 @@ const CLICK_ACTIONS = {
     'open-team': d => openTeam(d.team),
     'open-compare': d => openCompare(d.driver),
     'swap-compare': () => swapCompare(),
+    'open-scenario': () => openScenario(),
+    'scn-reset': d => scnReset(Number(d.round) || 0),
     'pick-compare-year': d => pickCompareYear(Number(d.year)),
     'pick-driver-year': d => {
         pickDriverYear(Number(d.year));
@@ -88,6 +90,8 @@ document.addEventListener('change', e => {
     if (id === 'replay-select') onSelectChange();
     else if (id === 'tel-a' || id === 'tel-b') telPick();
     else if (id === 'cmp-a' || id === 'cmp-b') onComparePick();
+    else if (id === 'scn-after') navigate('scenario/' + Number(e.target.value), { replace: true });
+    else if (e.target && e.target.dataset && e.target.dataset.scnPick) scnPick(e.target);
 });
 
 document.addEventListener('input', e => {

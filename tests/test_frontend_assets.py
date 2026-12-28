@@ -9,7 +9,7 @@ import re
 
 from conftest import REPO_ROOT
 
-JS_MODULES = ("core.js", "standings.js", "live.js", "results.js", "schedule.js", "community.js", "app.js")
+JS_MODULES = ("core.js", "standings.js", "live.js", "results.js", "schedule.js", "season.js", "community.js", "app.js")
 
 
 def _index_html():
@@ -228,3 +228,11 @@ def test_공유_미리보기와_PWA_매니페스트가_유효하다():
     assert manifest["icons"]
     for icon in manifest["icons"]:
         assert (REPO_ROOT / icon["src"].lstrip("/")).is_file(), icon["src"]
+
+
+def test_챔피언_시나리오_화면은_서버_계산을_그대로_그린다():
+    """점수표를 화면에도 두면 규정이 바뀔 때 서버와 어긋난다 → 계산은 /api/scenario 한 곳에서만."""
+    html, code = _index_html(), _js("season.js")
+    assert 'id="tab-scenario"' in html and "head === 'scenario'" in _js("core.js")
+    assert "/api/scenario?" in code and "function renderScenario(" in code
+    assert not re.search(r"25,\s*18,\s*15", code)

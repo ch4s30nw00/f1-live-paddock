@@ -783,3 +783,31 @@ tbody tr.picked { background: var(--surface-2); }
 .kbd-hint { margin: var(--s2) 0 0; color: var(--text-3); font-size: var(--fs-xs); line-height: 1.6; }
 .kbd-hint kbd { display: inline-block; background: var(--surface-2); border: 1px solid var(--border-2); border-radius: 3px; padding: 0 5px; font-family: inherit; font-size: var(--fs-2xs); color: var(--text-2); margin: 0 1px; }
 @media (max-width: 640px) { .kbd-hint { display: none; } }
+
+/* ---------- 챔피언 시나리오 ---------- */
+.more-link + .more-link { margin-left: 0; }
+@media (max-width: 640px) {           /* 제목 옆에 링크가 둘이면 제목이 쪼개진다 → 링크를 다음 줄로 */
+    .h-links { flex-wrap: wrap; row-gap: var(--s1); }
+    .h-links > span { flex: 1 1 100%; }
+    .h-links > span + .more-link { margin-left: calc(-1 * var(--s2)); }
+}
+.scn-verdict { display: flex; align-items: center; gap: var(--s4); margin: var(--s4) 0; padding: var(--s4); background: var(--surface-2); border-left: 3px solid var(--team); border-radius: var(--r2); }
+.scn-verdict i { display: block; font-style: normal; font-size: var(--fs-sm); color: var(--text-3); font-weight: 600; }
+.scn-verdict b { display: block; font-size: var(--fs-xl); line-height: 1.3; }
+.scn-verdict span { color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); }
+.scn-note { margin: var(--s3) 0; font-size: var(--fs-sm); }
+.scn-round { padding: var(--s3) 0; border-top: 1px solid var(--border); }
+.scn-gp { display: flex; align-items: center; gap: var(--s2); min-height: 28px; margin-bottom: var(--s2); }
+.scn-gp small { color: var(--text-3); }
+.scn-gp .btn-ghost { margin-left: auto; }
+.scn-line { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: var(--s2); margin-bottom: var(--s2); }
+.scn-line > i { font-style: normal; font-size: var(--fs-sm); color: var(--text-3); }
+.scn-cells { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s2); }
+.scn-cell { display: flex; align-items: center; gap: var(--s2); min-width: 0; padding: var(--s1) var(--s2); background: var(--surface-2); border: 1px solid var(--border); border-left: 3px solid var(--team); border-radius: var(--r1); }
+.scn-cell.set { border-color: var(--gold); border-left-color: var(--team); }
+.scn-cell span { flex: 0 0 auto; font-size: var(--fs-sm); font-weight: 700; color: var(--text-2); }
+.scn-cell .tel-select { flex: 1; min-width: 0; width: 100%; }
+@media (max-width: 640px) {
+    .scn-line { grid-template-columns: minmax(0, 1fr); gap: var(--s1); }
+    .scn-cells { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

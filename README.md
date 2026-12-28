@@ -29,6 +29,7 @@ FastAPI + SQLite + 바닐라 JS로 만들었고, 외부 F1 데이터 API(OpenF1,
 |---|---|
 | 드라이버 상세 · 1:1 비교 | 순위표·라인업·결과표에서 드라이버를 누르면 열리는 페이지(`#driver/<id>`). 통산 기록(챔피언·출전·우승·포디움·폴), 시즌별 요약과 라운드별 결과(예선·그리드·결과·스프린트·패스티스트 랩), 데뷔부터의 시즌 이력. **드라이버 1:1 비교**(`#compare/<idA>/<idB>`)에서는 원하는 두 드라이버의 통산 기록과 공통 시즌 레이스·퀄리파잉 맞대결을 나란히 비교한다 |
 | 팀 상세 | 컨스트럭터 순위·홈·드라이버 페이지에서 팀을 누르면 열리는 페이지(`#team/<id>`). 통산 기록(컨스트럭터 챔피언·출전·우승·포디움·폴), 현재 드라이버, 시즌별 요약(원투 피니시 포함)과 **팀 동료 맞대결(H2H)**, 드라이버별 성적, 라운드별 두 대의 결과, 1958년부터의 시즌 이력. 이력은 기록 제공처의 호출 제한에 걸려도 화면이 알아서 이어 받는다 |
+| 챔피언 시나리오 | 드라이버 순위 화면에서 여는 계산기(`#scenario/<기준 라운드>`). 레이스 순위를 바꾸면 최종 점수와 챔피언이 어떻게 달라지는지 보여 준다. 남은 최대 점수와 동점 규정까지 따져 역전 가능 여부를 표시하고, 끝난 시즌은 챔피언이 확정되기 직전으로 되감아 시작한다 |
 | 화면별 주소 | 탭과 세부 화면마다 주소가 있어 새로고침·뒤로 가기·링크 공유가 됩니다 — `#results/2026/23/qualifying`(연도/라운드/세션), `#schedule/2026`, `#drivers`, `#driver/<id>`, `#team/<id>`, `#community` 등. 서버 설정 없이 되도록 해시를 씁니다 |
 | 팀 로고 | `static/images/teams/<팀 id>.svg`(webp·png 가능) 파일을 원래 색 그대로 팀 이름 앞에 보여 주고, 파일이 없는 팀은 팀 컬러 사각형으로 표시한다. 넣는 법과 들어 있는 파일의 출처는 [static/images/teams/README.md](static/images/teams/README.md) |
 | 한국어 표기 | 드라이버·팀·그랑프리·서킷·세션 이름을 화면에서 한국어로 바꿔 보여 준다(`static/ko.js`) |
@@ -195,7 +196,7 @@ OpenF1 무료 티어는 라이브 세션 중 401을 반환합니다. 그래서 �
 | `f1feed.py` · `openf1.py` | F1 공식 SignalR 수신기 / OpenF1 호출 헬퍼 |
 | `db.py` · `migrations.py` · `schemas.py` | SQLite 접근 계층 / 스키마 버전 관리 / 요청·응답 모델(Pydantic) |
 | `index.html` · `static/style.css` · `static/ko.js` · `static/images/` | 프런트엔드 마크업 / 스타일시트 / 한국어 표기 사전 / 드라이버 사진·팀 로고 |
-| `static/{core,standings,live,results,schedule,community,app}.js` | 기능별 프런트엔드 스크립트 모듈과 중앙 이벤트 위임(인라인 스크립트 없음) |
+| `static/{core,standings,live,results,schedule,season,community,app}.js` | 기능별 프런트엔드 스크립트 모듈과 중앙 이벤트 위임(인라인 스크립트 없음) |
 | `static/onboard3d.js` | 3D 온보드 그리기(WebGL2). 3D 를 켤 때만 내려받는다 |
 | `data/driver_profiles.json` | 시즌별 드라이버 프로필(차량 모델·소개) |
 | `build_live_replay.py` · `build_recordings.py` | 다시보기 데이터 생성 |
