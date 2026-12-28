@@ -52,6 +52,37 @@ function drvPhotoForYear(d, year) {
     return (d && d.image_url) || '/static/images/default.svg';
 }
 
+function drvSeasonTeam(d, year) {
+    if (!d || !year) return null;
+    const s = drvSeasons[d.id + '_' + year];
+    if (s && s.teams && s.teams.length) return s.teams[s.teams.length - 1];
+    if (drvHistory && drvHistory !== 'fail' && drvHistory.seasons) {
+        const h = drvHistory.seasons.find(x => x.year === year);
+        if (h && h.teams && h.teams.length) return h.teams[h.teams.length - 1];
+    }
+    return null;
+}
+
+function drvHeroState(d, year) {
+    const curYear = (SEASON && SEASON.year) || drvDefault;
+    const isPast = Boolean(year && curYear && year !== curYear);
+    const seasonTeam = drvSeasonTeam(d, year);
+    const activeTeam = (isPast && seasonTeam) ? seasonTeam : (d.team || seasonTeam);
+    const activeTeamId = (activeTeam && activeTeam === d.team && d.team_id) ? d.team_id : teamIdOf(activeTeam);
+    const teamName = activeTeam ? esc(ko.team(activeTeam)) : '';
+    let teamHtml = '';
+    if (activeTeam) {
+        const btn = TEAM_ID.test(activeTeamId || '') ? `<button class="link-btn" ${teamClick(activeTeamId)}>${teamName}</button>` : teamName;
+        const suffix = (isPast || d.on_grid === false) && year
+            ? ` · <span class="mini-tag">${Number(year)} 시즌</span>`
+            : (d.number ? ` · #${Number(d.number)}` : '');
+        teamHtml = `${teamBadge(activeTeam)}<span>${btn}${suffix}</span>`;
+    } else if (d.on_grid === false) {
+        teamHtml = '<span>현재 그리드에 없는 드라이버</span>';
+    }
+    return { team: activeTeam, teamHtml, photoUrl: drvPhotoForYear(d, year) };
+}
+
 function drvHeroHtml(d, year = null) {
     const name = ko.driver(d.name);
     const sub = [name !== d.name ? d.name : '', d.code || ''].filter(Boolean).join(' · ');
@@ -66,18 +97,12 @@ function drvHeroHtml(d, year = null) {
         }
     }
     if (d.car_model) facts.push(`<span><i>머신</i>${esc(d.car_model)}</span>`);
-    // 팀 이름을 누르면 팀 페이지로 (순위표에서 온 정보에는 팀 id 가 없어 이름으로 찾는다)
-    const teamId = d.team_id || teamIdOf(d.team);
-    const teamName = d.team ? esc(ko.team(d.team)) : '';
-    const team = d.team
-        ? `${TEAM_ID.test(teamId || '') ? `<button class="link-btn" ${teamClick(teamId)}>${teamName}</button>` : teamName}${d.number ? ' · #' + Number(d.number) : ''}`
-        : (d.on_grid === false ? '현재 그리드에 없는 드라이버' : '');
-    const photoUrl = drvPhotoForYear(d, year);
-    return `<div class="card drv-hero" style="--team:${teamColor(d.team)}">
-        <img class="drv-photo" src="${esc(photoUrl)}" alt=""
+    const st = drvHeroState(d, year);
+    return `<div class="card drv-hero" id="drv-hero" style="--team:${teamColor(st.team)}">
+        <img class="drv-photo" src="${esc(st.photoUrl)}" alt=""
              data-fallback-src="/static/images/default.svg">
         <div class="drv-id">
-            ${team ? `<div class="drv-team">${d.team ? teamBadge(d.team) : ''}<span>${team}</span></div>` : ''}
+            <div class="drv-team" id="drv-hero-team"${st.teamHtml ? '' : ' hidden'}>${st.teamHtml}</div>
             <div class="drv-name">${esc(name)}</div>
             ${sub ? `<div class="drv-en">${esc(sub)}</div>` : ''}
             ${facts.length ? `<div class="drv-facts">${facts.join('')}</div>` : ''}
@@ -85,6 +110,21 @@ function drvHeroHtml(d, year = null) {
             ${DRV_ID.test(d.id || '') ? `<div class="drv-actions"><button type="button" class="btn-ghost" data-action="open-compare" data-driver="${esc(d.id)}">다른 드라이버와 비교</button></div>` : ''}
         </div>
     </div>`;
+}
+
+function updateDriverHero() {
+    const d = drvCur;
+    const hero = document.getElementById('drv-hero');
+    if (!d || !hero) return;
+    const st = drvHeroState(d, drvYear);
+    hero.style.setProperty('--team', teamColor(st.team));
+    const photo = hero.querySelector('.drv-photo');
+    if (photo && photo.getAttribute('src') !== st.photoUrl) photo.setAttribute('src', st.photoUrl);
+    const teamEl = document.getElementById('drv-hero-team');
+    if (teamEl) {
+        teamEl.innerHTML = st.teamHtml;
+        teamEl.hidden = !st.teamHtml;
+    }
 }
 
 // year: 주소의 연도. 없거나 뛰지 않은 해면 기본 시즌
@@ -221,11 +261,7 @@ async function setDriverYear(year) {
     if (!d) return;
     drvYear = year;
     const key = d.id + '_' + year, token = drvToken;
-    const photo = document.querySelector('#driver-page .drv-photo');
-    if (photo) {
-        const nextSrc = drvPhotoForYear(d, year);
-        if (photo.getAttribute('src') !== nextSrc) photo.setAttribute('src', nextSrc);
-    }
+    updateDriverHero();
     renderDriverSeason();
     renderDriverHistory();                                // 고른 시즌 줄 표시
     if (drvSeasons[key]) return;
@@ -233,7 +269,10 @@ async function setDriverYear(year) {
         const res = await fetch(`/api/drivers/${d.id}/seasons/${year}`);
         drvSeasons[key] = res.ok ? await res.json() : null;
     } catch (e) { drvSeasons[key] = null; }
-    if (token === drvToken && drvYear === year) renderDriverSeason();
+    if (token === drvToken && drvYear === year) {
+        updateDriverHero();
+        renderDriverSeason();
+    }
     if (drvSeasons[key] === null) delete drvSeasons[key];  // 실패는 기억하지 않는다 → 다시 누르면 재시도
 }
 
@@ -251,6 +290,7 @@ async function loadDriverHistory(id, token, tries = 0) {
         setTimeout(() => { if (token === drvToken) loadDriverHistory(id, token, tries + 1); }, delay);
     }
     drvHistory = h;
+    updateDriverHero();
     renderDriverHistory();
     if (curPath().startsWith('driver/')) restoreScroll();
 }
@@ -1072,14 +1112,18 @@ function renderCompare() {
     const { a, b, year, shared_years: shared, h2h } = d;
     setPage(`${ko.driver(a.name)} vs ${ko.driver(b.name)}`);
 
-    const card = (p, side) => `
-        <div class="cmp-card ${side}" style="--team:${teamColor(p.team)}">
+    const card = (p, side) => {
+        const sTeams = (p.season && p.season.teams) || [];
+        const showTeam = (year && sTeams.length) ? sTeams[sTeams.length - 1] : p.team;
+        return `
+        <div class="cmp-card ${side}" style="--team:${teamColor(showTeam)}">
             ${faceImg(drvPhotoForYear(p, year), 'cmp-avatar')}
             <div class="cmp-info">
                 <div class="cmp-name">${drvLink(p.id, esc(ko.driver(p.name)))}</div>
-                <div class="cmp-sub">${p.team ? teamLink(p.team) : '현재 그리드 외'}${p.number ? ` · #${Number(p.number)}` : ''}</div>
+                <div class="cmp-sub">${showTeam ? `${teamBadge(showTeam, 'sm')}${teamLink(showTeam)}` : '현재 그리드 외'}${p.number ? ` · #${Number(p.number)}` : ''}</div>
             </div>
         </div>`;
+    };
 
     const ca = a.career || {}, cb = b.career || {};
     const careerHtml = `<div class="card">

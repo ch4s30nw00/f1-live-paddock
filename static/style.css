@@ -503,10 +503,11 @@ tbody tr.cut-row td { padding: 3px var(--s2); background: var(--surface-2); colo
 .home-stand-row .points { order: 3; }
 .home-gp-sub { color: var(--text-3); font-size: var(--fs-md); margin: -8px 0 var(--s3); }
 /* ---------- 드라이버 상세 ---------- */
-.drv-hero { display: flex; gap: var(--s6); align-items: center; }
+.drv-hero { display: flex; gap: var(--s6); align-items: center; border-top: 3px solid var(--team); transition: border-color .2s; }
 .drv-photo { width: 168px; height: 168px; flex: 0 0 auto; border-radius: var(--r3); object-fit: cover; object-position: center top; background: var(--surface-2); }
 .drv-id { min-width: 0; }
 .drv-team { display: flex; align-items: center; gap: var(--s2); color: var(--text-2); font-size: var(--fs-md); font-weight: 600; }
+.drv-team .mini-tag { margin-left: 0; }
 .drv-name { font-size: var(--fs-2xl); font-weight: 800; letter-spacing: -.6px; line-height: 1.2; margin: var(--s1) 0; word-break: keep-all; }
 .drv-en { color: var(--text-3); font-size: var(--fs-md); }
 .drv-facts { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s5); margin-top: var(--s3); color: var(--text-2); font-size: var(--fs-md); font-variant-numeric: var(--num); }
@@ -750,12 +751,14 @@ tbody tr.picked { background: var(--surface-2); }
 .cmp-avatar { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; object-position: center top; background: var(--surface-3); flex: 0 0 auto; }
 .cmp-info { min-width: 0; }
 .cmp-name { font-size: var(--fs-lg); font-weight: 800; color: var(--text); }
-.cmp-sub { font-size: var(--fs-sm); color: var(--text-3); margin-top: 2px; }
+.cmp-sub { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: var(--fs-sm); color: var(--text-3); margin-top: 2px; }
+.cmp-card.right .cmp-sub { justify-content: flex-end; }
 .cmp-vs-badge { font-weight: 900; font-style: italic; font-size: var(--fs-lg); color: var(--text-3); }
 @media (max-width: 640px) {
     .cmp-versus { grid-template-columns: 1fr; gap: var(--s2); }
     .cmp-vs-badge { text-align: center; font-size: var(--fs-sm); }
     .cmp-card.right { flex-direction: row; text-align: left; }
+    .cmp-card.right .cmp-sub { justify-content: flex-start; }
 }
 .h2h-box { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); padding: var(--s4); margin-bottom: var(--s5); }
 .h2h-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s2); flex-wrap: wrap; margin-bottom: var(--s3); }
