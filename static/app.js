@@ -116,6 +116,9 @@ document.addEventListener('input', e => {
 
 document.addEventListener('keydown', e => {
     const t = e.target;
+    // 한글을 조합하는 중의 Enter 는 글자를 확정하는 것이지 등록이 아니다. 맥에서는 이어서 진짜 Enter 가
+    // 한 번 더 와서 두 번 보내게 된다. (사파리는 그 순간 isComposing 이 이미 꺼져 있어 keyCode 229 로 안다)
+    if (e.isComposing || e.keyCode === 229) return;
     if (e.key === 'Enter' && t && t.dataset && t.dataset.commentInput) {
         e.preventDefault();
         submitComment(Number(t.dataset.commentInput));

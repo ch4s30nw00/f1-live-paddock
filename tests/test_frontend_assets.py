@@ -280,3 +280,10 @@ def test_알림이_다루는_세션_이름이_일정과_같다():
     assert {"Race", "Qualifying", "Sprint", "Sprint Qualifying"} <= names
     for name in names:
         assert re.search(rf"['\"]{name}['\"]\s*:", _js("ko.js")), f"ko.js 에 없는 세션 이름: {name}"
+
+
+def test_한글을_조합하는_중의_엔터로는_댓글을_보내지_않는다():
+    code = _js("app.js")
+    handler = code[code.index("addEventListener('keydown'"):]
+    guard, send = handler.index("e.isComposing || e.keyCode === 229"), handler.index("submitComment(")
+    assert guard < send

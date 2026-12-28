@@ -458,10 +458,13 @@ async function toggleComments(postId) {
     }
 }
 
+const commentSending = new Set();       // 답을 기다리는 글 번호. 그동안 다시 눌러도 또 보내지 않는다
 async function submitComment(postId) {
+    if (commentSending.has(postId)) return;
     const input = document.getElementById(`cmt-input-${postId}`);
     const content = ((input && input.value) || '').trim();
     if (!content) return;
+    commentSending.add(postId);
     try {
         const res = await fetch(`/api/posts/${Number(postId)}/comments`, {
             method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -482,7 +485,7 @@ async function submitComment(postId) {
         if (btn) btn.innerHTML = `댓글 <span>${Number((item && item.comment_count) || postComments[postId].length)}</span>`;
         renderComments(postId);
         toast('댓글을 등록했습니다.', 'ok');
-    } catch (e) { toast('댓글 등록 중 오류가 발생했습니다.', 'err'); }
+    } catch (e) { toast('댓글 등록 중 오류가 발생했습니다.', 'err'); } finally { commentSending.delete(postId); }
 }
 
 async function deleteComment(postId, commentId, mine = true) {
