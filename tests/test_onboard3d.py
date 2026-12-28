@@ -100,16 +100,17 @@ def _table(name, close):
 
 
 def test_화면의_시점_버튼이_그리기_코드에_모두_있다():
-    html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+    live_js = (REPO_ROOT / "static" / "live.js").read_text(encoding="utf-8")
     js = JS
-    cams = re.findall(r"\['(\w+)', '[^']+'\]", re.search(r"const OB_CAMS = (\[.*?\]\]);|const OB_CAMS = (.*?);", html).group(0))
+    cams = re.findall(r"\['(\w+)', '[^']+'\]", re.search(r"const OB_CAMS = (\[.*?\]\]);|const OB_CAMS = (.*?);", live_js).group(0))
     defined = set(re.findall(r"^        (\w+): \{ eye:", js, re.M))
     assert len(cams) == 6 and set(cams) == defined
 
 
 def test_3D_코드는_켤_때만_불러오고_외부_주소를_쓰지_않는다():
     html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
-    assert "s.src = '/static/onboard3d.js'" in html and '<script src="/static/onboard3d.js"' not in html
+    live_js = (REPO_ROOT / "static" / "live.js").read_text(encoding="utf-8")
+    assert "s.src = '/static/onboard3d.js'" in live_js and '<script src="/static/onboard3d.js"' not in html
     js = (REPO_ROOT / "static" / "onboard3d.js").read_text(encoding="utf-8")
     assert "http" not in js and "import " not in js
 

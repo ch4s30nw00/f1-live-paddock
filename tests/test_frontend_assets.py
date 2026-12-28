@@ -1,28 +1,68 @@
-"""프런트엔드 정적 자원 점검.
+"""프런트엔드 정적 자원·모듈·CSP 준수 점검.
 
-index.html 은 빌드 과정이 없는 단일 파일이라, 참조하는 파일이 빠져도 서버는 멀쩡히
-뜨고 브라우저에서만 조용히 깨진다. 그래서 "참조한 파일이 저장소에 실제로 있는지"만
-여기서 확인한다. (conftest 가 작업 디렉터리를 임시 폴더로 옮기므로 저장소 경로로 직접 본다.)
+index.html 은 빌드 과정 없이 static/ 의 스타일시트와 기능별 JS 모듈을 불러온다.
+참조 파일이 빠지거나, 인라인 스크립트·핸들러가 다시 섞여 엄격한 CSP(script-src 'self')에서
+막히지 않는지, 모든 data-action 이 중앙 위임 표에 연결되어 있는지를 여기서 확인한다.
+(conftest 가 작업 디렉터리를 임시 폴더로 옮기므로 저장소 경로로 직접 본다.)
 """
 import re
 
 from conftest import REPO_ROOT
+
+JS_MODULES = ("core.js", "standings.js", "live.js", "results.js", "schedule.js", "community.js", "app.js")
 
 
 def _index_html():
     return (REPO_ROOT / "index.html").read_text(encoding="utf-8")
 
 
+def _style_css():
+    return (REPO_ROOT / "static" / "style.css").read_text(encoding="utf-8")
+
+
+def _js(name):
+    return (REPO_ROOT / "static" / name).read_text(encoding="utf-8")
+
+
+def _all_js():
+    return "\n".join(_js(name) for name in JS_MODULES)
+
+
 def test_index가_참조하는_static_파일이_존재한다():
     refs = set(re.findall(r'(?:src|href)="(/static/[^"$]+)"', _index_html()))
-    assert "/static/ko.js" in refs                       # 한국어 표기 사전
+    assert {"/static/style.css", "/static/ko.js", "/static/core.js", "/static/app.js"} <= refs
     missing = [r for r in refs if not (REPO_ROOT / r.lstrip("/")).is_file()]
     assert not missing, f"index.html 이 참조하지만 없는 파일: {missing}"
 
 
+def test_인라인_스크립트와_스타일과_이벤트_속성이_없다():
+    """엄격한 CSP(script-src 'self', style-src-elem 'self') 아래에서 막힐 인라인 코드를 금지한다."""
+    html = _index_html()
+    assert "<style" not in html, "index.html 에 인라인 <style> 이 남아 있다"
+    inline_scripts = re.findall(r"<script(?![^>]*\bsrc=)[^>]*>", html)
+    assert not inline_scripts, f"index.html 에 인라인 <script> 가 남아 있다: {inline_scripts}"
+    assert not re.search(r"\bon[a-z]+\s*=", html), "index.html 에 인라인 이벤트 속성(on*=)이 남아 있다"
+
+    for name in JS_MODULES:
+        src = _js(name)
+        assert not re.search(r'\bon(?:click|change|input|error|keydown|mousemove|mouseleave|focusin|focusout)\s*=\s*"', src), \
+            f"static/{name} 의 HTML 템플릿에 인라인 이벤트 속성이 남아 있다"
+
+
+def test_모든_data_action이_이벤트_위임_표에_등록돼_있다():
+    """오타나 빠뜨린 액션 때문에 버튼이 조용히 먹통이 되는 일을 막는다."""
+    app_js = _js("app.js")
+    table = re.search(r"const CLICK_ACTIONS = \{(.*?)\n\};", app_js, re.S)
+    assert table, "CLICK_ACTIONS 를 찾지 못함"
+    registered = set(re.findall(r"'([a-z0-9-]+)':", table.group(1)))
+
+    used = set(re.findall(r'data-action="([a-z0-9-]+)"', _index_html() + "\n" + _all_js()))
+    assert used and used <= registered, f"미등록 data-action: {used - registered}"
+
+
 def test_탭_버튼마다_대응하는_탭이_있다():
     html = _index_html()
-    buttons = re.findall(r"""class="tab-btn[^"]*" onclick="switchTab\('([^']+)'\)""", html)
+    buttons = re.findall(r'class="tab-btn[^"]*" data-action="switch-tab" data-tab="([^"]+)"', html)
     assert buttons and buttons[0] == "tab-home"           # 첫 화면은 홈
     for tab in buttons:
         assert f'id="{tab}"' in html, f"{tab} 버튼은 있는데 탭 본문이 없음"
@@ -31,8 +71,8 @@ def test_탭_버튼마다_대응하는_탭이_있다():
 def test_탭마다_주소가_있다():
     """메뉴의 모든 탭이 라우팅 표(TAB_PATH)에 있어야 주소로 열 수 있다. 주소는 서로 달라야 한다."""
     html = _index_html()
-    buttons = re.findall(r"""class="tab-btn[^"]*" onclick="switchTab\('([^']+)'\)""", html)
-    table = re.search(r"const TAB_PATH = \{(.*?)\};", html, re.S)
+    buttons = re.findall(r'class="tab-btn[^"]*" data-action="switch-tab" data-tab="([^"]+)"', html)
+    table = re.search(r"const TAB_PATH = \{(.*?)\};", _js("core.js"), re.S)
     assert table, "TAB_PATH 를 찾지 못함"
     paths = dict(re.findall(r"'(tab-[a-z]+)':\s*'([a-z]*)'", table.group(1)))
     assert set(buttons) == set(paths), "메뉴 버튼과 TAB_PATH 가 어긋남"
@@ -44,17 +84,17 @@ def test_탭마다_주소가_있다():
 
 def test_상세_화면은_메뉴에_없어도_탭과_주소가_있다():
     """드라이버·팀 상세는 메뉴 버튼이 없다 → 탭 영역과 route() 의 주소 처리가 따로 있어야 열린다."""
-    html = _index_html()
+    html, core = _index_html(), _js("core.js")
     for kind in ("driver", "team"):
         assert f'<div id="tab-{kind}" class="tab-content">' in html
-        assert re.search(rf"head === '{kind}' && \w+\.test\(parts\[1\]", html), f"route() 가 #{kind}/<id> 를 모른다"
+        assert re.search(rf"head === '{kind}' && \w+\.test\(parts\[1\]", core), f"route() 가 #{kind}/<id> 를 모른다"
 
 
 # --- 화면 이동 ---------------------------------------------------------------
 def test_뒤로_가기_버튼은_하나이고_탭_바깥에_있다():
     """상세 화면마다 따로 두면 위치와 동작이 어긋난다 → 머리글 바로 아래 하나를 같이 쓴다."""
     html = _index_html()
-    assert html.count('id="back-btn"') == 1 and html.count('onclick="goBack()"') == 1
+    assert html.count('id="back-btn"') == 1 and html.count('data-action="go-back"') == 1
     assert html.index("</header>") < html.index('id="back-btn"') < html.index('id="tab-home"')
     assert "돌아가기</button>" not in html and "시즌 목록</button>" not in html
 
@@ -69,15 +109,15 @@ def test_팀_이름은_링크로_그린다():
     화면에 팀 이름을 내는 곳은 teamLink() 를 쓴다. 예외: 상세 화면의 머리 부분과 홈의 시즌 띠
     (버튼으로 연결), 그래프 이름표, 브라우저 탭 제목.
     """
-    html = _index_html()
-    assert not re.search(r"esc\(ko\.team\((?:r|d|c)\.team\)\)\}", html)
-    assert html.count("teamLink(r.team)") >= 3            # 홈 순위, 포디움, 결과표
-    assert "teamLink(d.team)" in html and "teamLink(c.team)" in html   # 순위·라인업, 챔피언 카드
+    code = _all_js()
+    assert not re.search(r"esc\(ko\.team\((?:r|d|c)\.team\)\)\}", code)
+    assert code.count("teamLink(r.team)") >= 3            # 홈 순위, 포디움, 결과표
+    assert "teamLink(d.team)" in code and "teamLink(c.team)" in code   # 순위·라인업, 챔피언 카드
 
 
 def test_이름이_id와_다른_팀을_빠뜨리지_않는다():
     """teamIdOf() 는 '소문자 + 밑줄' 규칙으로 id 를 만든다. 규칙에서 벗어나는 팀은 표에 있어야 한다."""
-    table = re.search(r"const TEAM_ID_EXCEPT = \{(.*?)\};", _index_html(), re.S).group(1)
+    table = re.search(r"const TEAM_ID_EXCEPT = \{(.*?)\};", _js("standings.js"), re.S).group(1)
     ids = dict(re.findall(r"'([^']+)': '([^']+)'", table))
     # 결과 탭이 다루는 시즌(2022~)의 이름: 앞은 Jolpica, 뒤는 OpenF1 프랙티스 결과
     for name, team_id in {"Alfa Romeo": "alfa", "RB F1 Team": "rb", "Haas F1 Team": "haas",
@@ -87,8 +127,8 @@ def test_이름이_id와_다른_팀을_빠뜨리지_않는다():
 
 
 # --- 보기 좋게, 읽기 쉽게 ----------------------------------------------------
-def _token(html, name):
-    return re.search(rf"--{name}:\s*(#[0-9a-fA-F]{{6}})", html).group(1)
+def _token(css, name):
+    return re.search(rf"--{name}:\s*(#[0-9a-fA-F]{{6}})", css).group(1)
 
 
 def _luminance(color):
@@ -106,33 +146,33 @@ def _contrast(a, b):
 
 def test_보조_글자색도_바탕과_명암비가_충분하다():
     """작은 보조 글씨(--text-2 · --text-3)가 바탕과 카드 위에서 4.5:1(WCAG AA)을 넘어야 한다."""
-    html = _index_html()
+    css = _style_css()
     for text in ("text-2", "text-3"):
         for bg in ("bg", "surface", "surface-2", "surface-3"):
-            ratio = _contrast(_token(html, text), _token(html, bg))
+            ratio = _contrast(_token(css, text), _token(css, bg))
             assert ratio >= 4.5, f"--{text} / --{bg} 명암비 {ratio:.2f}"
     # 단계가 뭉개지지 않게: 본문 > 보조 > 흐린 글자
-    lum = [_luminance(_token(html, t)) for t in ("text", "text-2", "text-3")]
+    lum = [_luminance(_token(css, t)) for t in ("text", "text-2", "text-3")]
     assert lum[0] > lum[1] > lum[2]
 
 
 def test_색은_토큰으로만_정한다():
     """회색 글자를 인라인으로 직접 적으면 토큰을 바꿔도 따라오지 않는다."""
-    assert not re.search(r"color:\s?#(?:555|666|777|888|999|aaa)\b", _index_html())
+    assert not re.search(r"color:\s?#(?:555|666|777|888|999|aaa)\b", _style_css() + "\n" + _index_html())
 
 
 def test_브라우저가_그리는_부분도_어두운_테마를_따른다():
-    html = _index_html()
-    assert re.search(r":root \{\s*color-scheme: dark;", html)          # 스크롤바·선택 상자
+    html, css = _index_html(), _style_css()
+    assert re.search(r":root \{\s*color-scheme: dark;", css)          # 스크롤바·선택 상자
     assert '<meta name="color-scheme" content="dark">' in html
     assert '<meta name="theme-color"' in html and '<meta name="description"' in html
     assert re.search(r'<link rel="icon" href="data:image/svg\+xml,[^"]+">', html)   # 그림 파일 없이 주소 안에 그린 아이콘
 
 
 def test_좁은_화면에서는_결과표의_덜_중요한_칸을_접는다():
-    html = _index_html()
-    assert re.search(r"@media \(max-width: 640px\) \{[^@]*?\.m-hide \{ display: none !important; \}", html, re.S)
-    table = re.search(r"function sessionTable\(.*?\n    \}\n", html, re.S).group(0)
+    css, results_js = _style_css(), _js("results.js")
+    assert re.search(r"@media \(max-width: 640px\) \{[^@]*?\.m-hide \{ display: none !important; \}", css, re.S)
+    table = re.search(r"function sessionTable\(.*?\n\}\n", results_js, re.S).group(0)
     for head in ("그리드", "랩", "베스트 랩", "랩수"):                  # 레이스·프랙티스에서 접는 칸
         assert f'<th class="m-hide">{head}</th>' in table
     assert '<th>시간/상태</th>' in table and '<th>포인트</th>' in table   # 기록과 포인트는 언제나 보인다
@@ -142,31 +182,31 @@ def test_좁은_화면에서는_결과표의_덜_중요한_칸을_접는다():
 
 def test_경기_선택_상자가_좁은_화면에서_넘치지_않는다():
     """flex 안의 select 는 min-width 가 없으면 가장 긴 항목만큼 넓어져 카드를 뚫고 나간다."""
-    rule = re.search(r"\.source-select \{([^}]*)\}", _index_html()).group(1)
+    rule = re.search(r"\.source-select \{([^}]*)\}", _style_css()).group(1)
     assert "min-width: 0" in rule
 
 
 def test_텔레메트리_속도는_지금_위치_둘레만_그린다():
     """경기 전체의 속도를 한 화면에 그리면 선이 겹쳐 색 덩어리가 된다."""
-    html = _index_html()
-    rng = re.search(r"function telRange\(\) \{.*?\n    \}\n", html, re.S).group(0)
+    live_js = _js("live.js")
+    rng = re.search(r"function telRange\(\) \{.*?\n\}\n", live_js, re.S).group(0)
     assert "tel.metric !== 'speed'" in rng and "player.idx" in rng
-    draw = re.search(r"function telDraw\(\) \{.*?\n    \}\n", html, re.S).group(0)
+    draw = re.search(r"function telDraw\(\) \{.*?\n\}\n", live_js, re.S).group(0)
     assert "telRange()" in draw and "for (let i = i0; i <= i1; i++)" in draw
-    assert "telRange()" in re.search(r"function telFrameAt\(.*?\n    \}\n", html, re.S).group(0)   # 누른 자리도 같은 범위로 읽는다
+    assert "telRange()" in re.search(r"function telFrameAt\(.*?\n\}\n", live_js, re.S).group(0)   # 누른 자리도 같은 범위로 읽는다
 
 
 def test_커뮤니티_알림은_브라우저_기본_팝업_대신_토스트와_모달을_쓴다():
-    html = _index_html()
-    assert not re.search(r"\b(?:alert|confirm)\s*\(", html), "브라우저 기본 alert/confirm 이 남아 있다"
+    html, code = _index_html(), _all_js()
+    assert not re.search(r"\b(?:alert|confirm)\s*\(", html + "\n" + code), "브라우저 기본 alert/confirm 이 남아 있다"
     assert 'id="toast-root"' in html and 'id="confirm-modal"' in html
-    assert "function toast(" in html and "function askConfirm(" in html
+    assert "function toast(" in code and "function askConfirm(" in code
 
 
 def test_확장_UI_요소가_갖춰져_있다():
-    html = _index_html()
-    assert 'id="my-predictions-section"' in html and "function renderMyPredictions(" in html
-    assert 'id="post-more-wrap"' in html and "function toggleLike(" in html and "function toggleComments(" in html
-    assert "function teamH2hHtml(" in html
-    assert 'id="cal-ics-btn"' in html and "/api/calendar.ics" in html
-    assert "e.code === 'Space'" in html and "obFullscreen()" in html
+    html, code = _index_html(), _all_js()
+    assert 'id="my-predictions-section"' in html and "function renderMyPredictions(" in code
+    assert 'id="post-more-wrap"' in html and "function toggleLike(" in code and "function toggleComments(" in code
+    assert "function teamH2hHtml(" in code
+    assert 'id="cal-ics-btn"' in html and "/api/calendar.ics" in code
+    assert "e.code === 'Space'" in code and "obFullscreen()" in code

@@ -180,9 +180,10 @@ def test_회원_관리_명령(app_client, capsys):
 # --- 안내 문구 ---------------------------------------------------------------
 def test_모든_화면_아래에_비공식_안내와_개인정보_링크가_있다():
     html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+    core_js = (REPO_ROOT / "static" / "core.js").read_text(encoding="utf-8")
     foot = re.search(r'<footer class="site-foot">(.*?)</footer>', html, re.S).group(1)
     assert "비공식" in foot and 'href="#privacy"' in foot
-    assert '<div id="tab-privacy" class="tab-content">' in html and "head === 'privacy'" in html
+    assert '<div id="tab-privacy" class="tab-content">' in html and "head === 'privacy'" in core_js
 
 
 def test_문의_주소는_설정에서_온다(app_client, monkeypatch):

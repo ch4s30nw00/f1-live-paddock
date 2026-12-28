@@ -188,7 +188,8 @@ OpenF1 무료 티어는 라이브 세션 중 401을 반환합니다. 그래서 �
 | `community.py` · `news.py` | 구글 로그인·게시판·예측 게임 / 뉴스·영상 RSS |
 | `f1feed.py` · `openf1.py` | F1 공식 SignalR 수신기 / OpenF1 호출 헬퍼 |
 | `db.py` · `migrations.py` · `schemas.py` | SQLite 접근 계층 / 스키마 버전 관리 / 요청·응답 모델(Pydantic) |
-| `index.html` · `static/ko.js` · `static/images/` | 프런트엔드(단일 파일) / 한국어 표기 사전 / 드라이버 사진·팀 로고 |
+| `index.html` · `static/style.css` · `static/ko.js` · `static/images/` | 프런트엔드 마크업 / 스타일시트 / 한국어 표기 사전 / 드라이버 사진·팀 로고 |
+| `static/{core,standings,live,results,schedule,community,app}.js` | 기능별 프런트엔드 스크립트 모듈과 중앙 이벤트 위임(인라인 스크립트 없음) |
 | `static/onboard3d.js` | 3D 온보드 그리기(WebGL2). 3D 를 켤 때만 내려받는다 |
 | `data/driver_profiles.json` | 시즌별 드라이버 프로필(차량 모델·소개) |
 | `build_live_replay.py` · `build_recordings.py` | 다시보기 데이터 생성 |
@@ -200,7 +201,7 @@ OpenF1 무료 티어는 라이브 세션 중 401을 반환합니다. 그래서 �
 ## 기술 스택
 
 - **백엔드**: Python, FastAPI, WebSocket, SQLite, asyncio 백그라운드 태스크
-- **프런트엔드**: 바닐라 JS/HTML/CSS (프레임워크 없음, 단일 파일)
+- **프런트엔드**: 바닐라 JS/HTML/CSS (프레임워크·번들러 없이 기능별 정적 모듈로 분리)
 - **배포**: Docker Compose(앱 + Caddy 리버스 프록시/자동 HTTPS), GitHub Actions CI/CD(테스트 통과 후 배포 · 상태 확인 · 자동 롤백 · DB 백업), Oracle Cloud VM
 - **데이터**: [OpenF1](https://openf1.org/) · [Jolpica/Ergast](https://github.com/jolpica/jolpica-f1) · F1 공식 SignalR 피드([FastF1](https://github.com/theOehrly/Fast-F1) 경유) · F1 공식 RSS/YouTube
 - **인증**: 구글 OAuth 2.0 (authorization code flow 직접 구현)

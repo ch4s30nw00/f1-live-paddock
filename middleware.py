@@ -18,10 +18,13 @@ SLOW_REQUEST_SEC = 2.0                    # 이보다 오래 걸린 요청은 �
 
 # 외부에서 불러오는 자원: 뉴스·유튜브 썸네일과 구글 프로필 사진(https:),
 # 팀 라디오 오디오(https:), 라이브 타이밍 웹소켓(ws:/wss:), SVG 데이터 URI 아이콘(data:).
+# 스크립트와 스타일시트를 정적 파일로 분리해 인라인 스크립트(script-src 'unsafe-inline')와
+# 인라인 <style>(style-src-elem)을 모두 차단한다. 동적 팀 컬러/막대 너비 등 style="" 속성만 허용한다.
 CSP = (
     "default-src 'self'; "
-    "script-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; "
     "style-src 'self' 'unsafe-inline'; "
+    "style-src-elem 'self'; "
     "img-src 'self' data: https:; "
     "media-src 'self' https:; "
     "connect-src 'self' ws: wss:; "

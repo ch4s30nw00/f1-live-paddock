@@ -89,6 +89,8 @@ def test_모든_응답에_보안_머리말이_붙는다(app_client, site_files):
         assert h["x-frame-options"] == "DENY", path                        # 다른 사이트의 틀 안에 못 넣게
         assert h["referrer-policy"] == "strict-origin-when-cross-origin", path
         assert "default-src 'self'" in h["content-security-policy"], path
+        assert "script-src 'self';" in h["content-security-policy"], path
+        assert "style-src-elem 'self'" in h["content-security-policy"], path
         assert "frame-ancestors 'none'" in h["content-security-policy"], path
         assert "camera=()" in h["permissions-policy"], path
         assert "strict-transport-security" not in h, path                  # http 로 온 요청에는 붙이지 않는다
