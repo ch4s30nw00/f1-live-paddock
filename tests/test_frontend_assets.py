@@ -9,7 +9,7 @@ import re
 
 from conftest import REPO_ROOT
 
-JS_MODULES = ("core.js", "standings.js", "live.js", "results.js", "schedule.js", "season.js", "community.js", "app.js")
+JS_MODULES = ("core.js", "standings.js", "live.js", "results.js", "laps.js", "schedule.js", "season.js", "community.js", "app.js")
 
 
 def _index_html():
@@ -251,3 +251,10 @@ def test_예측_화면은_네_항목을_서버_이름으로_보낸다():
         assert f"key: '{key}'" in code
     assert "function savePrediction(" in code and "function pickPrediction(" in code
     assert "p.points === 10" not in code          # 합계로 우승 적중을 세면 다른 조합의 10점까지 센다
+
+
+def test_랩타임_비교는_레이스_화면에서만_필요할_때_받는다():
+    code, results_js = _js("laps.js"), _js("results.js")
+    assert "key === 'race' ? tyreChart(rows, extra) + lapSlot(" in results_js and "lapMount();" in results_js
+    assert "IntersectionObserver" in code and "/laps`" in code
+    assert 'tabindex="0"' in code and "ArrowRight" in code            # 키보드로도 랩을 짚는다

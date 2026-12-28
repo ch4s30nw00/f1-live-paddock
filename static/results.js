@@ -152,6 +152,7 @@ function renderGp() {
         <div class="session-chips">${avail.map(k =>
             `<button class="sess-chip ${k === curSess ? 'active' : ''}" data-action="pick-sess" data-sess="${k}">${SESS_LABEL[k]}</button>`).join('')}</div>
         ${sessionView(curSess, d, resYear)}`;
+    lapMount();
 }
 
 function gpDate(date) {
@@ -166,7 +167,7 @@ function sessionView(key, d, year) {
     const isRace = key === 'race' || key === 'sprint';
     return (isRace ? raceSummary(key, rows, extra, year, d.driver_photos) : '')
         + sessionTable(key, rows, year, { extra })
-        + (key === 'race' ? tyreChart(rows, extra) : '');
+        + (key === 'race' ? tyreChart(rows, extra) + lapSlot(year, d.round) : '');
 }
 
 // ----- 결과 화면 보조 -----

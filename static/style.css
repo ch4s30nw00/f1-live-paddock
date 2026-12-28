@@ -848,3 +848,26 @@ tbody tr.picked { background: var(--surface-2); }
 .rc-h2h { margin-bottom: 0; }
 .rc-h2h .h2h-head h3 { display: inline-flex; align-items: center; gap: var(--s2); }
 @media (max-width: 640px) { .season-strip .more-link { margin-left: 0; } }    /* 버튼 둘이 나란히 놓이게 */
+
+/* ---------- 랩타임 비교 ---------- */
+/* 두 드라이버의 색은 맞대결 막대와 같다: 첫째 빨강, 둘째 파랑 */
+#lap-cmp .s0 { --lap: var(--f1-red); }
+#lap-cmp .s1 { --lap: var(--blue); }
+.lap-picks { display: flex; align-items: center; gap: var(--s3); flex-wrap: wrap; }
+.lap-pick { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.lap-pick i, .lap-stat i, .lap-key, .lap-tip-row i { flex: 0 0 auto; width: 14px; height: 3px; border-radius: 2px; background: var(--lap); }
+.lap-key { display: inline-block; margin-right: var(--s2); vertical-align: middle; }
+.lap-verdict { margin: var(--s3) 0; color: var(--text-2); }
+.lap-verdict b { color: var(--text); }
+.lap-stats { display: flex; flex-wrap: wrap; gap: var(--s1) var(--s6); margin-bottom: var(--s3); font-size: var(--fs-md); }
+.lap-stat { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s1) var(--s3); }
+.lap-stat span { color: var(--text-2); font-variant-numeric: var(--num); }
+.lap-line { stroke: var(--lap); }
+.lap-dot { fill: var(--lap); }
+.trend-svg .lap-ch { font-weight: 700; }
+.lap-tip-row { display: grid; grid-template-columns: 14px 1fr auto; column-gap: var(--s2); align-items: center; line-height: 1.6; }
+.lap-tip-row b { color: var(--text); font-variant-numeric: var(--num); text-align: right; padding-left: var(--s3); }
+.lap-tip-row small { grid-column: 2 / -1; color: var(--text-3); font-size: var(--fs-xs); margin-top: -3px; }
+.lap-table summary { cursor: pointer; color: var(--text-2); font-weight: 600; font-size: var(--fs-md); padding: var(--s2) 0; }
+.lap-tyre { display: inline-block; width: 20px; margin-right: var(--s2); border-radius: var(--r1); text-align: center; font-size: var(--fs-xs); font-weight: 700; line-height: 18px; }
+@media (max-width: 480px) { .lap-pick { flex: 1 1 100%; } .lap-pick .tel-select { flex: 1; max-width: none; } .lap-picks .tel-vs { display: none; } }

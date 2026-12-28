@@ -20,6 +20,7 @@ def test_출발_피트_세이프티카_랩은_페이스에서_뺀다():
     assert d["total"] == 9 and len(d["drivers"]) == 1            # 기록이 없는 스트롤은 빠진다
     v = d["drivers"][0]
     assert v["laps"] == [99.0, 90.0, 91.0, 93.0, 110.0, 88.0, 130.0, None, 89.0]
+    assert v["slow"] == [7]
     assert v["pit"] == [4, 5]                                     # 들어간 랩과 나온 랩
     assert v["clean"] == 4 and v["pace"] == 89.5                  # 2·3·6·9랩
     assert v["best"] == {"lap": 6, "time": 88.0}

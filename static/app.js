@@ -29,6 +29,7 @@ const CLICK_ACTIONS = {
     'open-compare': d => openCompare(d.driver),
     'swap-compare': () => swapCompare(),
     'open-scenario': () => openScenario(),
+    'lap-retry': () => loadLaps(),
     'open-recap': d => openRecap(d.year),
     'pick-recap-year': d => pickRecapYear(Number(d.year)),
     'scn-reset': d => scnReset(Number(d.round) || 0),
@@ -95,6 +96,7 @@ document.addEventListener('change', e => {
     else if (id === 'scn-after') navigate('scenario/' + Number(e.target.value), { replace: true });
     else if (e.target && e.target.dataset && e.target.dataset.scnPick) scnPick(e.target);
     else if (e.target && e.target.dataset && e.target.dataset.predSlot) pickPrediction(e.target);
+    else if (e.target && e.target.dataset && e.target.dataset.lapPick) lapPick(e.target);
 });
 
 document.addEventListener('input', e => {

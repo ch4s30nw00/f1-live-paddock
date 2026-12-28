@@ -19,7 +19,7 @@ from results import (_fetch_gp_detail, _gp_cacheable, _openf1_meeting_key, _open
 log = get_logger(__name__)
 router = APIRouter()
 
-SCHEMA = 1
+SCHEMA = 2               # 저장 구조 버전 (2: slow 추가)
 FIRST_YEAR = 2023        # OpenF1 데이터가 있는 첫 시즌
 SLOW = 1.07              # 자기 중앙값보다 7% 넘게 느린 랩은 세이프티카·사고로 보고 페이스에서 뺀다
 
@@ -33,6 +33,7 @@ def _build_laps(rows, race, stints):
 
     laps:  1랩부터 차례로 초(모르는 랩은 None)
     pit:   피트에 들어간 랩과 나온 랩. 피트레인을 지난 시간이 섞여 페이스로 볼 수 없다
+    slow:  세이프티카·사고 등으로 자기 중앙값보다 지나치게 느린 랩
     clean: 페이스 계산에 쓴 랩 수. 1랩(정지 출발)·피트 랩·지나치게 느린 랩을 뺀 것
     """
     by_num = {}
@@ -56,7 +57,7 @@ def _build_laps(rows, race, stints):
         out.append({
             "num": str(r["num"]), "id": r.get("id"), "code": r.get("code", ""), "name": r.get("driver", ""),
             "team": r.get("team", ""), "pos": r.get("pos", ""),
-            "laps": times, "pit": pit, "clean": len(clean), "pace": _pace(list(clean.values())),
+            "laps": times, "pit": pit, "slow": sorted(set(free) - set(clean)), "clean": len(clean), "pace": _pace(list(clean.values())),
             "best": {"lap": best, "time": clean[best]} if best else None,
             "stints": [{**s, "to": min(s["to"], last),
                         "pace": _pace([t for i, t in clean.items() if s["from"] <= i <= s["to"]])}
