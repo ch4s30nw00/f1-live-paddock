@@ -337,3 +337,19 @@ def test_외부_RSS_링크는_http_https만_허용한다():
     assert news._safe_http_url("http://example.com/a") == "http://example.com/a"
     for bad in ("javascript:alert(1)", "data:text/html,<h1>x</h1>", "vbscript:x", "/relative/path", ""):
         assert news._safe_http_url(bad) == "", bad
+
+
+def test_개인정보_안내가_회원_번호로_저장하는_것을_모두_적는다(app_client):
+    """회원 번호가 든 표가 새로 생기면 안내에도 적어야 한다(여기에 이름을 더하면서 안내를 고친다)."""
+    told = {"sessions": "로그인 쿠키", "posts": "작성한 글", "post_comments": "댓글",
+            "post_likes": "좋아요", "predictions": "레이스 예측"}
+    with db.get_conn() as conn:
+        tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+        stored = {t for t in tables
+                  if any(c[1] == "user_id" for c in conn.execute(f"PRAGMA table_info({t})"))}
+    assert stored == set(told)
+
+    html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+    listed = html.split("<h3>저장하는 정보</h3>")[1].split("</ul>")[0]
+    for table, words in told.items():
+        assert words in listed, f"개인정보 안내에 없는 저장 정보: {table}"
