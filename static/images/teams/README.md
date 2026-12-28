@@ -38,7 +38,7 @@
 | `mclaren.svg` | [Mclaren Logo 2021.svg](https://commons.wikimedia.org/wiki/File:Mclaren_Logo_2021.svg) | 스피드마크만 보이게 자름 |
 | `haas.svg` | [Haas F1 Team Logo.svg](https://commons.wikimedia.org/wiki/File:Haas_F1_Team_Logo.svg) | 원형 엠블럼만 보이게 자름 |
 | `alpine.svg` | [Alpine F1 Team Logo.svg](https://commons.wikimedia.org/wiki/File:Alpine_F1_Team_Logo.svg) | A 엠블럼만 남기고 밝은 파랑(`#00a1e8`)으로 |
-| `red_bull.svg` | [Simple Icons — redbull](https://simpleicons.org/) (CC0) | 엠블럼 여백을 자르고 레드불 레드(`#db0a40`)로 |
+| `red_bull.svg` | [Red Bull Racing Logo 2026.svg](https://en.wikipedia.org/wiki/File:Red_Bull_Racing_Logo_2026.svg) | 배경·글자를 빼고 노란 태양과 빨간 황소 두 마리 엠블럼만 남김 |
 | `audi.svg` | [Simple Icons — audi](https://simpleicons.org/) (CC0) | 엠블럼 여백을 자르고 흰색으로 |
 | `aston_martin.svg` | [Simple Icons — astonmartin](https://simpleicons.org/) (CC0) | 엠블럼 여백을 자르고 흰색으로 |
 | `cadillac.svg` | [Simple Icons — cadillac](https://simpleicons.org/) (CC0) | 엠블럼 여백을 자르고 흰색으로 |
