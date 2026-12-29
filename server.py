@@ -18,11 +18,14 @@
 import os
 import sys
 import asyncio
+import hashlib
 from contextlib import asynccontextmanager
+from html import escape
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.staticfiles import NotModifiedResponse
 
 from db import get_conn, stored_season
 from log_config import configure_logging, get_logger
@@ -44,7 +47,7 @@ import replay
 import schedule
 import standings
 from news import router as news_router
-from community import router as community_router
+from community import router as community_router, site_url
 from results import router as results_router
 from drivers import router as drivers_router
 from teams import router as teams_router
@@ -111,11 +114,34 @@ def init_db():
 init_db()
 
 
+OG_IMAGE = 'content="/static/images/og-preview.jpg"'      # 공유 미리보기 그림(og:image, twitter:image)
+OG_TYPE = '<meta property="og:type" content="website">'
+
+
+def _shareable(html, site):
+    """공유 미리보기의 주소를 전체 주소로 바꾼다.
+
+    링크를 받은 쪽(카카오톡·디스코드 등)의 서버는 이 화면을 밖에서 읽는다. 그림 주소가 '/static/…' 처럼
+    앞부분이 없으면 어느 사이트의 것인지 몰라 그림을 빼고 보여 주는 곳이 있다.
+    """
+    site = escape(site, quote=True)
+    return (html.replace(OG_IMAGE, OG_IMAGE.replace('"/', f'"{site}/'))
+                .replace(OG_TYPE, f'{OG_TYPE}\n    <meta property="og:url" content="{site}/">'))
+
+
 # 홈 화면. 정적 파일과 같은 방법으로 보낸다 → 브라우저가 가진 것과 같으면 본문 없이 304 로 답한다.
 # HEAD 에도 답한다: 가동 감시 서비스와 링크 미리보기는 HEAD 로 묻는 일이 많고, 405 면 죽은 것으로 본다.
 @app.api_route("/", methods=["GET", "HEAD"])
 def get_homepage(request: Request):
-    return STATIC.file_response("index.html", os.stat("index.html"), request.scope)
+    site = site_url()
+    if not site:                                   # 도메인이 없으면 적을 주소도 없다 → 파일 그대로
+        return STATIC.file_response("index.html", os.stat("index.html"), request.scope)
+    with open("index.html", encoding="utf-8") as f:
+        html = _shareable(f.read(), site)
+    page = HTMLResponse(html, headers={"ETag": f'"{hashlib.sha256(html.encode()).hexdigest()[:32]}"'})
+    if STATIC.is_not_modified(page.headers, request.headers):
+        return NotModifiedResponse(page.headers)
+    return page
 
 
 ROBOTS_TXT = "User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /auth/\n"

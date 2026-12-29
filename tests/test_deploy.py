@@ -73,6 +73,30 @@ def test_화면과_스크립트는_쓸_때마다_바뀌었는지_묻게_한다(a
         assert again.headers["cache-control"] == "no-cache", path
 
 
+def test_도메인이_있으면_공유_미리보기에_전체_주소를_적는다(app_client, monkeypatch):
+    """링크를 받은 메신저는 밖에서 읽는다 — '/static/…' 만으로는 그림을 찾지 못하는 곳이 있다."""
+    client, _ = app_client
+    monkeypatch.chdir(REPO_ROOT)
+    monkeypatch.delenv("SITE_DOMAIN", raising=False)
+    plain = client.get("/")
+    assert 'og:image" content="/static/images/og-preview.jpg"' in plain.text and "og:url" not in plain.text
+
+    monkeypatch.setenv("SITE_DOMAIN", "f1.example.com")
+    page = client.get("/")
+    image = "https://f1.example.com/static/images/og-preview.jpg"
+    assert f'<meta property="og:image" content="{image}">' in page.text
+    assert f'<meta name="twitter:image" content="{image}">' in page.text
+    assert '<meta property="og:url" content="https://f1.example.com/">' in page.text
+    assert page.headers["content-type"] == "text/html; charset=utf-8"
+
+    # 나머지는 파일 그대로이고, 바뀌지 않았으면 본문을 다시 보내지 않는 것도 같다
+    assert page.text.count("\n") == plain.text.count("\n") + 1
+    assert page.headers["cache-control"] == "no-cache" and page.headers["etag"] != plain.headers["etag"]
+    again = client.get("/", headers={"If-None-Match": page.headers["etag"]})
+    assert (again.status_code, again.content) == (304, b"")
+    assert client.head("/").status_code == 200
+
+
 def test_사진은_하루_동안_기억하게_한다(app_client, site_files):
     client, _ = app_client
     assert client.get("/static/images/x.webp").headers["cache-control"] == "public, max-age=86400"
