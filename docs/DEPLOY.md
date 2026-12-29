@@ -73,6 +73,9 @@ cp .env.example .env             # 설정 파일. 지금은 비워 둔 채로 �
 bash scripts/deploy.sh           # 빌드 → 시작 → 정상 확인까지 (첫 빌드는 몇 분 걸림)
 ```
 
+VM 사용자의 번호(`id -u`)가 1000 이 아니면 스크립트가 `.env` 에 `APP_UID`·`APP_GID` 를 적어 맞춘다. 컨테이너가 이 폴더의 주인과
+같은 번호로 돌아야 DB 를 쓸 수 있기 때문이다.
+
 `== 배포 완료: <커밋>` 이 나오고 브라우저에서 `http://<공인IP>` 로 사이트가 보이면 성공.
 (이 시점엔 HTTP 전용이라 구글 로그인은 아직 안 됨 — 5번에서 해결)
 
@@ -95,8 +98,7 @@ docker compose exec app python build_recordings.py   # 최근 3개 레이스를 
 
 ```bash
 # 내 PC의 저장소 폴더에서 — -p 는 파일 시각을 지킨다 (목록은 파일 시각이 최신인 순서로 나온다)
-# (컨테이너는 ubuntu 와 같은 UID 1000 으로 실행되지만, 이전 버전에서 root 소유로 생긴 폴더가 있다면
-#  VM 에서 한 번 `sudo chown -R ubuntu: ~/f1/recordings` 로 정리한다)
+# ("Permission denied" 가 나면 폴더 주인이 다른 것이다 → VM 에서 한 번 `sudo chown -R ubuntu: ~/f1/recordings`)
 scp -p -i ~/.ssh/oracle.key recordings/* "ubuntu@<공인IP>:~/f1/recordings/"
 ```
 

@@ -4,6 +4,7 @@
 #   bash scripts/deploy.sh [이전_커밋]
 #
 # 코드는 이미 받아 둔 상태(git pull / merge 뒤)에서 실행한다. 하는 일:
+#   0) 컨테이너의 사용자 번호를 폴더 주인과 맞춘다 (다를 때 한 번, .env 에 적는다)
 #   1) DB 사본을 만든다          — 새 버전이 스키마를 바꾸기 전에
 #   2) 이미지를 빌드하고 앱을 다시 띄운다 (Caddyfile 이 바뀐 배포면 Caddy 도)
 #   3) 새 버전이 정말 떴는지 확인한다 — /api/health 가 지금 커밋을 답할 때까지 기다린다
@@ -66,11 +67,33 @@ start() {
         && { ! caddy_changed || docker compose up -d --no-deps --force-recreate caddy; }
 }
 
+# 컨테이너는 마운트한 이 폴더에 DB 를 쓴다 → 폴더 주인과 번호가 다르면 DB 를 열지 못해 뜨지 않는다.
+# 기본값은 1000 인데 VM 에 따라 첫 사용자가 1001 인 곳이 있다. 실행할 때만 넘기지 않고 .env 에 적는 이유:
+# 나중에 `docker compose up -d` 를 직접 쳐도 같은 번호로 떠야 한다. 이미 적힌 번호는 바꾸지 않는다.
+match_owner() {
+    local uid gid
+    uid="$(stat -c %u .)"
+    gid="$(stat -c %g .)"
+    if [ "$uid" = 1000 ] || grep -qs '^APP_UID=[0-9]' .env; then return 0; fi
+    if [ "$uid" = 0 ]; then
+        echo "!! 이 폴더의 주인이 root 라서 앱이 DB 를 쓰지 못합니다. 먼저 sudo chown -R 사용자: . 로 바꿔 주세요"
+        return 0
+    fi
+    if [ -f .env ]; then
+        sed -i '/^APP_[UG]ID=[[:space:]]*$/d' .env
+        if [ -n "$(tail -c 1 .env)" ]; then echo >> .env; fi      # 마지막 줄에 줄바꿈이 없으면 이어 붙지 않게
+    fi
+    printf 'APP_UID=%s\nAPP_GID=%s\n' "$uid" "$gid" >> .env
+    echo "== 폴더 주인에 맞춰 .env 에 APP_UID=$uid, APP_GID=$gid 를 적었습니다"
+}
+
 can_roll_back() { [ -n "$PREV" ] && [ "$(short "$PREV")" != "$TARGET" ]; }
 
 TARGET_SHA="$(git rev-parse HEAD)"
 TARGET="$(short HEAD)"
 echo "== 배포 시작: $TARGET${PREV:+ (이전 $(short "$PREV"))}"
+
+match_owner
 
 # 1) 배포 전 백업. 실패하면 배포하지 않는다 — 안전망 없이 스키마를 바꾸지 않는다.
 #    이때 서버는 아직 이전 버전 그대로 돌고 있으므로 폴더의 코드만 되돌려 놓는다

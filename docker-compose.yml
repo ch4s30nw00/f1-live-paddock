@@ -2,7 +2,10 @@ services:
   app:
     build: .
     restart: unless-stopped
-    # 비루트 계정(Dockerfile USER app)에 더해 리눅스 커널 권한과 권한 상승 경로를 모두 차단한다
+    # 아래에서 마운트하는 폴더의 주인과 같은 번호로 돈다. 다르면 DB 를 열지 못해 서버가 뜨지 않는다.
+    # (오라클의 Ubuntu 처럼 첫 사용자가 1000 이 아닌 곳이 있다. scripts/deploy.sh 가 .env 에 알아서 적는다)
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    # 비루트 계정에 더해 리눅스 커널 권한과 권한 상승 경로를 모두 차단한다
     security_opt:
       - no-new-privileges:true
     cap_drop:

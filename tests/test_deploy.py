@@ -335,6 +335,7 @@ def test_도커_컨테이너는_비루트와_권한_최소화로_실행한다():
     assert "COPY --chown=app:app" in df
     assert "no-new-privileges:true" in compose
     assert re.search(r"cap_drop:\s*\n\s*-\s*ALL", compose)
+    assert 'user: "${APP_UID:-1000}:${APP_GID:-1000}"' in compose        # 마운트한 폴더의 주인과 맞출 수 있다
 
 
 def test_표준_로깅_텍스트와_JSON_형식_및_중복_방지():
@@ -399,6 +400,12 @@ esac
 """
 
 
+# 폴더 주인의 번호를 정해 준다. 테스트를 돌리는 계정의 번호에 결과가 휘둘리지 않게(CI 는 1001 이다).
+FAKE_STAT = r"""#!/usr/bin/env bash
+if [ "$2" = %u ]; then echo "${FAKE_UID:-1000}"; else echo "${FAKE_GID:-1000}"; fi
+"""
+
+
 def _bash():
     """배포 스크립트를 돌릴 bash. 윈도우의 bash 는 WSL 일 수 있어 Git Bash 만 쓴다."""
     if sys.platform != "win32":
@@ -424,6 +431,8 @@ def vm(tmp_path):
     shutil.copy(os.path.join(REPO_ROOT, "scripts", "deploy.sh"), repo / "scripts" / "deploy.sh")
     (shim / "docker").write_text(FAKE_DOCKER, newline="\n")
     os.chmod(shim / "docker", 0o755)
+    (shim / "stat").write_text(FAKE_STAT, newline="\n")
+    os.chmod(shim / "stat", 0o755)
     state, log = tmp_path / "running", tmp_path / "docker.log"
     env = {**os.environ, "PATH": str(shim) + os.pathsep + os.environ["PATH"],
            "FAKE_STATE": str(state), "FAKE_LOG": str(log),
@@ -457,6 +466,7 @@ def vm(tmp_path):
     class VM:
         pass
     VM.repo, VM.first, VM.commit, VM.deploy, VM.git = repo, first, staticmethod(commit), staticmethod(deploy), staticmethod(git)
+    VM.env = env
     VM.running = staticmethod(lambda: state.read_text().strip())
     return VM
 
@@ -533,3 +543,32 @@ def test_이전_커밋을_모르면_되돌리지_않고_실패만_알린다(vm):
     code, out, _ = vm.deploy()
     assert code == 1 and "되돌" not in out
     assert vm.git("rev-parse", "HEAD") == second
+
+
+def test_폴더_주인이_1000이면_env를_건드리지_않는다(vm):
+    assert vm.deploy()[0] == 0
+    assert not (vm.repo / ".env").exists()
+
+
+def test_폴더_주인이_다르면_컨테이너_번호를_env에_적는다(vm):
+    """번호가 다르면 컨테이너가 DB 를 열지 못해 서버가 뜨지 않는다(오라클 Ubuntu 의 ubuntu 는 1001)."""
+    env_file = vm.repo / ".env"
+    vm.env.update(FAKE_UID="1001", FAKE_GID="1002")
+    env_file.write_text("APP_UID=\nAPP_GID=\nSITE_DOMAIN=f1.example.com")       # 마지막 줄에 줄바꿈이 없다
+    code, out, _ = vm.deploy()
+    assert code == 0 and "APP_UID=1001" in out
+    want = "SITE_DOMAIN=f1.example.com\nAPP_UID=1001\nAPP_GID=1002\n"
+    assert env_file.read_text() == want
+
+    assert vm.deploy()[0] == 0 and env_file.read_text() == want                 # 다시 배포해도 또 적지 않는다
+    env_file.write_text("APP_UID=1500\nAPP_GID=1500\n")                         # 직접 적은 번호는 그대로 둔다
+    assert vm.deploy()[0] == 0 and env_file.read_text() == "APP_UID=1500\nAPP_GID=1500\n"
+
+
+def test_env가_없어도_번호를_적고_root_폴더는_알리기만_한다(vm):
+    env_file = vm.repo / ".env"
+    vm.env.update(FAKE_UID="0", FAKE_GID="0")
+    code, out, _ = vm.deploy()
+    assert "주인이 root" in out and not env_file.exists()                        # root 로 돌게 하지는 않는다
+    vm.env.update(FAKE_UID="1001", FAKE_GID="1001")
+    assert vm.deploy()[0] == 0 and env_file.read_text() == "APP_UID=1001\nAPP_GID=1001\n"

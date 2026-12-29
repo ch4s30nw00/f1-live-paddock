@@ -244,7 +244,7 @@ docker compose up -d --build
 # → http://localhost (Caddy 경유)
 ```
 
-리눅스에서 두 방식을 오갈 때 주의: 컨테이너는 호스트 기본 사용자(UID/GID `1000:1000`)와 맞춘 비루트 계정(`app`)으로 돕니다. 호스트 사용자 UID가 1000이 아니라면 `docker compose build --build-arg APP_UID=$(id -u) --build-arg APP_GID=$(id -g)` 로 맞춰 빌드하거나, 기존에 root 소유로 생긴 파일이 있다면 `sudo chown -R $USER: .` 로 정리한 뒤 실행하세요. (윈도우·macOS 의 Docker Desktop 에서는 생기지 않습니다.)
+리눅스에서는 컨테이너가 이 폴더의 주인과 같은 사용자 번호로 돌아야 DB와 캐시를 쓸 수 있습니다. 기본값은 `1000:1000` 이고, `id -u` 가 다르면 `.env` 에 `APP_UID`·`APP_GID` 를 적으세요(`scripts/deploy.sh` 로 띄우면 알아서 적습니다). 예전에 root 소유로 생긴 파일이 있다면 `sudo chown -R $USER: .` 로 정리한 뒤 실행하세요. (윈도우·macOS 의 Docker Desktop 에서는 생기지 않습니다.)
 
 서버 배포(Oracle Cloud VM + GitHub Actions 자동 배포)는 [docs/DEPLOY.md](docs/DEPLOY.md)를 참고하세요.
 
