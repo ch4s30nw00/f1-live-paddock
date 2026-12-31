@@ -147,7 +147,8 @@ docker compose exec app python manage_users.py list       # 회원 번호 확인
 docker compose exec app python manage_users.py admin 1    # 1번 회원을 관리자로
 ```
 
-회원이 정보 삭제를 요청하면 `manage_users.py delete <번호> --yes` 로 글·예측까지 함께 지운다(되돌릴 수 없다).
+회원은 커뮤니티 화면의 **회원 탈퇴**로 자기 정보를 직접 지운다. 로그인할 수 없는 사람이 삭제를 요청하면
+`manage_users.py delete <번호> --yes` 로 지운다. 둘 다 글·댓글·예측까지 함께 지우고 되돌릴 수 없다.
 
 ## 6. GitHub Actions 자동 배포 연결
 
@@ -228,4 +229,12 @@ cp f1_database.db f1_database.db.broken                       # 혹시 모르니
 rm -f f1_database.db-wal f1_database.db-shm
 gunzip -c backups/f1_<날짜>_daily.db.gz > f1_database.db
 docker compose start app
+```
+
+백업을 뜬 뒤에 탈퇴한 회원은 복원하면 되살아난다. `start` 하기 전에 로그에서 번호를 찾아 다시 지운다
+(컨테이너를 새로 만들면 그 전 로그는 없어진다):
+
+```bash
+docker compose logs app | grep 탈퇴                                        # 예: 회원 3번 탈퇴
+docker compose run --rm app python manage_users.py delete 3 --yes
 ```

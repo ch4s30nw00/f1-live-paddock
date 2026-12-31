@@ -261,6 +261,97 @@ def test_회원_관리_명령(app_client, capsys):
     assert manage_users.main(["admin", "999"]) == 1                     # 없는 회원
 
 
+# --- 회원 탈퇴 ---------------------------------------------------------------
+def _user_tables(conn):
+    """회원 번호가 든 모든 표. 표가 새로 생겨도 탈퇴할 때 빠뜨리지 않게 DB 에서 직접 찾는다."""
+    tables = [r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")]
+    return [t for t in tables if any(c[1] == "user_id" for c in conn.execute(f"PRAGMA table_info({t})"))]
+
+
+def test_탈퇴하면_내_것만_모두_지워진다(app_client, monkeypatch):
+    client, server = app_client
+    uid, sid = make_user(server, "나갈사람")
+    other, other_sid = make_user(server, "남을사람")
+    lines = []
+    monkeypatch.setattr(community.log, "info", lambda msg, *a: lines.append(msg % a))
+
+    _login(client, other_sid)
+    kept = client.post("/api/posts", json={"content": "남는 글"}).json()["id"]
+    _login(client, sid)
+    gone = client.post("/api/posts", json={"content": "지워질 글"}).json()["id"]
+    assert client.post(f"/api/posts/{kept}/comments", json={"content": "지워질 댓글"}).status_code == 200
+    assert client.post(f"/api/posts/{kept}/like").status_code == 200
+    _login(client, other_sid)
+    assert client.post(f"/api/posts/{gone}/comments", json={"content": "글과 함께 지워질 댓글"}).status_code == 200
+    now = community._now().isoformat()
+    with db.get_conn() as conn:
+        conn.execute("INSERT INTO sessions VALUES (?, ?, 'google', ?, '2999-01-01')",
+                     (community._hash_sid("other-device"), uid, now))
+        for who in (uid, other):
+            conn.execute("INSERT INTO predictions (user_id, year, round, predicted_winner, created_at, updated_at) "
+                         "VALUES (?, 2026, 1, 'X', '', '')", (who,))
+        tables = _user_tables(conn)
+        for t in tables:              # 모든 표에 지울 것이 실제로 있어야 이 시험이 뜻이 있다
+            assert conn.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id = ?", (uid,)).fetchone()[0], t
+
+    _login(client, sid)
+    r = client.delete("/api/me")
+    assert r.status_code == 200 and 'session_id=""' in r.headers["set-cookie"]
+    for used in (sid, "other-device"):                                  # 다른 기기의 로그인도 풀린다
+        _login(client, used)
+        assert client.get("/api/me").json()["logged_in"] is False
+    with db.get_conn() as conn:
+        for t in tables:
+            assert conn.execute(f"SELECT COUNT(*) FROM {t} WHERE user_id = ?", (uid,)).fetchone()[0] == 0, t
+        assert [r["id"] for r in conn.execute("SELECT id FROM users")] == [other]
+        assert conn.execute("SELECT COUNT(*) FROM predictions").fetchone()[0] == 1
+    posts = client.get("/api/posts").json()
+    assert [(p["id"], p["likes"], p["comment_count"]) for p in posts] == [(kept, 0, 0)]
+    assert client.get(f"/api/posts/{gone}/comments").status_code == 404
+    assert any(f"회원 {uid}번 탈퇴" in x for x in lines) and "나갈사람" not in "".join(lines)
+
+
+def test_탈퇴는_로그인한_본인만_이_사이트에서만_할_수_있다(app_client):
+    client, server = app_client
+    _, sid = make_user(server)
+    client.cookies.clear()
+    assert client.delete("/api/me").status_code == 401
+    _login(client, sid)
+    assert client.delete("/api/me", headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.get("/api/me").json()["logged_in"] is True
+
+
+def test_탈퇴한_뒤_다시_로그인하면_새_회원이다(app_client, monkeypatch):
+    client, _ = app_client
+    _callback(client, monkeypatch, {"id": "g1", "name": "홍길동"})
+    first = client.get("/api/me").json()["id"]
+    manage_users.set_admin(first, True)
+    assert client.delete("/api/me").status_code == 200
+    _callback(client, monkeypatch, {"id": "g1", "name": "홍길동"})
+    me = client.get("/api/me").json()
+    assert me["logged_in"] and me["id"] != first and me["is_admin"] is False
+
+
+def test_글을_올리는_사이에_탈퇴하면_주인_없는_글이_남지_않는다(app_client, monkeypatch):
+    client, server = app_client
+    uid, sid = make_user(server)
+    user = community._user_by_sid(sid)
+    db.delete_user(uid)
+    monkeypatch.setattr(community, "_user_by_sid", lambda _sid: user)       # 로그인을 확인한 직후에 탈퇴한 상황
+    assert community._create_post(sid, "늦은 글").status_code == 401
+    with db.get_conn() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM posts").fetchone()[0] == 0
+
+
+def test_탈퇴_버튼은_확인을_받고_지운다():
+    code = (REPO_ROOT / "static" / "community.js").read_text(encoding="utf-8")
+    assert 'data-action="leave-site"' in code
+    leave = re.search(r"async function leaveSite\(\) \{.*?\n\}\n", code, re.S).group(0)
+    assert leave.index("askConfirm(") < leave.index("if (!ok) return;") < leave.index("method: 'DELETE'")
+    html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")
+    assert "회원 탈퇴" in html.split("<h3>보관과 삭제</h3>")[1].split("</p>")[0]
+
+
 # --- 안내 문구 ---------------------------------------------------------------
 def test_모든_화면_아래에_비공식_안내와_개인정보_링크가_있다():
     html = (REPO_ROOT / "index.html").read_text(encoding="utf-8")

@@ -24,7 +24,7 @@ from fastapi import APIRouter, Request, Response
 from fastapi.responses import RedirectResponse, JSONResponse
 from pydantic import Field
 
-from db import get_conn, stored_season
+from db import delete_user, get_conn, stored_season
 from log_config import get_logger
 from results import race_start, quali_start, open_race, _res_cache_read
 from schemas import (PostBody, CommentBody, PredictionBody, PostOut, CommentOut, MeOut,
@@ -280,6 +280,20 @@ def logout(request: Request):
     return resp
 
 
+@router.delete("/api/me")
+def leave(request: Request):
+    """회원 탈퇴: 내 정보와 글·댓글·좋아요·예측을 바로 모두 지운다. 다른 기기의 로그인도 함께 풀린다."""
+    u = _current_user(request)
+    if not u:
+        return JSONResponse({"error": "login_required"}, status_code=401)
+    posts = delete_user(u["id"])
+    # 이름은 적지 않는다. 번호는 백업을 복원했을 때 탈퇴한 회원을 다시 지우는 데 쓴다(docs/DEPLOY.md).
+    log.info("회원 %s번 탈퇴 (글 %s개 삭제)", u["id"], posts or 0)
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie("session_id")
+    return resp
+
+
 # ---- 구글 OAuth ----
 @router.get("/auth/google/login")
 async def google_login(request: Request):
@@ -477,6 +491,10 @@ def _create_post(sid, content):
     if not content:
         return JSONResponse({"error": "empty"}, status_code=400)
     with get_conn(write=True) as conn:      # 확인과 쓰기 사이에 다른 요청이 끼어들지 못하게
+        # 로그인을 확인한 직후 다른 탭에서 탈퇴했을 수 있다. 다른 표와 달리 posts 에는 회원을 가리키는
+        # 외래키가 없어서, 그대로 넣으면 본인도 지울 수 없는 글이 이름과 함께 남는다.
+        if not conn.execute("SELECT 1 FROM users WHERE id = ?", (u["id"],)).fetchone():
+            return JSONResponse({"error": "login_required"}, status_code=401)
         now = _now()
         wait = _post_wait(conn, u["id"], now)
         if wait:

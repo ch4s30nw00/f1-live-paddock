@@ -92,6 +92,23 @@ def stored_season(conn):
     return num("standings_year"), num("standings_round"), num("season_rounds")
 
 
+# ---- 회원 삭제 (화면의 '회원 탈퇴'와 manage_users.py 공용) ----
+def delete_user(user_id):
+    """회원과 그 사람이 남긴 것을 모두 지운다. 그런 회원이 없으면 None, 있으면 지운 글 수.
+
+    글을 지우면 거기 달린 다른 사람의 댓글·좋아요도 함께 지워진다(ON DELETE CASCADE).
+    한 트랜잭션이라 중간에 실패하면 하나도 지워지지 않는다.
+    """
+    with get_conn(write=True) as conn:
+        if not conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
+            return None
+        for table in ("sessions", "predictions", "post_comments", "post_likes"):
+            conn.execute(f"DELETE FROM {table} WHERE user_id = ?", (user_id,))
+        posts = conn.execute("DELETE FROM posts WHERE user_id = ?", (user_id,)).rowcount
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        return posts
+
+
 # ---- 드라이버 프로필·사진 조회 (standings · drivers · teams · schedule 공용) ----
 DEFAULT_DRIVER_IMAGE = "/static/images/default.svg"
 _PHOTO_URL_BAD = re.compile(r"[\s<>\"']")

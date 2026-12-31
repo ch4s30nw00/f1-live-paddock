@@ -332,9 +332,14 @@ td.stat-col.zero { color: var(--text-3); font-weight: 400; }
 .btn-login.disabled { opacity: .45; cursor: not-allowed; }
 .user-row { display: flex; align-items: center; gap: var(--s3); margin-bottom: var(--s4); }
 .user-avatar { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; background: var(--surface-3); flex: 0 0 auto; }
-.user-name { font-weight: 700; color: var(--text); }
+.user-row > * { flex: 0 0 auto; white-space: nowrap; }      /* 이름만 줄바꿈하고 배지·버튼은 꺾이지 않게 */
+.user-row > .user-name { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; font-weight: 700; color: var(--text); }
 .btn-logout { margin-left: auto; background: var(--surface-2); color: var(--text-2); border: 1px solid var(--border); padding: var(--s1) var(--s3); border-radius: var(--r1); cursor: pointer; font-size: var(--fs-sm); font-family: inherit; transition: .15s; }
 .btn-logout:hover { color: var(--text); border-color: var(--border-2); }
+.account-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--s3); margin: var(--s4) 0 0; padding-top: var(--s2); border-top: 1px solid var(--border); color: var(--text-3); font-size: var(--fs-sm); }
+.account-foot a { color: inherit; }
+.btn-leave { background: none; border: none; padding: var(--s2) 0; color: var(--text-3); font: inherit; text-decoration: underline; cursor: pointer; }
+.btn-leave:hover { color: var(--text); }
 .write-area { display: flex; flex-direction: column; gap: var(--s2); }
 .write-area textarea { background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r2); color: var(--text); padding: var(--s3); font-family: inherit; font-size: var(--fs-base); line-height: 1.55; resize: vertical; min-height: 76px; outline: none; transition: border-color .15s; }
 .write-area textarea::placeholder { color: var(--text-3); }

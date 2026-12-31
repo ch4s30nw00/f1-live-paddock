@@ -67,6 +67,7 @@ const CLICK_ACTIONS = {
     'save-prediction': () => savePrediction(),
     'pick-lb-year': d => pickLbYear(Number(d.year)),
     'logout': () => logout(),
+    'leave-site': () => leaveSite(),
     'submit-post': () => submitPost(),
     'edit-post': d => editPost(Number(d.id)),
     'delete-post': d => deletePost(Number(d.id), d.mine === '1'),

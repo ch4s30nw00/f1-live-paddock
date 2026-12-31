@@ -274,7 +274,8 @@ async function renderAuth() {
                     <span class="char-count" id="char-count">0 / 1000</span>
                     <button class="btn-post" data-action="submit-post">등록</button>
                 </div>
-            </div>`;
+            </div>
+            <p class="account-foot"><a href="#privacy">저장하는 정보 보기</a><button type="button" class="btn-leave" data-action="leave-site">회원 탈퇴</button></p>`;
     } else {
         const g = status.google
             ? `<a class="btn-login btn-google" href="/auth/google/login"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="#4285F4" d="M23 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.2a5.3 5.3 0 0 1-2.3 3.5v2.9h3.7c2.2-2 3.4-5 3.4-8.6Z"/><path fill="#34A853" d="M12 23.5c3.1 0 5.7-1 7.6-2.8l-3.7-2.9c-1 .7-2.3 1.1-3.9 1.1-3 0-5.5-2-6.4-4.7H1.8v3C3.7 20.9 7.6 23.5 12 23.5Z"/><path fill="#FBBC05" d="M5.6 14.2a6.9 6.9 0 0 1 0-4.4v-3H1.8a11.5 11.5 0 0 0 0 10.4l3.8-3Z"/><path fill="#EA4335" d="M12 4.8c1.7 0 3.2.6 4.4 1.7l3.3-3.3C17.7 1.3 15.1.2 12 .2 7.6.2 3.7 2.8 1.8 6.8l3.8 3C6.5 7 9 4.8 12 4.8Z"/></svg> 구글로 로그인</a>`
@@ -577,12 +578,34 @@ async function saveEdit(id, btn) {
     loadPosts();
 }
 
-async function logout() {
-    await fetch('/auth/logout', { method: 'POST' });
+// 로그인이 풀린 뒤의 화면. 내 이름·내 예측·수정과 삭제 버튼이 남아 있지 않게 모두 다시 그린다
+function showSignedOut() {
     currentMe = { logged_in: false };
     openComments.clear();
     renderAuth();
     loadPredictions();
-    loadPosts();                            // 수정·삭제 버튼이 남아 있지 않게
+    loadPosts();
+}
+
+async function logout() {
+    await fetch('/auth/logout', { method: 'POST' });
+    showSignedOut();
     toast('로그아웃했습니다.', 'info');
+}
+
+async function leaveSite() {
+    const expired = () => { showSignedOut(); toast('로그인이 풀려 있습니다. 다시 로그인한 뒤 탈퇴해 주세요.', 'err'); };
+    try {
+        // 다른 탭에서 다른 계정으로 바꿔 로그인했을 수 있다 → 지금 지워질 계정의 이름을 다시 받아 보여 준다
+        const me = await (await fetch('/api/me')).json();
+        if (!me.logged_in) return expired();
+        const ok = await askConfirm(`${me.name} 계정을 탈퇴할까요? 내 글과 댓글, 좋아요, 예측과 점수가 바로 모두 지워지고 되돌릴 수 없습니다. `
+            + `내 글에 달린 다른 사람의 댓글도 함께 지워집니다.${me.is_admin ? ' 관리자 권한도 없어집니다.' : ''}`, '탈퇴');
+        if (!ok) return;
+        const res = await fetch('/api/me', { method: 'DELETE' });
+        if (res.status === 401) return expired();
+        if (!res.ok) { toast('탈퇴하지 못했습니다. 잠시 후 다시 시도해 주세요.', 'err'); return; }
+        showSignedOut();
+        toast('탈퇴했습니다. 회원 정보와 내가 남긴 글을 모두 지웠습니다.', 'ok');
+    } catch (e) { toast('서버와 연결이 끊겼습니다. 새로고침해 탈퇴됐는지 확인해 주세요.', 'err'); }
 }

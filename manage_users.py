@@ -13,7 +13,7 @@ Docker 로 띄운 서버에서는 앞에 `docker compose exec app` 을 붙인다
 import argparse
 import sys
 
-from db import get_conn
+from db import delete_user, get_conn
 
 
 def list_users():
@@ -29,20 +29,6 @@ def set_admin(user_id, on):
     with get_conn() as conn:
         return conn.execute("UPDATE users SET is_admin = ? WHERE id = ?",
                             (1 if on else 0, user_id)).rowcount > 0
-
-
-def delete_user(user_id):
-    """회원과 그 사람이 남긴 것을 모두 지운다. 그런 회원이 없으면 None, 있으면 지운 글 수."""
-    with get_conn() as conn:
-        if not conn.execute("SELECT 1 FROM users WHERE id = ?", (user_id,)).fetchone():
-            return None
-        conn.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
-        conn.execute("DELETE FROM predictions WHERE user_id = ?", (user_id,))
-        conn.execute("DELETE FROM post_comments WHERE user_id = ?", (user_id,))
-        conn.execute("DELETE FROM post_likes WHERE user_id = ?", (user_id,))
-        posts = conn.execute("DELETE FROM posts WHERE user_id = ?", (user_id,)).rowcount
-        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
-        return posts
 
 
 def main(argv=None):
