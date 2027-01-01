@@ -619,7 +619,8 @@ def test_순위_동기화가_예측을_채점한다(app_client, race_open, monke
     monkeypatch.setattr(standings, "_fetch_constructor_standings", lambda year, rnd: None)
     monkeypatch.setattr(standings, "season_podiums", lambda year, rnd: {
         "drivers": {}, "teams": {}, "rounds": {"1": ["Kimi Antonelli", None, None]}})
-    assert standings.sync_standings() is True
+    from datetime import datetime, timezone
+    assert standings.sync_standings(now=datetime(2026, 3, 9, tzinfo=timezone.utc)) is True      # 해가 바뀌어도 2026 시즌을 본다
     assert client.get("/api/my-predictions").json()[0]["points"] == 10
 
 

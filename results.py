@@ -12,10 +12,10 @@ server.py는 이 모듈의 router 를 등록만 한다.
 """
 import os
 import json
-import asyncio
 import threading
 import time as _time
 import requests
+from concurrent.futures import Future
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter
@@ -45,6 +45,7 @@ JOLPICA_SHORT_WAIT = 2.0       # Retry-After 가 이 이하면 한 번 기다렸
 _jolpi_lock = threading.Lock()
 _jolpi_next = 0.0              # 다음 호출이 나가도 되는 시각(monotonic)
 _jolpi_blocked_until = 0.0     # 이 시각까지는 호출 금지(429 를 받은 뒤)
+_jolpi_calls = 0               # 지금까지 나간 호출 수
 
 
 class JolpicaBusy(Exception):
@@ -52,13 +53,14 @@ class JolpicaBusy(Exception):
 
 
 def _jolpi_wait():
-    global _jolpi_next
+    global _jolpi_next, _jolpi_calls
     with _jolpi_lock:
         now = _time.monotonic()
         if now < _jolpi_blocked_until:
             raise JolpicaBusy(f"호출 제한 — {_jolpi_blocked_until - now:.0f}초 뒤 재개")
         wait = _jolpi_next - now
         _jolpi_next = max(now, _jolpi_next) + JOLPICA_MIN_INTERVAL
+        _jolpi_calls += 1
     if wait > 0:
         _time.sleep(wait)
 
@@ -70,6 +72,11 @@ def jolpica_retry_in():
     """
     left = _jolpi_blocked_until - _time.monotonic()
     return int(left) + 1 if left > 0 else 0
+
+
+def jolpica_calls():
+    """서버가 뜬 뒤 나간 호출 수. 미리 받기(warm.py)가 '방금 한도를 썼는지' 보고 쉬어 간다."""
+    return _jolpi_calls
 
 
 def _retry_after(r):
@@ -107,11 +114,48 @@ def _res_cache_read(name):
 
 
 def _res_cache_write(name, data):
+    """임시 파일에 다 쓴 뒤 이름을 바꾼다. 읽는 쪽은 옛 파일 아니면 새 파일만 본다(쓰다 만 파일은 없다)."""
+    path = os.path.join(RESULTS_DIR, name)
+    tmp = f"{path}.{os.getpid()}-{threading.get_ident()}.tmp"
     try:
-        with open(os.path.join(RESULTS_DIR, name), "w", encoding="utf-8") as f:
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
+        os.replace(tmp, path)
     except Exception as e:
         log.warning("결과 캐시 저장 실패: %s", e)
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+# ---- 같은 요청 합치기 ----
+# 저장되지 않은 자료를 여럿이 동시에 열면 저마다 같은 것을 받으러 나가 호출 한도를 금세 다 쓴다.
+# 처음 온 하나만 받고 나머지는 그 결과를 기다린다. 서버 프로세스가 하나라서 메모리의 표로 충분하다.
+_flights = {}            # 열쇠 → 진행 중인 작업(Future)
+_flights_lock = threading.Lock()
+
+
+def single_flight(key, work):
+    """key 로 이미 도는 작업이 있으면 그 결과(실패도)를 함께 받고, 없으면 work() 를 실행한다.
+
+    work 는 시작할 때 저장본을 다시 확인해야 한다 — 저장본이 없는 것을 보고 여기까지 오는 사이에
+    앞선 작업이 막 끝났을 수 있다. 여러 요청이 같은 객체를 받으므로 받은 쪽은 고치지 않는다.
+    """
+    with _flights_lock:
+        flight = _flights.get(key)
+        leader = flight is None
+        if leader:
+            flight = _flights[key] = Future()
+    if leader:
+        try:
+            flight.set_result(work())
+        except BaseException as e:
+            flight.set_exception(e)
+        finally:
+            with _flights_lock:
+                _flights.pop(key, None)
+    return flight.result()
 
 
 def _fmt_secs(v):
@@ -405,22 +449,32 @@ def _valid_round(rnd):
     return 1 <= rnd <= MAX_RESULTS_ROUND
 
 
+def load_races(year):
+    """그 시즌의 그랑프리 목록. 지난 시즌은 바뀌지 않으니 저장본을 쓰고, 올해부터는 한 시간마다 새로 받는다.
+
+    지난 시즌을 처음 받다가 실패하면 예외로 올린다(올해 것은 race_calendar 가 저장본으로 대신한다).
+    """
+    name = f"races_{year}.json"
+    cached = _res_cache_read(name)
+    if year >= _utcnow().year:
+        return race_calendar(year) or cached or []
+    if cached:
+        return cached
+    races = _fetch_year_races(year)
+    if races:
+        _res_cache_write(name, races)
+    return races
+
+
 @router.get("/api/results/{year}")
-async def api_results_year(year: int):
+def api_results_year(year: int):
     if not _valid_year(year):
         return JSONResponse({"error": "not_found"}, status_code=404)
-    cname = f"races_{year}.json"
-    cached = _res_cache_read(cname)
-    if cached and year < _utcnow().year:      # 지난 시즌 일정은 불변 → 캐시 그대로
-        return cached
     try:
-        data = await asyncio.to_thread(_fetch_year_races, year)
-        if data:
-            _res_cache_write(cname, data)
-        return data
+        return load_races(year)
     except Exception as e:
         log.warning("%s 시즌 목록 로드 실패: %s", year, e)
-        return cached or []
+        return []
 
 
 # ---- Jolpica 결과 행 포맷 ----
@@ -694,6 +748,41 @@ def _gp_cacheable(detail):
 GP_RETRY_SEC = 120
 GP_RECENT_MAX = 64
 _gp_recent = {}          # (year, rnd) -> (받은 시각, detail)
+_gp_recent_lock = threading.Lock()
+
+
+def _gp_known(year, rnd):
+    """외부 호출 없이 줄 수 있는 상세: 완성된 저장본, 아니면 방금 받은 것. 없으면 None."""
+    cached = _res_cache_read(f"gp_{year}_{rnd}.json")
+    if cached and _gp_cacheable(cached):
+        return cached
+    recent = _gp_recent.get((year, rnd))
+    return recent[1] if recent and _time.time() - recent[0] < GP_RETRY_SEC else None
+
+
+def _gp_refresh(year, rnd):
+    known = _gp_known(year, rnd)
+    if known:
+        return known
+    detail = _fetch_gp_detail(year, rnd)
+    now = _time.time()
+    with _gp_recent_lock:
+        if _gp_cacheable(detail):
+            _res_cache_write(f"gp_{year}_{rnd}.json", detail)
+            _gp_recent.pop((year, rnd), None)
+        else:
+            for k, (ts, _) in list(_gp_recent.items()):
+                if now - ts >= GP_RETRY_SEC:
+                    _gp_recent.pop(k, None)
+            while len(_gp_recent) >= GP_RECENT_MAX:
+                _gp_recent.pop(next(iter(_gp_recent)), None)
+            _gp_recent[(year, rnd)] = (now, detail)
+    return detail
+
+
+def load_gp(year, rnd):
+    """그랑프리 상세. 저장본이 없으면 받아서 저장한다(같은 것을 동시에 열면 한 번만). 실패는 예외로 올린다."""
+    return _gp_known(year, rnd) or single_flight(f"gp_{year}_{rnd}", lambda: _gp_refresh(year, rnd))
 
 
 def _attach_driver_photos(detail, year):
@@ -722,32 +811,15 @@ def _attach_driver_photos(detail, year):
     return {**detail, "driver_photos": photos}
 
 
+# def 인 이유: 외부 API·파일·DB 가 전부 블로킹이라 스레드풀에서 돌린다(라이브 방송을 막지 않게).
 @router.get("/api/results/{year}/{rnd}")
-async def api_results_gp(year: int, rnd: int):
+def api_results_gp(year: int, rnd: int):
     if not (_valid_year(year) and _valid_round(rnd)):
         return JSONResponse({"error": "not_found"}, status_code=404)
-    cname = f"gp_{year}_{rnd}.json"
-    cached = _res_cache_read(cname)
-    if cached and _gp_cacheable(cached):
-        return _attach_driver_photos(cached, year)
-    now = _time.time()
-    recent = _gp_recent.get((year, rnd))
-    if recent and now - recent[0] < GP_RETRY_SEC:
-        return _attach_driver_photos(recent[1], year)
     try:
-        detail = await asyncio.to_thread(_fetch_gp_detail, year, rnd)
+        return _attach_driver_photos(load_gp(year, rnd), year)
     except Exception as e:
         log.warning("GP 결과 로드 실패(%s R%s): %s", year, rnd, e)
         # 예전 구조의 캐시라도 빈 화면보다 낫다(화면은 없는 항목을 건너뛴다)
+        cached = _res_cache_read(f"gp_{year}_{rnd}.json")
         return _attach_driver_photos(cached or {"year": year, "round": rnd, "name": "", "sessions": {}}, year)
-    if _gp_cacheable(detail):
-        _res_cache_write(cname, detail)
-        _gp_recent.pop((year, rnd), None)
-    else:
-        for k, (ts, _) in list(_gp_recent.items()):
-            if now - ts >= GP_RETRY_SEC:
-                _gp_recent.pop(k, None)
-        while len(_gp_recent) >= GP_RECENT_MAX:
-            _gp_recent.pop(next(iter(_gp_recent)), None)
-        _gp_recent[(year, rnd)] = (_time.time(), detail)
-    return _attach_driver_photos(detail, year)

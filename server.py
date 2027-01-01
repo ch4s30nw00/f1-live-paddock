@@ -46,6 +46,7 @@ import live
 import replay
 import schedule
 import standings
+import warm
 from news import router as news_router
 from community import router as community_router, site_url
 from results import router as results_router
@@ -67,7 +68,8 @@ def _as_tasks(val):
 async def _lifespan(_app: FastAPI):
     """백그라운드 태스크를 띄우고 종료 시 정리한다. 각 모듈이 자기 루프를 알고, 여기서는 시작만 시킨다."""
     tasks = [
-        *_as_tasks(standings.start()),              # 15분마다 순위 재동기화
+        *_as_tasks(standings.start(after_sync=warm.run)),   # 15분마다 순위 재동기화 → 새 라운드 자료 미리 받기
+        *_as_tasks(warm.start()),                   # 서버가 뜬 직후 한 번 미리 받기
         *_as_tasks(schedule.start()),               # 6시간마다 일정 갱신
         # 피드 워처가 일정을 봐야 한다. SCHEDULE 은 갱신 때마다 새 목록으로 바뀌므로
         # 값이 아니라 읽는 방법을 넘긴다.

@@ -2,6 +2,7 @@
 import pytest
 
 import laps
+import results
 
 
 def _lap(num, lap, time, out=False):
@@ -41,11 +42,11 @@ def test_한_랩만_돈_드라이버():
 def source(app_client, monkeypatch):
     client, _ = app_client
     files, calls = {}, []
-    gp = {"v": laps._fetch_gp_detail.__globals__["GP_SCHEMA"], "year": 2026, "round": 5, "name": "GP", "date": "2026-05-01",
+    gp = {"v": results.GP_SCHEMA, "year": 2026, "round": 5, "name": "GP", "date": "2026-05-01",
           "sessions": {"race": RACE, "fp1": [{}]}, "race_extra": {"stints": STINTS}}
     monkeypatch.setattr(laps, "_res_cache_read", lambda name: files.get(name))
     monkeypatch.setattr(laps, "_res_cache_write", lambda name, data: files.__setitem__(name, data))
-    monkeypatch.setattr(laps, "_fetch_gp_detail", lambda y, r: gp)
+    monkeypatch.setattr(laps, "load_gp", lambda y, r: gp)
     monkeypatch.setattr(laps, "_openf1_meeting_key", lambda y, d: 1)
     monkeypatch.setattr(laps, "_openf1_session_keys", lambda mk: {"race": 77})
     monkeypatch.setattr(laps, "_get", lambda path, params: calls.append((path, params)) or ROWS)
@@ -76,5 +77,5 @@ def test_데이터가_없는_레이스(source, monkeypatch):
 
     def boom(y, r):
         raise RuntimeError("429 rate-limited")
-    monkeypatch.setattr(laps, "_fetch_gp_detail", boom)
+    monkeypatch.setattr(laps, "load_gp", boom)
     assert client.get("/api/results/2026/5/laps").status_code == 502

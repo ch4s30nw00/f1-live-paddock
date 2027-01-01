@@ -7,6 +7,7 @@ import pytest
 import db
 import drivers
 import progress
+import season_data
 import teams
 from results import JolpicaBusy
 
@@ -72,9 +73,13 @@ def _set_round(year=2026, rnd=3, total=23):
         db.meta_set(conn, "season_rounds", total)
 
 
+def _progress(races, sprints):
+    return progress._build_progress(season_data._build_season(races, sprints))
+
+
 # --- 조립(순수 함수) ---------------------------------------------------------
 def test_레이스와_스프린트_점수를_라운드별로_쌓는다():
-    p = progress._build_progress(RACES, SPRINTS)
+    p = _progress(RACES, SPRINTS)
     assert [(r["round"], r["sprint"]) for r in p["rounds"]] == [(1, False), (2, True), (3, False)]
     assert p["rounds"][1]["name"] == "Chinese Grand Prix"
     by = {d["id"]: d for d in p["drivers"]}
@@ -90,7 +95,7 @@ def test_레이스와_스프린트_점수를_라운드별로_쌓는다():
 
 def test_시즌_중에_팀을_옮긴_드라이버는_마지막_팀으로_표시한다():
     law = ("lawson", "Liam Lawson", "LAW")
-    p = progress._build_progress([
+    p = _progress([
         _race(1, "A", _res(*law, "red_bull", 4)),
         _race(2, "B", _res(*law, "rb", 6)),
     ], [])
@@ -100,7 +105,7 @@ def test_시즌_중에_팀을_옮긴_드라이버는_마지막_팀으로_표시�
 
 
 def test_시즌_중에_들어온_드라이버는_그_전까지_0점():
-    p = progress._build_progress([
+    p = _progress([
         _race(1, "A", _res(*HAM, 25)),
         _race(2, "B", _res(*HAM, 18), _res("bearman", "Oliver Bearman", "BEA", "ferrari", 6)),
     ], [])
@@ -108,15 +113,15 @@ def test_시즌_중에_들어온_드라이버는_그_전까지_0점():
 
 
 def test_하프_포인트는_소수로_정수는_정수로():
-    p = progress._build_progress([_race(1, "A", _res(*HAM, 12.5)), _race(2, "B", _res(*HAM, 12.5))], [])
+    p = _progress([_race(1, "A", _res(*HAM, 12.5)), _race(2, "B", _res(*HAM, 12.5))], [])
     assert p["drivers"][0]["points"] == [12.5, 25]
     assert isinstance(p["drivers"][0]["points"][1], int)
 
 
 def test_결과가_없는_시즌은_빈_목록():
-    assert progress._build_progress([], []) == {"rounds": [], "drivers": [], "teams": []}
+    assert _progress([], []) == {"rounds": [], "drivers": [], "teams": []}
     # 일정만 있고 결과가 빈 라운드는 세지 않는다
-    assert progress._build_progress([_race(1, "A")], [])["rounds"] == []
+    assert _progress([_race(1, "A")], [])["rounds"] == []
 
 
 # --- API ---------------------------------------------------------------------

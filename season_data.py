@@ -1,8 +1,8 @@
 """한 시즌의 레이스·스프린트 결과 전부를 화면 계산에 쓰기 좋은 작은 모양으로 모아 둔다.
 
-챔피언 시나리오처럼 '모든 라운드의 순위'가 있어야 하는 기능이 함께 쓴다. 받는 양은
-포인트 추이(progress.py)와 같고(결과 6번 + 스프린트 2번쯤), 캐시 열쇠도 같은
-"순위 시즌-라운드"라 새 라운드가 순위에 반영될 때만 다시 받는다.
+포인트 추이·챔피언 시나리오·시즌 결산이 함께 쓴다. 결과가 한 번에 100건씩 와서 한 시즌
+(23라운드 × 22대 = 506건)에 6번, 스프린트에 2번쯤 부른다. 캐시 열쇠가 "순위 시즌-라운드"라
+새 라운드가 순위에 반영될 때만 다시 받는다.
 
 server.py 가 아니라 다른 모듈이 가져다 쓰는 도우미라 router 는 없다.
 """
@@ -11,10 +11,10 @@ import concurrent.futures
 from fastapi.responses import JSONResponse
 
 from drivers import _cached, _int, _points
-from progress import SEASON_PAGES
 from results import JolpicaBusy, jolpica_retry_in
 from teams import _all_races
 
+SEASON_PAGES = 12      # 한 시즌 전체 결과(100건씩). 24라운드 × 26대여도 7쪽이면 끝난다
 SCHEMA = 1             # 저장 구조 버전. 바꾸면 올린다(캐시 열쇠에 들어가 옛 파일을 새로 받는다)
 
 

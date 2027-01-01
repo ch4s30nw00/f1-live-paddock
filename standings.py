@@ -562,11 +562,13 @@ def sync_standings(now=None):
         return False
 
 
-async def _standings_refresher():
+async def _standings_refresher(after_sync=None):
     """15분마다 순위를 다시 받아온다 → 경기 끝나고 Jolpica에 결과가 올라오면 자동 반영."""
     while True:
         await asyncio.sleep(900)
         await asyncio.to_thread(sync_standings)
+        if after_sync:
+            await after_sync()
         # 부팅 시 일시적 429 로 못 채운 과거 시즌이 남아 있으면 다음 주기에 자동으로 이어서 채운다
         await asyncio.to_thread(backfill_recent_driver_photos)
 
@@ -577,10 +579,13 @@ async def _delayed_photo_backfill():
     await asyncio.to_thread(backfill_recent_driver_photos)
 
 
-def start():
-    """서버가 뜰 때 한 번 부른다: 순위 새로고침 루프와 과거 시즌 사진 1회 백필을 띄운다."""
+def start(after_sync=None):
+    """서버가 뜰 때 한 번 부른다: 순위 새로고침 루프와 과거 시즌 사진 1회 백필을 띄운다.
+
+    after_sync: 동기화를 마칠 때마다 기다려 부를 코루틴 함수(새 라운드 자료 미리 받기).
+    """
     return [
-        asyncio.create_task(_standings_refresher()),
+        asyncio.create_task(_standings_refresher(after_sync)),
         asyncio.create_task(_delayed_photo_backfill()),
     ]
 

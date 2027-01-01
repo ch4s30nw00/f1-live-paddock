@@ -13,8 +13,8 @@ from fastapi.responses import JSONResponse
 
 from log_config import get_logger
 from openf1 import _get
-from results import (_fetch_gp_detail, _gp_cacheable, _openf1_meeting_key, _openf1_session_keys,
-                     _res_cache_read, _res_cache_write, _valid_round, _valid_year)
+from results import (_gp_cacheable, _openf1_meeting_key, _openf1_session_keys, _res_cache_read,
+                     _res_cache_write, _valid_round, _valid_year, load_gp, single_flight)
 
 log = get_logger(__name__)
 router = APIRouter()
@@ -68,8 +68,7 @@ def _build_laps(rows, race, stints):
 
 def _fetch_laps(year, rnd):
     """반환: (응답, 영구 캐시해도 되는가). 레이스가 아직이거나 OpenF1 에 없으면 빈 목록."""
-    cached = _res_cache_read(f"gp_{year}_{rnd}.json")
-    gp = cached if cached and _gp_cacheable(cached) else _fetch_gp_detail(year, rnd)
+    gp = load_gp(year, rnd)
     race = (gp.get("sessions") or {}).get("race") or []
     head = {"v": SCHEMA, "year": year, "round": rnd, "name": gp.get("name", "")}
     empty = {**head, "total": 0, "drivers": []}
@@ -85,6 +84,26 @@ def _fetch_laps(year, rnd):
     return data, bool(data["drivers"]) and _gp_cacheable(gp)
 
 
+def _saved_laps(year, rnd):
+    hit = _res_cache_read(f"laps_{year}_{rnd}.json")
+    return hit if isinstance(hit, dict) and hit.get("v") == SCHEMA else None
+
+
+def _refresh_laps(year, rnd):
+    hit = _saved_laps(year, rnd)
+    if hit:
+        return hit
+    data, keep = _fetch_laps(year, rnd)
+    if keep:
+        _res_cache_write(f"laps_{year}_{rnd}.json", data)
+    return data
+
+
+def load_laps(year, rnd):
+    """레이스 랩타임. 저장본이 없으면 받아서 저장한다(같은 것을 동시에 열면 한 번만). 실패는 예외로 올린다."""
+    return _saved_laps(year, rnd) or single_flight(f"laps_{year}_{rnd}", lambda: _refresh_laps(year, rnd))
+
+
 # def 인 이유: 외부 API·파일이 전부 블로킹이라 스레드풀에서 돌린다.
 @router.get("/api/results/{year}/{rnd}/laps")
 def api_laps(year: int, rnd: int):
@@ -93,15 +112,8 @@ def api_laps(year: int, rnd: int):
         return JSONResponse({"error": "not_found"}, status_code=404)
     if year < FIRST_YEAR:
         return {"v": SCHEMA, "year": year, "round": rnd, "name": "", "total": 0, "drivers": []}
-    name = f"laps_{year}_{rnd}.json"
-    hit = _res_cache_read(name)
-    if isinstance(hit, dict) and hit.get("v") == SCHEMA:
-        return hit
     try:
-        data, keep = _fetch_laps(year, rnd)
+        return load_laps(year, rnd)
     except Exception as e:
         log.warning("%s R%s 랩타임 로드 실패: %s", year, rnd, e)
         return JSONResponse({"error": "upstream"}, status_code=502)
-    if keep:
-        _res_cache_write(name, data)
-    return data

@@ -177,6 +177,7 @@ GitHub 레포 → Settings → Secrets and variables → Actions → **New repos
 
 - **데이터 위치**: DB(`f1_database.db`)·녹화(`recordings/`)·결과 캐시(`results_cache/`)·백업(`backups/`)·설정(`.env`)은 전부 `~/f1` 안에 있고 컨테이너에 볼륨으로 마운트되므로, 재배포·재부팅해도 유지된다.
 - **상태 확인**: `docker compose ps` 의 `(healthy)`, 또는 `curl -s http://localhost/api/health` → `{"ok":true,"commit":"...","schema":8,"standings":{...},"runtime":{"uptime_sec":...,"live_mode":"replay","ws_clients":0,...}}` (`commit` 이 지금 떠 있는 버전, `runtime` 에서 가동 시간·동기화 시각·웹소켓 접속자 수 확인)
+- **처음 띄운 직후**: 시즌 결산·시나리오처럼 무거운 화면의 자료를 서버가 뒤에서 미리 받는다(빈 서버에서 올해 것은 1~2분, 지난 시즌까지 모두 6분쯤). 다 받으면 로그에 `미리 받음: ...` 이 남고, 그 전에 연 화면만 몇 초 기다린다.
 - **로그 형식**: `.env` 에 `LOG_FORMAT=json` 을 넣으면 Docker 로그가 1줄 JSON 으로 출력된다(`LOG_LEVEL=DEBUG` 로 상세화 가능).
 - **가동 감시**: 바깥의 가동 감시 서비스를 붙일 때는 `https://<도메인>/api/health` 를 보게 한다. 첫 화면(`/`)과 이 주소는 HEAD 요청에도 200 으로 답한다.
 - **수동 재배포**: VM에서 `cd ~/f1 && PREV=$(git rev-parse HEAD) && git pull --ff-only && bash scripts/deploy.sh $PREV`

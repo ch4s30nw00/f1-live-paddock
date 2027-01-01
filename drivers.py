@@ -31,7 +31,7 @@ from db import (
     stored_season,
 )
 from log_config import get_logger
-from results import JolpicaBusy, _jolpi, _res_cache_read, _res_cache_write, jolpica_retry_in
+from results import JolpicaBusy, _jolpi, _res_cache_read, _res_cache_write, jolpica_retry_in, single_flight
 
 log = get_logger(__name__)
 router = APIRouter()
@@ -57,20 +57,32 @@ def _points(v):
     return int(f) if f == int(f) else f
 
 
+def _saved(name):
+    """파일 캐시 {"stamp", "data"}. 없거나 모양이 다르면 None."""
+    hit = _res_cache_read(name)
+    return hit if isinstance(hit, dict) and "data" in hit else None
+
+
 def _cached(name, stamp, fetch):
-    """stamp 가 같으면 파일 캐시, 다르면 새로 받아 저장.
+    """stamp 가 같으면 파일 캐시, 다르면 새로 받아 저장. 같은 것을 동시에 찾으면 한 번만 받는다.
 
     새로 받다가 실패하면 낡은 캐시라도 돌려준다 — 한 라운드 묵은 기록이 빈 화면보다 낫다.
     fetch 가 None(없는 드라이버)을 주면 저장하지 않는다.
     """
-    hit = _res_cache_read(name)
-    has = isinstance(hit, dict) and "data" in hit
-    if has and hit.get("stamp") == stamp:
+    hit = _saved(name)
+    if hit and hit.get("stamp") == stamp:
+        return hit["data"]
+    return single_flight((name, stamp), lambda: _refresh(name, stamp, fetch))
+
+
+def _refresh(name, stamp, fetch):
+    hit = _saved(name)                # 차례를 잡는 사이에 앞 요청이 막 저장했을 수 있다
+    if hit and hit.get("stamp") == stamp:
         return hit["data"]
     try:
         data = fetch()
     except Exception as e:
-        if has:
+        if hit:
             log.warning("%s 갱신 실패, 이전 캐시 사용: %s", name, e)
             return hit["data"]
         raise

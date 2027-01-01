@@ -10,6 +10,10 @@ from datetime import datetime, timezone
 OPENF1 = "https://api.openf1.org/v1"
 
 
+class OpenF1Busy(RuntimeError):
+    """OpenF1 호출 제한(429)에 걸림."""
+
+
 def _get(path, params=None, date_after=None, date_before=None, extra=""):
     q = "&".join(f"{k}={v}" for k, v in (params or {}).items())
     filt = ""
@@ -21,7 +25,7 @@ def _get(path, params=None, date_after=None, date_before=None, extra=""):
     if r.status_code == 404:                # OpenF1은 조회 결과가 0건이면 404 → '데이터 없음'
         return []
     if r.status_code == 429:                # 레이트리밋: 예외로 올려 이번 사이클만 건너뜀
-        raise RuntimeError("429 rate-limited")
+        raise OpenF1Busy("429 rate-limited")
     r.raise_for_status()
     return r.json()
 
